@@ -1,0 +1,84 @@
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+using Spica.Runtime;
+namespace Spica.Platform;
+
+public sealed unsafe class PlatformServices : IPlatformServices, IDisposable
+{
+    private readonly nint[] _cursors = new nint[6];
+    private CursorShape _current = (CursorShape)(-1);
+
+    public PlatformServices()
+    {
+        _cursors[(int)CursorShape.Arrow] = Sdl.SDL_CreateSystemCursor(Sdl.SystemCursorDefault);
+        _cursors[(int)CursorShape.IBeam] = Sdl.SDL_CreateSystemCursor(Sdl.SystemCursorText);
+        _cursors[(int)CursorShape.Hand] = Sdl.SDL_CreateSystemCursor(Sdl.SystemCursorPointer);
+        _cursors[(int)CursorShape.ResizeH] = Sdl.SDL_CreateSystemCursor(Sdl.SystemCursorEwResize);
+        _cursors[(int)CursorShape.ResizeV] = Sdl.SDL_CreateSystemCursor(Sdl.SystemCursorNsResize);
+        _cursors[(int)CursorShape.Crosshair] = Sdl.SDL_CreateSystemCursor(Sdl.SystemCursorCrosshair);
+    }
+
+    public void SetCursor(CursorShape shape)
+    {
+        if (shape == _current) return;
+        _current = shape;
+        nint handle = _cursors[(int)shape];
+        if (handle != 0) Sdl.SDL_SetCursor(handle);
+    }
+
+    public void ResetCursor() => SetCursor(CursorShape.Arrow);
+
+    public ColorScheme ColorScheme => Sdl.SDL_GetSystemTheme() switch
+    {
+        1 => ColorScheme.Light,
+        2 => ColorScheme.Dark,
+        _ => ColorScheme.Unknown,
+    };
+
+    public bool ReduceMotion => false;
+
+    public bool TryGetClipboardText(out string text)
+    {
+        text = string.Empty;
+        nint p = Sdl.SDL_GetClipboardText();
+        if (p == 0) return false;
+        try
+        {
+            int len = 0;
+            while (((byte*)p)[len] != 0) len++;
+            if (len == 0) return false;
+            text = Encoding.UTF8.GetString((byte*)p, len);
+            return true;
+        }
+        finally
+        {
+            Sdl.SDL_free(p);
+        }
+    }
+
+    public void SetClipboardText(string text)
+    {
+        int n = Encoding.UTF8.GetByteCount(text);
+        byte* p = (byte*)Marshal.AllocHGlobal(n + 1);
+        try
+        {
+            fixed (char* src = text) Encoding.UTF8.GetBytes(src, text.Length, p, n);
+            p[n] = 0;
+            Sdl.SDL_SetClipboardText(p);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal((nint)p);
+        }
+    }
+
+    public void Dispose()
+    {
+        for (int i = 0; i < _cursors.Length; i++)
+        {
+            if (_cursors[i] != 0) { Sdl.SDL_DestroyCursor(_cursors[i]); _cursors[i] = 0; }
+        }
+    }
+}

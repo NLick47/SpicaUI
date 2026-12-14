@@ -1,0 +1,425 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using Spica.Abstractions;
+using Spica.Hosting;
+using Spica.Runtime;
+using Spica.Widgets;
+
+namespace Spica.Tests;
+
+// 测试按主题拆文件：Program.cs 只留入口与断言，具体用例在 Cases/ 下。
+internal static partial class Program
+{
+    private static void FontFaceSelectionChecks()
+    {
+        Console.WriteLine("[Font faces]");
+
+        string[] noto = ["Noto Sans CJK JP", "Noto Sans CJK KR", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK HK"];
+        Check("zh-CN picks the SC face", Spica.Text.TtcFaces.SelectFace(noto, "zh_CN.UTF-8") == 2);
+        Check("zh-TW picks the TC face", Spica.Text.TtcFaces.SelectFace(noto, "zh-TW") == 3);
+        Check("zh-HK picks the HK face", Spica.Text.TtcFaces.SelectFace(noto, "zh-HK") == 4);
+        Check("ja picks the JP face", Spica.Text.TtcFaces.SelectFace(noto, "ja") == 0);
+        Check("ko picks the KR face", Spica.Text.TtcFaces.SelectFace(noto, "ko") == 1);
+        Check("other languages keep face 0", Spica.Text.TtcFaces.SelectFace(noto, "en_US.UTF-8") == 0);
+        Check("single face stays 0", Spica.Text.TtcFaces.SelectFace(["Only"], "zh-CN") == 0);
+        Check("unmarked families keep face 0",
+            Spica.Text.TtcFaces.SelectFace(["WenQuanYi Micro Hei", "WenQuanYi Micro Hei Mono"], "zh-CN") == 0);
+        Check("markers match whole tokens only",
+            Spica.Text.TtcFaces.SelectFace(["Noto Sans Kraken", "Noto Sans CJK KR"], "ko") == 1);
+
+        string heiti = "/System/Library/Fonts/STHeiti Light.ttc";
+        if (System.IO.File.Exists(heiti))
+        {
+            string[] families = Spica.Text.TtcFaces.ReadFamilies(heiti);
+            Check("ttc families parsed", families.Length > 1 && families[0].Length > 0,
+                string.Join(" | ", families));
+            int face = Spica.Text.TtcFaces.SelectFace(families, "zh-CN");
+            Check("ttc SC face found", face > 0 && families[face].Contains("SC", StringComparison.Ordinal),
+                face.ToString());
+        }
+
+        Check("single-face font has no collection", Spica.Text.TtcFaces.ReadFamilies("missing.ttf").Length == 0);
+    }
+
+    private static void TextHandlerFormatting()
+    {
+        Console.WriteLine("[TextHandler]");
+        var ctx = new UiContext();
+        ctx.Glyphs = FakeGlyphs.Create();
+        ctx.BeginFrame(0, 400f, 300f);
+        var ui = new Ui(ctx);
+
+        ReadOnlySpan<char> captured = default;
+        Capture(ref ui, $"HP: {42}/{100}", ref captured);
+        Check("interpolated text formatted", captured.SequenceEqual("HP: 42/100".AsSpan()), captured.ToString());
+
+        ReadOnlySpan<char> cap2 = default;
+        Capture(ref ui, $"F: {1.5f}", ref cap2);
+        Check("float formatting", cap2.SequenceEqual("F: 1.5".AsSpan()), cap2.ToString());
+    }
+
+    private static void Capture(ref Ui ui, [InterpolatedStringHandlerArgument("ui")] TextHandler h, ref ReadOnlySpan<char> dst)
+        => dst = h.Text;
+
+    private static void TextHandlerGrowth()
+    {
+        Console.WriteLine("[TextHandler/growth]");
+        var ctx = new UiContext();
+        ctx.Glyphs = FakeGlyphs.Create();
+        ctx.BeginFrame(0, 400f, 300f);
+        var ui = new Ui(ctx);
+
+        string longText = new string('x', 300);
+        ReadOnlySpan<char> captured = default;
+        Capture(ref ui, $"prefix {longText} suffix", ref captured);
+        Check("long interpolation is not truncated",
+            captured.SequenceEqual($"prefix {longText} suffix".AsSpan()), $"len={captured.Length}");
+
+        ReadOnlySpan<char> aligned = default;
+        Capture(ref ui, $"{7,4}|{-7,-4}|", ref aligned);
+        Check("alignment pads", aligned.SequenceEqual("   7|-7  |".AsSpan()), aligned.ToString());
+
+        ReadOnlySpan<char> big = default;
+        Capture(ref ui, $"{1234567890123L}", ref big);
+        Check("long number fits", big.SequenceEqual("1234567890123".AsSpan()), big.ToString());
+
+        // 格式化结果远超预留空间的值：必须继续扩容写进去，不能悄悄丢。
+        ReadOnlySpan<char> wide = default;
+        Capture(ref ui, $"[{new LongValue()}]", ref wide);
+        Check("long formattable value is not dropped",
+            wide.Length == LongValue.Length + 2 && wide[0] == '[' && wide[1] == 'L', $"len={wide.Length}");
+    }
+
+    private static void TextFormatChecks()
+    {
+        Console.WriteLine("[TextFormat]");
+        var ctx = new UiContext();
+        ctx.Glyphs = FakeGlyphs.Create();
+        ctx.BeginFrame(0, 400f, 300f);
+        var ui = new Ui(ctx);
+
+        Check("time m:ss", TextFormat.Time(ctx, 65f).SequenceEqual("1:05".AsSpan()));
+        Check("time pads seconds", TextFormat.Time(ctx, 9f).SequenceEqual("0:09".AsSpan()));
+        Check("time with hours", TextFormat.Time(ctx, 3725f).SequenceEqual("1:02:05".AsSpan()));
+        Check("time clamps", TextFormat.Time(ctx, -5f).SequenceEqual("0:00".AsSpan()));
+        Check("number", TextFormat.Number(ctx, 1234567L).SequenceEqual("1234567".AsSpan()));
+        Check("number with format", TextFormat.Number(ctx, 1234.5, "0.0").SequenceEqual("1234.5".AsSpan()));
+        Check("percent", TextFormat.Percent(ctx, 0.456f).SequenceEqual("46%".AsSpan()));
+        Check("percent clamps", TextFormat.Percent(ctx, 1.7f).SequenceEqual("100%".AsSpan()));
+        Check("index is 1-based", TextFormat.Index(ctx, 0).SequenceEqual("1".AsSpan()));
+
+        int before = ui.VertexCount;
+        ui.TextTime(65f, new Rect(0f, 0f, 100f, 20f));
+        Check("TextTime draws", ui.VertexCount > before);
+    }
+
+    private static void TextApiZeroAllocation()
+    {
+        Console.WriteLine("[Zero allocation/text APIs]");
+        var ctx = new UiContext();
+        ctx.Glyphs = FakeGlyphs.Create();
+
+        for (int i = 0; i < 500; i++) TextApiFrame(ctx, i);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        const int frames = 5000;
+        for (int i = 0; i < frames; i++) TextApiFrame(ctx, i);
+        long after = GC.GetAllocatedBytesForCurrentThread();
+
+        long total = after - before;
+        Check("interpolated text APIs allocate 0 bytes", total == 0,
+            $"{total} bytes ({(double)total / frames:F2} B/frame)");
+    }
+
+    private static string _artist = "Artist";
+
+    private static string _album = "Album";
+
+    private static void TextApiFrame(UiContext ctx, int i)
+    {
+        ctx.BeginFrame(ctx.Now + 1.0 / 120.0, 800f, 600f);
+        var ui = new Ui(ctx);
+        var rect = new Rect(0f, 0f, 200f, 24f);
+
+        ui.Text($"{_artist} - {i}", rect);
+        ui.TextFit($"{_artist} · {_album}", rect);
+        ui.TextFit($"{i} 首", 120f);
+        ui.MeasureText($"{_artist} {i}");
+        ui.Button("b", $"Play {i}");
+        ui.Badge($"{i}", ui.Theme.Palette.Accent);
+        ui.IconButton("ib", $"{i}");
+        ui.MenuItem("mi", $"Item {i}");
+        ui.TooltipFor("tt", $"Tip {i}", rect, true);
+        ui.TextTime(i, rect);
+        ui.TextNumber(i, rect);
+        ui.TextPercent(i / 100f, rect);
+        ui.TextIndex(i, rect);
+        ui.Toast($"Saved {i}");
+        ui.EndFrame();
+    }
+
+    // 吃文本的公开 API 必须有 TextHandler 重载：否则调用点写 $"..." 会悄悄走 string / span 路径分配。
+
+    private static void HandlerCoverageChecks()
+    {
+        Console.WriteLine("[Handler coverage]");
+
+        // Modal 有四个文本参数：只给一部分加 handler 重载会让「有的插值有的不插值」的调用点编译不过。
+        var exempt = new HashSet<string> { "Modal" };
+        var missing = new List<string>();
+        var uiRef = typeof(Ui).MakeByRefType();
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        int scanned = 0;
+
+        foreach (var assembly in new[] { typeof(Ui).Assembly, typeof(BasicWidgets).Assembly })
+        {
+            foreach (var type in assembly.GetTypes())
+            {
+                var methods = type.GetMethods(flags);
+                foreach (var method in methods)
+                {
+                    var parameters = method.GetParameters();
+                    if (parameters.Length == 0 || parameters[0].ParameterType != uiRef) continue;
+
+                    int textIndex = -1;
+                    for (int i = 1; i < parameters.Length; i++)
+                    {
+                        if (parameters[i].ParameterType != typeof(ReadOnlySpan<char>)) continue;
+                        textIndex = i;
+                        break;
+                    }
+                    if (textIndex < 0 || exempt.Contains(method.Name)) continue;
+                    scanned++;
+
+                    bool covered = false;
+                    foreach (var other in methods)
+                    {
+                        if (other.Name != method.Name) continue;
+                        var otherParameters = other.GetParameters();
+                        if (otherParameters.Length != parameters.Length) continue;
+                        if (otherParameters[textIndex].ParameterType != typeof(TextHandler)) continue;
+                        covered = true;
+                        break;
+                    }
+                    if (!covered) missing.Add($"{method.Name}({parameters[textIndex].Name})");
+                }
+            }
+        }
+
+        // 扫描不到方法说明反射没找对地方，这条门禁就成了空检查。
+        Check("text APIs found by reflection", scanned >= 15, scanned.ToString());
+        Check("every text API has a handler overload", missing.Count == 0, string.Join(", ", missing));
+    }
+
+    private static void TextEditingChecks()
+    {
+        Console.WriteLine("[TextEditing]");
+        var ctx = new UiContext();
+        ctx.BeginFrame(0, 400, 300);
+
+        string text = "hello world";
+        ctx.CaretPos = 5;
+        ctx.SelectionStart = 0;
+        Check("selection detected", TextEditing.HasSelection(ctx));
+        Check("delete selection", TextEditing.DeleteSelection(ctx, text) == " world", TextEditing.DeleteSelection(ctx, text));
+
+        ctx.CaretPos = 0;
+        ctx.SelectionStart = 0;
+        Check("insert at caret", TextEditing.InsertAtCaret(ctx, "abc", "XY") == "XYabc", TextEditing.InsertAtCaret(ctx, "abc", "XY"));
+
+        TextEditing.SelectWordAt(ctx, "foo bar baz", 5);
+        Check("double-click selects word", ctx.SelectionStart == 4 && ctx.CaretPos == 7,
+            $"{ctx.SelectionStart}..{ctx.CaretPos}");
+
+        TextEditing.LineCol("a\nbc", 3, out int line, out int col);
+        Check("line/col", line == 1 && col == 1, $"line={line} col={col}");
+    }
+
+    private static void FontFallbackChecks()
+    {
+        // Missing glyph must not block fallback; blank glyph (space) must.
+        var missingPrimary = GeometryChecks.Font();
+        missingPrimary.Set('文', new Glyph { Advance = 8f, Width = 0, Height = 0, Missing = true });
+        var fallbackForMissing = new GlyphTable(0x10000, GeometryChecks.LineHeight, GeometryChecks.Ascent,
+            Theme.Default.Metrics.FontSize);
+        fallbackForMissing.Set('文', new Glyph
+        {
+            Advance = 12f, Width = GeometryChecks.GlyphW, Height = GeometryChecks.GlyphH,
+            BearingX = GeometryChecks.BearingX, BearingY = GeometryChecks.BearingY,
+            Atlas = new AtlasRect(0, 0, GeometryChecks.GlyphW, GeometryChecks.GlyphH, 512, 512),
+        });
+        missingPrimary.AddFallback(fallbackForMissing);
+        Check("missing glyph falls back for measure", MathF.Abs(missingPrimary.Measure("文".AsSpan()) - 12f) <= 0.01f);
+
+        Console.WriteLine("[Font/fallback]");
+        var primary = GeometryChecks.Font();
+        var fallback = new GlyphTable(0x10000, GeometryChecks.LineHeight, GeometryChecks.Ascent,
+            Theme.Default.Metrics.FontSize);
+        fallback.Set('文', new Glyph
+        {
+            Advance = GeometryChecks.Advance * 2f,
+            Width = GeometryChecks.GlyphW,
+            Height = GeometryChecks.GlyphH,
+            BearingX = GeometryChecks.BearingX,
+            BearingY = GeometryChecks.BearingY,
+            Atlas = new AtlasRect(0, 0, GeometryChecks.GlyphW, GeometryChecks.GlyphH, 512, 512),
+        });
+        primary.AddFallback(fallback);
+
+        Check("fallback table is attached", primary.FallbackCount == 1);
+        Check("fallback advance used by measure",
+            MathF.Abs(primary.Measure("文".AsSpan()) - GeometryChecks.Advance * 2f) <= 0.01f,
+            primary.Measure("文".AsSpan()).ToString("F2"));
+
+        var ctx = new UiContext();
+        ctx.Glyphs = primary;
+        ctx.BeginFrame(0, 400f, 300f);
+        var ui = new Ui(ctx);
+        ui.Text("文", new Rect(100f, 50f, 300f, 100f), new TextStyle { Color = Color.White });
+        var quads = GeometryChecks.Quads(ui);
+        Check("fallback glyph is drawn", quads.Count == 1, quads.Count.ToString());
+        Check("draw pen matches fallback advance",
+            quads.Count == 1 && MathF.Abs(quads[0].X - (100f + GeometryChecks.BearingX)) <= 0.01f,
+            quads.Count == 1 ? quads[0].ToString() : "no quad");
+    }
+
+    private static void TextLayerChecks()
+    {
+        Console.WriteLine("[TextLayer]");
+        var layer = new TextLayer();
+        layer.Add("hello world", new Rect(10, 10, 200, 20), 0, 11, 20f);
+        layer.Add("second line", new Rect(10, 40, 200, 20), 0, 11, 20f);
+
+        Check("hit test finds run", layer.HitTest(50, 15, out int r1, out _) && r1 == 0);
+        Check("hit test finds second", layer.HitTest(50, 45, out int r2, out _) && r2 == 1);
+        Check("miss outside", !layer.HitTest(500, 500, out _, out _));
+
+        var sel = new TextSelectionState();
+        sel.Begin(0, 0);
+        sel.Extend(0, 5);
+        Check("selection includes 0..5", sel.IsSelected(0, 0) && sel.IsSelected(0, 4));
+        Check("selection excludes 5+", !sel.IsSelected(0, 5));
+        Check("selection excludes other run", !sel.IsSelected(1, 0));
+
+        // 反向拖选（从后往前）也要正确
+        var rev = new TextSelectionState();
+        rev.Begin(0, 8);
+        rev.Extend(0, 2);
+        Check("reverse selection normalizes", rev.IsSelected(0, 2) && rev.IsSelected(0, 7) && !rev.IsSelected(0, 8));
+
+        layer.Clear();
+        Check("clear resets", layer.Count == 0);
+    }
+
+    private static void KerningAndWrap()
+    {
+        Console.WriteLine("[Kerning/Wrap]");
+        // 容量要覆盖 CJK 码位（中 = 0x4E2D = 20013），否则 Set 会静默丢弃。
+        var t = new GlyphTable(0x10000, lineHeight: 20, ascent: 16, size: 16f);
+        for (int c = 32; c < 127; c++)
+            t.Set(c, new Glyph { Advance = 10f, Width = 8, Height = 12, BearingX = 1, BearingY = 12,
+                Atlas = new AtlasRect(0, 0, 8, 12, 512, 512) });
+
+        Check("no kern by default", t.GetKern('A', 'V') == 0);
+        Check("measure ignores kern when zero", MathF.Abs(t.Measure("AV".AsSpan()) - 20f) < 0.01f);
+
+        t.AddKern('A', 'V', -3);
+        Check("kern stored", t.GetKern('A', 'V') == -3);
+        Check("kern affects measure", MathF.Abs(t.Measure("AV".AsSpan()) - 17f) < 0.01f, t.Measure("AV".AsSpan()).ToString());
+        Check("kern is directional", t.GetKern('V', 'A') == 0);
+        Check("kern count", t.KernPairCount == 1);
+
+        // 换行
+        var lines = new TextLayout.Line[16];
+        int n = TextLayout.Wrap(t, "aaa bbb ccc ddd".AsSpan(), 40f, 1f, 0f, lines);
+        Check("wrap splits into lines", n >= 2, n.ToString());
+        Check("first line fits width", lines[0].Width <= 40.5f, lines[0].Width.ToString("F1"));
+
+        // 硬换行
+        n = TextLayout.Wrap(t, "ab\ncd".AsSpan(), 1000f, 1f, 0f, lines);
+        Check("hard newline respected", n == 2, n.ToString());
+
+        // CJK 任意位置可断（需要先给 CJK 码位设 advance，否则宽度为 0 不会触发换行）
+        foreach (char cjk in "中文测试内容")
+            t.Set(cjk, new Glyph { Advance = 10f, Width = 10, Height = 12, BearingX = 0, BearingY = 12,
+                Atlas = new AtlasRect(0, 0, 10, 12, 512, 512) });
+
+        n = TextLayout.Wrap(t, "中文测试内容".AsSpan(), 25f, 1f, 0f, lines);
+        Check("cjk wraps", n >= 2, n.ToString());
+    }
+
+    private static void GlyphRecorderChecks()
+    {
+        Console.WriteLine("[GlyphRecorder]");
+
+        GlyphRecorder.Reset();
+        GlyphRecorder.Record('中');
+        Check("disabled recorder ignores codepoints", GlyphRecorder.Charset().Length == 0);
+
+        GlyphRecorder.Enabled = true;
+        GlyphRecorder.Record('中');
+        GlyphRecorder.Record('中');
+        GlyphRecorder.Record('文');
+        GlyphRecorder.Record('A');
+        Check("recorder dedupes and skips ascii", GlyphRecorder.Count == 2, GlyphRecorder.Count.ToString());
+        Check("charset sorted by codepoint", GlyphRecorder.Charset().Replace("\n", "") == "中文");
+
+        string dump = GlyphRecorder.Dump();
+        Check("dump ranks by hits", dump.Contains("中 2") && dump.Contains("文 1"), dump.Replace("\n", " "));
+
+        GlyphRecorder.Reset();
+        GlyphRecorder.Enabled = true;
+        var table = new GlyphTable(0x10000, 16, 12, 14f);
+        table.ResolveFor('测');
+        table.ResolveAdvance('试');
+        string used = GlyphRecorder.Charset().Replace("\n", "");
+        Check("resolve paths record codepoints", used == "测试", used);
+
+        GlyphRecorder.Reset();
+    }
+
+    private static void FontResolution()
+    {
+        Console.WriteLine("[FontSet]");
+
+        var t14 = new GlyphTable(128, 19, 15, 14f);
+        var t21 = new GlyphTable(128, 29, 23, 21f);
+        var set = new FontSet(t14, t21);
+
+        set.Nearest(21f, out float r21);
+        Check("exact size has no residual", MathF.Abs(r21 - 1f) < 1e-5f, r21.ToString("F3"));
+
+        var near = set.Nearest(21.2f, out float rNear);
+        Check("2% tolerance reuses nearest table", ReferenceEquals(near, t21), near.Size.ToString());
+        Check("tolerance keeps residual tiny", rNear < 1.02f, rNear.ToString("F3"));
+
+        // 超出容差且没有工厂：退回最近表 + 比例缩放
+        var far = set.Nearest(28f, out float rFar);
+        Check("without factory falls back to scaling", ReferenceEquals(far, t21) && rFar > 1.3f, rFar.ToString("F3"));
+
+        // 注入工厂后应按真实字号烘焙，残余缩放归 1
+        var t28 = new GlyphTable(128, 38, 30, 28f);
+        set.SetFactory(size => MathF.Abs(size - 28f) < 0.5f ? t28 : null);
+
+        var baked = set.Nearest(28f, out float rBaked);
+        Check("factory bakes requested size", ReferenceEquals(baked, t28), baked.Size.ToString());
+        Check("baked size residual is 1", MathF.Abs(rBaked - 1f) < 1e-5f, rBaked.ToString("F3"));
+        Check("factory result registered", set.Count == 3, set.Count.ToString());
+
+        // 工厂返回 null 时不能崩，退回缩放
+        var none = set.Nearest(44f, out float rNone);
+        Check("factory null falls back", ReferenceEquals(none, t28) && rNone > 1f, rNone.ToString("F3"));
+
+        // 同一字号重复请求不应重复入列
+        set.Nearest(28f, out _);
+        Check("repeated request does not duplicate", set.Count == 3, set.Count.ToString());
+
+        // 字号升序排列，Get(0) 是最小字号
+        Check("tables sorted ascending", set.Get(0).Size <= set.Get(set.Count - 1).Size);
+    }
+}

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Spica.Demo</RootNamespace>
+    <AssemblyName>Spica-Demo</AssemblyName>
+    <PublishAot Condition="'$(PublishAot)' == ''">false</PublishAot>
+    <StripSymbols>true</StripSymbols>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Spica.Abstractions/Spica.Abstractions.csproj" />
+    <ProjectReference Include="../Spica.Runtime/Spica.Runtime.csproj" />
+    <ProjectReference Include="../Spica.Widgets/Spica.Widgets.csproj" />
+    <ProjectReference Include="../Spica.Render/Spica.Render.csproj" />
+    <ProjectReference Include="../Spica.Platform/Spica.Platform.csproj" />
+    <ProjectReference Include="../Spica.Hosting/Spica.Hosting.csproj" />
+    <ProjectReference Include="../Spica.Text/Spica.Text.csproj" />
+    <ProjectReference Include="../Spica.GlyphGen/Spica.GlyphGen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <AdditionalFiles Include="Glyphs*.txt" />
+  </ItemGroup>
+  <Import Project="../../build/Spica.Native.targets" />
+</Project>

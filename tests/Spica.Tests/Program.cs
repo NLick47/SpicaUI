@@ -1,0 +1,101 @@
+using System;
+using System.Collections.Generic;
+using Spica.Abstractions;
+using Spica.Hosting;
+using Spica.Runtime;
+using Spica.Widgets;
+
+namespace Spica.Tests;
+
+// 测试入口：只做三件事——列出用例、按筛选执行、汇总结果。
+// 具体用例按主题拆在 Cases/ 下（partial class），断言状态在 Harness/。
+internal static partial class Program
+{
+    // 用例表：标签用于 --filter / --list，顺序即执行顺序。
+    private static readonly (string Label, Action Body)[] Cases =
+    [
+        ("vertex/layout", VertexLayout),
+        ("alloc/zero", ZeroAllocation),
+        ("layout/flow", LayoutFlow),
+        ("layout/nested", NestedLayout),
+        ("interaction/click", InteractionClick),
+        ("widgets/clipping", Clipping),
+        ("text/handler-format", TextHandlerFormatting),
+        ("text/handler-growth", TextHandlerGrowth),
+        ("text/format", TextFormatChecks),
+        ("text/api-alloc", TextApiZeroAllocation),
+        ("text/handler-coverage", HandlerCoverageChecks),
+        ("anim/ease", EaseSmoothing),
+        ("text/editing", TextEditingChecks),
+        ("input/scripting", InputScripting),
+        ("interaction/anim", InteractionAnimation),
+        ("theme/composition", ThemeComposition),
+        ("theme/variants", VariantStyleChecks),
+        ("text/layer", TextLayerChecks),
+        ("keyboard/activation", KeyboardActivation),
+        ("text/kerning-wrap", KerningAndWrap),
+        ("font/resolution", FontResolution),
+        ("font/fallback", FontFallbackChecks),
+        ("font/glyph-record", GlyphRecorderChecks),
+        ("backend/caps", BackendCapsChecks),
+        ("responsive", ResponsiveChecks),
+        ("anim/switch", AnimationSwitchChecks),
+        ("virtual/window", VirtualWindowChecks),
+        ("framework/hardening", FrameworkHardeningChecks),
+        ("ui/capabilities", ModernUiCapabilitiesChecks),
+        ("widgets/container", ContainerChecks),
+        ("layout/measure-scope", MeasureScopeChecks),
+        ("layout/text-cache", TextLayoutCacheChecks),
+        ("hosting/timeline", TimelineChecks),
+        ("layout/scroll-keys", ScrollViewKeyChecks),
+        ("layout/rect-queries", RectQueryChecks),
+        ("layout/math", LayoutMathChecks),
+        ("layout/box-cache", LayoutBoxChecks),
+        ("layout/scale", ScaleGovernanceChecks),
+        ("platform/abstractions", PlatformAbstractionChecks),
+        ("window/chrome", WindowChromeChecks),
+        ("font/faces", FontFaceSelectionChecks),
+        ("icon/geometry", IconGeometryChecks),
+        ("geometry/probe", () => GeometryChecks.Run(Check)),
+        ("contracts/api", ApiSurfaceChecks),
+        ("invariants/layout", LayoutInvariantChecks),
+        ("perf/steady-state", SteadyStateChecks),
+    ];
+
+    private static void Main(string[] args)
+    {
+        if (Array.IndexOf(args, "--list") >= 0)
+        {
+            foreach (var (label, _) in Cases) Console.WriteLine(label);
+            return;
+        }
+
+        try
+        {
+            TestRunner.ParseArgs(args);
+        }
+        catch (ArgumentException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            Environment.Exit(2);
+            return;
+        }
+
+        foreach (var (label, body) in Cases)
+        {
+            if (!TestRunner.ShouldRun(label)) continue;
+            TestRunner.BeginGroup(label);
+            body();
+            TestRunner.EndGroup();
+        }
+
+        TestRunner.Finish();
+    }
+
+    // 所有断言都走这里：名称写"应该成立的事实"，detail 放实际值。
+    private static void Check(string name, bool ok, string? detail = null)
+    {
+        if (ok) TestRunner.Pass(name);
+        else TestRunner.Fail(name, detail);
+    }
+}

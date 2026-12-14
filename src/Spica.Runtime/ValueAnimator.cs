@@ -1,0 +1,192 @@
+using System;
+
+namespace Spica.Runtime;
+
+public sealed class ValueAnimator
+{
+    private struct Entry
+    {
+        public int Key;
+        public float Current;
+        public float Target;
+        public float Velocity;
+        public double LastUsed;
+    }
+
+    private Entry[] _entries;
+    private int _count;
+
+    public ValueAnimator(int capacity = 128)
+    {
+        int size = 1;
+        while (size < Math.Max(4, capacity)) size <<= 1;
+        _entries = new Entry[size];
+    }
+
+    public int Count => _count;
+    public int Capacity => _entries.Length;
+
+    private int FindSlot(int key)
+    {
+        int mask = _entries.Length - 1;
+        uint h = (uint)key * 2654431611u;
+        int i = (int)(h & (uint)mask);
+        int tombstone = -1;
+        for (int probe = 0; probe < _entries.Length; probe++)
+        {
+            int idx = (i + probe) & mask;
+            int k = _entries[idx].Key;
+            if (k == 0) return tombstone >= 0 ? tombstone : idx;
+            if (k == -1) { if (tombstone < 0) tombstone = idx; continue; }
+            if (k == key) return idx;
+        }
+        return tombstone;
+    }
+
+    public float Advance(UiContext ctx, int key, float target, float halfLife)
+    {
+        // 推进两次会让动画跑得比实际快一倍
+        if (ctx.MeasureOnly) return Get(key, target);
+
+        if (_count * 2 >= _entries.Length) Grow();
+
+        int slot = FindSlot(key);
+        if (slot < 0) return target;
+
+        ref var e = ref _entries[slot];
+        e.LastUsed = ctx.Now;
+
+        // 墓碑槽也要初始化，否则这个 id 的动画值永远停在 0
+        if (e.Key == 0 || e.Key == -1)
+        {
+            e.Key = key;
+            e.Current = target;
+            e.Target = target;
+            _count++;
+            return target;
+        }
+
+        if (e.Key == key && MathF.Abs(e.Target - target) > 0.0005f)
+        {
+            e.Target = target;
+        }
+
+        float dt = (float)(ctx.Now - ctx.PrevNow);
+        e.Current = Ease.Exp(e.Current, e.Target, dt, halfLife);
+
+        // 未收敛要登记唤醒，否则空闲休眠会停在中途
+        if (MathF.Abs(e.Current - e.Target) > 0.0005f)
+            ctx.RequestWake(ctx.Now + 1.0 / 120.0);
+        else
+            e.Current = e.Target;
+
+        return e.Current;
+    }
+
+    // 阻尼比小于 1 会回弹，固定小步长积分防止低帧率发散
+    public float AdvanceSpring(UiContext ctx, int key, float target, float stiffness, float damping)
+    {
+        if (ctx.MeasureOnly) return Get(key, target);
+        if (_count * 2 >= _entries.Length) Grow();
+
+        int slot = FindSlot(key);
+        if (slot < 0) return target;
+
+        ref var e = ref _entries[slot];
+        e.LastUsed = ctx.Now;
+
+        if (e.Key == 0 || e.Key == -1)
+        {
+            e.Key = key;
+            e.Current = target;
+            e.Target = target;
+            e.Velocity = 0f;
+            _count++;
+            return target;
+        }
+        e.Target = target;
+
+        float dt = (float)(ctx.Now - ctx.PrevNow);
+        if (dt > 0f)
+        {
+            const float maxStep = 1f / 240f;
+            int steps = Math.Clamp((int)MathF.Ceiling(dt / maxStep), 1, 64);
+            float h = MathF.Min(dt, 64 * maxStep) / steps;
+            for (int i = 0; i < steps; i++)
+            {
+                e.Velocity += (-stiffness * (e.Current - target) - damping * e.Velocity) * h;
+                e.Current += e.Velocity * h;
+            }
+        }
+
+        // 没稳住要登记唤醒，否则空闲休眠会停在半路
+        if (MathF.Abs(e.Current - target) > 0.0005f || MathF.Abs(e.Velocity) > 0.0005f)
+            ctx.RequestWake(ctx.Now + 1.0 / 120.0);
+        else
+        {
+            e.Current = target;
+            e.Velocity = 0f;
+        }
+
+        return e.Current;
+    }
+
+    public float Get(int key, float defaultValue = 0f)
+    {
+        int slot = FindSlot(key);
+        if (slot < 0 || _entries[slot].Key != key) return defaultValue;
+        return _entries[slot].Current;
+    }
+
+    public void Set(int key, float value)
+    {
+        if (_count * 2 >= _entries.Length) Grow();
+        int slot = FindSlot(key);
+        if (slot < 0) return;
+        ref var e = ref _entries[slot];
+        e.LastUsed = 0;
+        if (e.Key == 0 || e.Key == -1)
+        {
+            e.Key = key;
+            _count++;
+        }
+        e.Current = value;
+        e.Target = value;
+        e.Velocity = 0f;
+    }
+
+    public int SweepExpired(double now, double seconds = 10.0)
+    {
+        if (seconds <= 0) return 0;
+        int removed = 0;
+        for (int i = 0; i < _entries.Length; i++)
+        {
+            ref var e = ref _entries[i];
+            if (e.Key <= 0) continue;
+            if (now - e.LastUsed <= seconds) continue;
+            e.Key = -1;
+            e.Current = 0f;
+            e.Target = 0f;
+            e.Velocity = 0f;
+            removed++;
+        }
+        _count -= removed;
+        if (_count < 0) _count = 0;
+        return removed;
+    }
+
+    private void Grow()
+    {
+        var old = _entries;
+        _entries = new Entry[old.Length * 2];
+        _count = 0;
+        for (int i = 0; i < old.Length; i++)
+        {
+            if (old[i].Key <= 0) continue;
+            int slot = FindSlot(old[i].Key);
+            if (slot < 0) continue;
+            _entries[slot] = old[i];
+            _count++;
+        }
+    }
+}

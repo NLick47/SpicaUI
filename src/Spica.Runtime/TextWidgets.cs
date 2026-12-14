@@ -1,0 +1,303 @@
+using System;
+using System.Runtime.CompilerServices;
+using Spica.Abstractions;
+
+namespace Spica.Runtime;
+
+public struct RichRun
+{
+    public readonly string Text;
+    public readonly TextStyle Style;
+    public readonly Action? Action;
+
+    public RichRun(string text, TextStyle style, Action? action = null)
+    {
+        Text = text;
+        Style = style;
+        Action = action;
+    }
+}
+
+public static class TextWidgets
+{
+    extension(ref Ui ui)
+    {
+        public float MeasureText(ReadOnlySpan<char> s, float scale = 1f, float letterSpacing = 0f, bool bold = false)
+            => ui.Context.Shaper.Measure(s, new TextShapeRequest(scale <= 0f ? 1f : scale, letterSpacing, bold));
+
+        public float MeasureText([InterpolatedStringHandlerArgument("ui")] TextHandler h, float scale = 1f,
+            float letterSpacing = 0f, bool bold = false)
+            => ui.Context.Shaper.Measure(h.Text, new TextShapeRequest(scale <= 0f ? 1f : scale, letterSpacing, bold));
+
+        public void Text(ReadOnlySpan<char> s, in Rect r, TextStyle style = default)
+            => ui.Text(s, r, style, -1f, default);
+
+        public void Text([InterpolatedStringHandlerArgument("ui")] TextHandler h, in Rect r, TextStyle style,
+            float highlight, Color highlightColor, float soft = 0f)
+            => ui.Text(h.Text, r, style, highlight, highlightColor, soft);
+
+        // 卡拉 OK 逐字点亮边界字按比例过渡，不用拆几段叠画
+        public void Text(ReadOnlySpan<char> s, in Rect r, TextStyle style, float highlight, Color highlightColor, float soft = 0f)
+        {
+            if (s.IsEmpty) return;
+            if (style.Color.A == 0) style = style with { Color = ui.Theme.Text };
+
+            float requested = ui.Theme.Metrics.FontSize * (style.Scale <= 0f ? 1f : style.Scale);
+            var glyphs = ui.Context.ResolveFont(requested, style.Bold, out float residual);
+            if (glyphs is null) return;
+
+            float scale = residual;
+            float zoom = style.Zoom <= 0f ? 1f : style.Zoom;
+            float gs = scale * zoom;
+            float dpi = ui.Context.DpiScale <= 0f ? 1f : ui.Context.DpiScale;
+            float lineStep = glyphs.LineHeight * gs * (style.LineSpacing <= 0f ? 1f : style.LineSpacing);
+
+            // 留一行余量，垂直居中的文字会高出框
+            var clip = ui.Context.VisibleRect;
+            if (r.Bottom + lineStep < clip.Y || r.Y - lineStep > clip.Bottom || r.Right + lineStep < clip.X || r.X - lineStep > clip.Right)
+                return;
+
+            var lines = ui.Context.LineBuffer;
+            // 连续缩放宽度进缓存会挤爆字符池，直接排版
+            int lineCount = zoom == 1f
+                ? ui.Context.TextCache.Wrap(glyphs, s, r.W, scale, style.LetterSpacing, lines)
+                : TextLayout.Wrap(glyphs, s, r.W / zoom, scale, style.LetterSpacing, lines);
+            if (lineCount <= 0) return;
+            if (UiProbe.Enabled && !ui.Context.MeasureOnly)
+                ui.Context.Probe.Text(s, in r, style.Scale, style.Bold, lines, lineCount);
+
+            float ascent = (glyphs?.Ascent ?? 16) * gs;
+            float textY = r.Y;
+            if (style.AlignY > 0f)
+                textY = r.Y + (r.H - lineCount * lineStep) * style.AlignY;
+
+            // 居中按字面中心：汉字和拉丁大写的中心都在基线上方约 0.35em，按行框居中会把字压低
+            float centered = MathF.Max(0f, 1f - MathF.Abs(style.AlignY - 0.5f) * 2f);
+            float blockH = (lineCount - 1) * lineStep + requested;
+            float inkBaseline = r.Y + (r.H - blockH) * style.AlignY + requested * 0.85f;
+            float firstBaseline = textY + ascent + centered * (inkBaseline - (textY + ascent));
+
+            int runIndex = ui.Context.TextRuns.Count;
+
+            for (int li = 0; li < lineCount; li++)
+            {
+                    float lineTop = textY + li * lineStep;
+                if (lineTop + lineStep < clip.Y || lineTop > clip.Bottom) continue;
+
+                ref readonly var line = ref lines[li];
+                var span = s.Slice(line.Start, line.Length);
+                if (span.IsEmpty) continue;
+
+                float lineX = r.X;
+                if (style.AlignX > 0f)
+                    lineX = r.X + (r.W - line.Width * zoom) * style.AlignX;
+
+                float baseline = firstBaseline + li * lineStep;
+                float penX = lineX;
+
+                for (int k = 0; k < span.Length; k++)
+                {
+                    char ch = span[k];
+                    if (ch == '\r') continue;
+
+                    int index = line.Start + k;
+
+                    // 先烘再选字形，否则调用顺序会改变结果
+                    if (!glyphs!.Get(ch).IsBaked && !glyphs.Get(ch).Missing) glyphs.TryGetBaked(ch);
+
+                    var font = glyphs.ResolveFor(ch);
+                    if (!font.Get(ch).IsBaked && !font.TryGetBaked(ch))
+                    {
+                        penX += font.ResolveAdvance(ch) * gs;
+                        if (k + 1 < span.Length) penX += style.LetterSpacing;
+                        continue;
+                    }
+                    font = font.ResolveFor(ch);
+
+                    int phase = GlyphTable.PhaseOf(penX * dpi);
+                    bool hasPhase = font.IsPhaseBaked(ch, phase);
+                    ref readonly var gl = ref hasPhase ? ref font.GetPhase(ch, phase) : ref font.Get(ch);
+                    if (!gl.IsBaked)
+                    {
+                        penX += gl.Advance * gs;
+                        if (k + 1 < span.Length) penX += style.LetterSpacing;
+                        if (k + 1 < span.Length) penX += font.GetKern(ch, span[k + 1]) * gs;
+                        continue;
+                    }
+
+                    float gx = RoundToPixel(penX + gl.BearingX * gs, dpi);
+                    float gy = RoundToPixel(baseline - gl.BearingY * gs, dpi);
+
+                    Color color = style.Color;
+                    if (highlight >= 0f)
+                    {
+                        float k2 = soft > 0f
+                            ? Math.Clamp((highlight - index) / soft, 0f, 1f)
+                            : (index < highlight ? 1f : 0f);
+                        if (k2 > 0f) color = Color.Lerp(style.Color, highlightColor, k2);
+                    }
+
+                    if (ui.Context.TextSel.IsSelected(runIndex, index))
+                    {
+                        ui.Fill(new Rect(gx, RoundToPixel(baseline - glyphs.Ascent * gs, dpi),
+                                gl.Advance * gs, glyphs.LineHeight * gs),
+                            ui.Theme.Palette.Accent.WithAlpha(0.30f));
+                    }
+
+                    if (style.ShadowColor.A > 0f)
+                    {
+                        float sx = gx + style.ShadowOffsetX;
+                        float sy = gy + style.ShadowOffsetY;
+                        DrawGlyphQuad(ref ui, gl, sx, sy, gs, style.ShadowColor);
+                    }
+                    bool syntheticBold = style.Bold && !(glyphs?.IsBold ?? false);
+                    if (syntheticBold)
+                    {
+                        float ox = 0.5f / dpi;
+                        if (ox < 0.5f) ox = 0.5f;
+                        DrawGlyphQuad(ref ui, gl, gx + ox, gy, gs, color);
+                    }
+                    DrawGlyphQuad(ref ui, gl, gx, gy, gs, color);
+
+                    penX += gl.Advance * gs;
+                    if (k + 1 < span.Length) penX += style.LetterSpacing;
+                    if (k + 1 < span.Length)
+                        penX += font.GetKern(ch, span[k + 1]) * gs;
+                }
+                if (style.Underline || style.Strike)
+                {
+                    float lineEnd = penX;
+                    float y = style.Underline
+                        ? baseline + 2f
+                        : baseline - (glyphs?.Ascent ?? 16) * gs * 0.32f;
+                    ui.Fill(new Rect(lineX, RoundToPixel(y, dpi), MathF.Max(0f, lineEnd - lineX), 1f), style.Color);
+                }
+            }
+        }
+
+        public bool RichText(ReadOnlySpan<RichRun> runs, TextStyle baseStyle = default)
+        {
+            if (runs.IsEmpty) return false;
+
+            float width = 0f;
+            float maxScale = 1f;
+            for (int i = 0; i < runs.Length; i++)
+            {
+                var run = runs[i];
+                if (string.IsNullOrEmpty(run.Text)) continue;
+                float scale = run.Style.Scale <= 0f ? 1f : run.Style.Scale;
+                width += ui.MeasureText(run.Text.AsSpan(), scale, run.Style.LetterSpacing);
+                if (scale > maxScale) maxScale = scale;
+            }
+
+            var g = ui.Glyphs;
+            float lineH = g is null ? 16f : g.LineHeight * maxScale;
+            bool stretch = ui.Context.LayoutDepth == 0 || !ui.Context.LayoutStack[ui.Context.LayoutDepth - 1].IsRow;
+            var slot = ui.Context.Allocate(width, lineH, stretchWidth: stretch);
+            return ui.RichText(runs, slot, baseStyle);
+        }
+
+        public bool RichText(ReadOnlySpan<RichRun> runs, in Rect r, TextStyle baseStyle = default)
+        {
+            if (runs.IsEmpty) return false;
+            if (baseStyle.Color.A == 0) baseStyle = baseStyle with { Color = ui.Theme.Text };
+
+            float penX = r.X;
+            float maxH = r.H;
+            bool clicked = false;
+
+            for (int i = 0; i < runs.Length; i++)
+            {
+                var run = runs[i];
+                if (string.IsNullOrEmpty(run.Text)) continue;
+                var style = run.Style.Color.A == 0 ? baseStyle with { Scale = run.Style.Scale <= 0f ? baseStyle.Scale : run.Style.Scale } : run.Style;
+                float scale = style.Scale <= 0f ? 1f : style.Scale;
+                float w = ui.MeasureText(run.Text.AsSpan(), scale, style.LetterSpacing);
+
+                var slot = new Rect(penX, r.Y, w, maxH);
+                bool hovered = run.Action is not null && slot.Contains(ui.Context.Input.MouseX, ui.Context.Input.MouseY);
+                if (hovered)
+                    style = style with { Underline = true, Color = ui.Theme.Palette.Accent };
+
+                ui.Text(run.Text, slot, style);
+                if (hovered && ui.Context.Input.LeftPressed)
+                {
+                    run.Action?.Invoke();
+                    clicked = true;
+                }
+                penX += w;
+                if (penX >= r.Right) break;
+            }
+            return clicked;
+        }
+
+        public void Text([InterpolatedStringHandlerArgument("ui")] TextHandler h, in Rect r, TextStyle style = default)
+            => ui.Text(h.Text, r, style);
+
+        public void Text(ReadOnlySpan<char> s, TextStyle style = default)
+        {
+            var g = ui.Glyphs;
+            float scale = style.Scale <= 0f ? 1f : style.Scale;
+            float lineH = g is null ? 16f : g.LineHeight * scale;
+
+            // Row 里按内容宽度，否则 Text 吃掉整行挤掉后续控件
+            bool stretch = ui.Context.LayoutDepth == 0 || !ui.Context.LayoutStack[ui.Context.LayoutDepth - 1].IsRow;
+            var slot = ui.Context.Allocate(ui.MeasureText(s, scale), lineH, stretchWidth: stretch);
+            ui.Text(s, slot, style);
+        }
+
+        public void Text([InterpolatedStringHandlerArgument("ui")] TextHandler h, TextStyle style = default)
+            => ui.Text(h.Text, style);
+
+
+
+        public void Text(string s, TextStyle style = default)
+        {
+            if (string.IsNullOrEmpty(s)) return;
+
+            var g = ui.Glyphs;
+            float scale = style.Scale <= 0f ? 1f : style.Scale;
+            float lineH = g is null ? 16f : g.LineHeight * scale;
+
+            bool stretch = ui.Context.LayoutDepth == 0 || !ui.Context.LayoutStack[ui.Context.LayoutDepth - 1].IsRow;
+            var slot = ui.Context.Allocate(ui.MeasureText(s.AsSpan(), scale), lineH, stretchWidth: stretch);
+
+            // 否则同一段文字会被登记两次，拖选范围错乱
+            if (!ui.Context.MeasureOnly)
+            {
+                ui.Context.TextRuns.Add(s, slot, 0, s.Length, lineH);
+                ui.Context.Diagnostics.TextRuns++;
+            }
+            ui.Text(s.AsSpan(), slot, style);
+        }
+
+        public void Text(string s, in Rect r, TextStyle style = default)
+        {
+            if (string.IsNullOrEmpty(s)) return;
+            var g = ui.Glyphs;
+            float scale = style.Scale <= 0f ? 1f : style.Scale;
+            float lineH = g is null ? 16f : g.LineHeight * scale;
+            if (!ui.Context.MeasureOnly)
+            {
+                ui.Context.TextRuns.Add(s, r, 0, s.Length, lineH);
+                ui.Context.Diagnostics.TextRuns++;
+            }
+            ui.Text(s.AsSpan(), r, style);
+        }
+    }
+
+    private static float RoundToPixel(float value, float dpi)
+        => dpi > 0f ? MathF.Round(value * dpi) / dpi : MathF.Round(value);
+
+    private static void DrawGlyphQuad(ref Ui ui, in Glyph gl, float gx, float gy, float scale, in Color color)
+    {
+        bool flipU = ui.Context.Caps.FlipU;
+        bool flipV = ui.Context.Caps.FlipV;
+        ui.PushQuad(
+            new Rect(gx, gy, gl.Width * scale, gl.Height * scale),
+            flipU ? gl.Atlas.U1 : gl.Atlas.U0, flipV ? gl.Atlas.V1 : gl.Atlas.V0,
+            flipU ? gl.Atlas.U0 : gl.Atlas.U1, flipV ? gl.Atlas.V0 : gl.Atlas.V1,
+            color);
+        ui.Context.Diagnostics.GlyphsDrawn++;
+    }
+}

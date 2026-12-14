@@ -1,0 +1,72 @@
+using System;
+using System.Runtime.CompilerServices;
+using Spica.Abstractions;
+
+using Spica.Runtime;
+namespace Spica.Widgets;
+
+public static class WidgetWidgets
+{
+    extension(ref Ui ui)
+    {
+        public WidgetState Widget(string id, Rect rect, bool focusable = true)
+            => Interaction.Widget(ui.Context, id, rect, focusable);
+
+        public WidgetState Interact(int id, Rect rect, bool focusable = true,
+            CursorShape cursor = CursorShape.Hand)
+        {
+            var st = Interaction.Update(ui.Context, id, rect, focusable);
+            if (st.Hovered || st.Held) Interaction.SetCursor(ui.Context, cursor);
+            return st;
+        }
+
+        public WidgetState Action(int id, Rect rect, bool focusable = true,
+            float focusRadius = -1f, bool drawFocusRing = true, int priorityOver = 0)
+        {
+            var st = priorityOver != 0
+                ? Interaction.Update(ui.Context, id, rect, focusable, priorityOver)
+                : Interaction.Update(ui.Context, id, rect, focusable);
+            if (st.Hovered || st.Held) Interaction.SetCursor(ui.Context, CursorShape.Hand);
+            if (drawFocusRing && st.Focused)
+            {
+                float radius = focusRadius < 0f ? ui.Theme.Metrics.RadiusSmall : focusRadius;
+                Interaction.DrawFocusRing(ui.Context, ref ui, rect, radius);
+            }
+            return st;
+        }
+
+        public void HandleFocusNavigation()
+        {
+            Interaction.HandleTabNavigation(ui.Context, ui.Context.Input.ShiftDown);
+            Interaction.ClearFocusIfClickedOutside(ui.Context);
+        }
+
+        public void WidgetFocusRing(Rect rect, float radius = -1f)
+        {
+            if (radius < 0f) radius = ui.Theme.Metrics.Radius;
+            Interaction.DrawFocusRing(ui.Context, ref ui, rect, radius);
+        }
+
+        public void Cursor(CursorShape shape) => Interaction.SetCursor(ui.Context, shape);
+
+        public bool Hit(Rect rect) => Interaction.HitTest(ui.Context, rect);
+
+        public VisualState ToVisualState(WidgetState state,
+            bool selected = false, bool disabled = false)
+            => new()
+            {
+                Hovered = state.Hovered,
+                Pressed = state.Held,
+                Focused = state.Focused,
+                Selected = selected,
+                Disabled = disabled,
+            };
+
+        public void WidgetTooltip(string id, [InterpolatedStringHandlerArgument("ui")] TextHandler h,
+            Rect anchor, bool hovered)
+            => ui.TooltipFor(id, h.Text, anchor, hovered);
+
+        public void WidgetTooltip(string id, ReadOnlySpan<char> text, Rect anchor, bool hovered)
+            => ui.TooltipFor(id, text, anchor, hovered);
+    }
+}

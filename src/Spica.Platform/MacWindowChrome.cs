@@ -1,0 +1,217 @@
+using System;
+using System.Runtime.InteropServices;
+using Spica.Abstractions;
+using Spica.Runtime;
+
+namespace Spica.Platform;
+
+internal sealed class MacWindowChrome : IWindowChrome
+{
+    private const string ObjC = "/usr/lib/libobjc.A.dylib";
+
+    private const ulong StyleFullSizeContentView = 1u << 15;
+
+    private const ulong TitleVisible = 0;
+    private const ulong TitleHidden = 1;
+
+    private const ulong EventLeftMouseDown = 1;
+
+    private const float SystemTitleBarHeight = 28f;
+
+    private const float SystemButtonWidth = 72f;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NSPoint
+    {
+        public double X;
+        public double Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NSRect
+    {
+        public double X;
+        public double Y;
+        public double W;
+        public double H;
+    }
+
+    [DllImport(ObjC)]
+    private static extern nint sel_registerName([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+
+    [DllImport(ObjC)]
+    private static extern nint objc_getClass([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern nint Msg(nint self, nint sel);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern void MsgVoid(nint self, nint sel, nint arg);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern void MsgVoid0(nint self, nint sel);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern void MsgVoidBool(nint self, nint sel, [MarshalAs(UnmanagedType.I1)] bool arg);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern void MsgVoidUlong(nint self, nint sel, ulong arg);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern void MsgVoidDouble(nint self, nint sel, double arg);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern void MsgVoidPoint(nint self, nint sel, NSPoint arg);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern ulong MsgUlong(nint self, nint sel);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool MsgBoolSel(nint self, nint sel, nint arg);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern NSPoint MsgPoint(nint self, nint sel);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern NSRect MsgRect(nint self, nint sel);
+
+    private static readonly nint NSEventClass = objc_getClass("NSEvent");
+
+    private static readonly nint SelSharedApplication = Sel("sharedApplication");
+    private static readonly nint SelCurrentEvent = Sel("currentEvent");
+    private static readonly nint SelType = Sel("type");
+    private static readonly nint SelMouseLocation = Sel("mouseLocation");
+    private static readonly nint SelPressedMouseButtons = Sel("pressedMouseButtons");
+    private static readonly nint SelStyleMask = Sel("styleMask");
+    private static readonly nint SelSetStyleMask = Sel("setStyleMask:");
+    private static readonly nint SelSetTitlebarAppearsTransparent = Sel("setTitlebarAppearsTransparent:");
+    private static readonly nint SelSetTitleVisibility = Sel("setTitleVisibility:");
+    private static readonly nint SelPerformWindowDragWithEvent = Sel("performWindowDragWithEvent:");
+    private static readonly nint SelZoom = Sel("zoom:");
+    private static readonly nint SelFrame = Sel("frame");
+    private static readonly nint SelSetFrameOrigin = Sel("setFrameOrigin:");
+    private static readonly nint SelRespondsToSelector = Sel("respondsToSelector:");
+    private static readonly nint SelSetCornerRadius = Sel("_setCornerRadius:");
+    private static readonly nint SelInvalidateShadow = Sel("invalidateShadow");
+
+    private static nint Sel(string name) => sel_registerName(name);
+
+    private readonly nint _window;
+    private readonly nint _app;
+    private readonly Action _afterApply;
+    private readonly bool _canSetCornerRadius;
+
+    private bool _manualDrag;
+    private double _dragMouseX;
+    private double _dragMouseY;
+    private double _dragOriginX;
+    private double _dragOriginY;
+
+    private MacWindowChrome(nint window, nint app, Action afterApply)
+    {
+        _window = window;
+        _app = app;
+        _afterApply = afterApply;
+        // 窗口圆角只有私有接口，系统更新后可能失效：先探测再调用，不支持就保持系统默认
+        _canSetCornerRadius = MsgBoolSel(window, SelRespondsToSelector, SelSetCornerRadius);
+    }
+
+    public static IWindowChrome? TryCreate(nint sdlWindow, Action afterApply)
+    {
+        uint props = Sdl.SDL_GetWindowProperties(sdlWindow);
+        if (props == 0) return null;
+
+        // 属性表归窗口所有，只读不销毁
+        nint nsWindow = Sdl.SDL_GetPointerProperty(props, "SDL.window.cocoa.window", 0);
+        if (nsWindow == 0) return null;
+
+        nint app = Msg(objc_getClass("NSApplication"), SelSharedApplication);
+        return app == 0 ? null : new MacWindowChrome(nsWindow, app, afterApply);
+    }
+
+    public WindowChromeCapabilities Caps => new()
+    {
+        SupportsTransparentTitleBar = true,
+        SupportsSystemButtons = true,
+        SupportsOverlayContent = true,
+        SupportsCornerRadius = _canSetCornerRadius,
+        HasServerSideDecorations = true,
+    };
+
+    public WindowChromeOptions Options { get; private set; } = WindowChromeOptions.Default;
+
+    public float TitleBarHeight
+        => Options.TitleBar == TitleBarStyle.Overlay ? 0f : SystemTitleBarHeight;
+
+    public Rect SystemButtonRegion => Options.TitleBar == TitleBarStyle.Overlay
+        ? new Rect(0f, 0f, SystemButtonWidth, SystemTitleBarHeight)
+        : default;
+
+    public void Apply(in WindowChromeOptions options)
+    {
+        bool overlay = options.TitleBar == TitleBarStyle.Overlay;
+        bool transparent = options.TitleBar != TitleBarStyle.Native;
+
+        // 红绿灯没有公开隐藏接口，KeepSystemButtons 在 macOS 上恒为真
+        ulong mask = MsgUlong(_window, SelStyleMask);
+        mask = overlay ? mask | StyleFullSizeContentView : mask & ~StyleFullSizeContentView;
+        MsgVoidUlong(_window, SelSetStyleMask, mask);
+        MsgVoidBool(_window, SelSetTitlebarAppearsTransparent, transparent);
+        MsgVoidUlong(_window, SelSetTitleVisibility, transparent ? TitleHidden : TitleVisible);
+
+        Options = options;
+        // 改完 styleMask 再设圆角，否则会被系统重置回默认
+        if (options.CornerRadius > 0f && _canSetCornerRadius)
+        {
+            MsgVoidDouble(_window, SelSetCornerRadius, options.CornerRadius);
+            MsgVoid0(_window, SelInvalidateShadow);
+        }
+
+        _afterApply();
+    }
+
+    public void BeginFrame()
+    {
+        if (!_manualDrag) return;
+
+        if ((MsgUlong(NSEventClass, SelPressedMouseButtons) & 1u) == 0)
+        {
+            _manualDrag = false;
+            return;
+        }
+
+        NSPoint mouse = MsgPoint(NSEventClass, SelMouseLocation);
+        MsgVoidPoint(_window, SelSetFrameOrigin, new NSPoint
+        {
+            X = _dragOriginX + mouse.X - _dragMouseX,
+            Y = _dragOriginY + mouse.Y - _dragMouseY,
+        });
+    }
+
+    public void AddCaptionRegion(in Rect r) { }
+    public void AddInteractiveRegion(in Rect r) { }
+
+    public void BeginDrag(float x, float y)
+    {
+        _manualDrag = false;
+
+        // 取 NSApp 缓存的最后一个 NSEvent，类型不对就退化成手动拖动
+        nint ev = Msg(_app, SelCurrentEvent);
+        if (ev != 0 && MsgUlong(ev, SelType) == EventLeftMouseDown)
+        {
+            MsgVoid(_window, SelPerformWindowDragWithEvent, ev);
+            return;
+        }
+
+        NSPoint mouse = MsgPoint(NSEventClass, SelMouseLocation);
+        NSRect frame = MsgRect(_window, SelFrame);
+        _dragMouseX = mouse.X;
+        _dragMouseY = mouse.Y;
+        _dragOriginX = frame.X;
+        _dragOriginY = frame.Y;
+        _manualDrag = true;
+    }
+
+    public void ToggleMaximize() => MsgVoid(_window, SelZoom, 0);
+}

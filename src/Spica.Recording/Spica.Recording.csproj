@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Spica.Recording</RootNamespace>
+    <AssemblyName>Spica.Recording</AssemblyName>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Spica.Hosting/Spica.Hosting.csproj" />
+    <ProjectReference Include="../Spica.Runtime/Spica.Runtime.csproj" />
+  </ItemGroup>
+</Project>

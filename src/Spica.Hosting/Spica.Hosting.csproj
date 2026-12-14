@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Spica.Hosting</RootNamespace>
+    <AssemblyName>Spica.Hosting</AssemblyName>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Spica.Abstractions/Spica.Abstractions.csproj" />
+    <ProjectReference Include="../Spica.Runtime/Spica.Runtime.csproj" />
+    <ProjectReference Include="../Spica.Render/Spica.Render.csproj" />
+    <ProjectReference Include="../Spica.Render.Sdl/Spica.Render.Sdl.csproj" />
+    <ProjectReference Include="../Spica.Platform/Spica.Platform.csproj" />
+    <ProjectReference Include="../Spica.Text/Spica.Text.csproj" />
+  </ItemGroup>
+</Project>

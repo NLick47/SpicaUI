@@ -1,0 +1,164 @@
+using System;
+using Spica.Abstractions;
+
+namespace Spica.Text;
+
+// 透明底白字会被 CG 判为浅字深底，墨量少 13.5%
+// 铺不透明白底黑字取 255-R，避开 smoothing 开关
+internal sealed unsafe class CoreTextBaker : IDisposable
+{
+    private readonly nint _font;
+    private nint _colorSpace;
+    private readonly int _ascent;
+    private readonly int _lineHeight;
+
+    internal nint Font => _font;
+    internal int Ascent => _ascent;
+    internal int LineHeight => _lineHeight;
+
+    public CoreTextBaker(string fontPath, float size)
+    {
+        byte[] pathBytes = System.Text.Encoding.UTF8.GetByteCount(fontPath) switch
+        {
+            > 0 => System.Text.Encoding.UTF8.GetBytes(fontPath + "\0"),
+            _ => Array.Empty<byte>(),
+        };
+
+        nint str = 0, url = 0, descriptors = 0;
+        try
+        {
+            fixed (byte* p = pathBytes)
+            {
+                str = CoreText.CFStringCreateWithCString(0, p, CoreText.UTF8Encoding);
+                url = CoreText.CFURLCreateWithFileSystemPath(0, str, 0, false);
+            }
+            descriptors = CoreText.CTFontManagerCreateFontDescriptorsFromURL(url);
+            if (descriptors == 0 || CoreText.CFArrayGetCount(descriptors) == 0)
+                throw new InvalidOperationException($"no font descriptor for: {fontPath}");
+
+            nint descriptor = CoreText.CFArrayGetValueAtIndex(descriptors, 0);
+            _font = CoreText.CTFontCreateWithFontDescriptor(descriptor, size, 0);
+            if (_font == 0) throw new InvalidOperationException($"CTFontCreateWithFontDescriptor failed: {fontPath}");
+        }
+        finally
+        {
+            if (descriptors != 0) CoreText.CFRelease(descriptors);
+            if (url != 0) CoreText.CFRelease(url);
+            if (str != 0) CoreText.CFRelease(str);
+        }
+
+        _colorSpace = CoreText.CGColorSpaceCreateDeviceRGB();
+        _ascent = (int)Math.Ceiling(CoreText.CTFontGetAscent(_font));
+        double descent = CoreText.CTFontGetDescent(_font);
+        double leading = CoreText.CTFontGetLeading(_font);
+        _lineHeight = (int)Math.Ceiling(_ascent + descent + leading);
+    }
+
+    internal bool HasGlyph(int codepoint, out ushort glyph)
+    {
+        glyph = 0;
+        if (codepoint < 0 || codepoint > 0xFFFF) return false;
+        ushort ch = (ushort)codepoint;
+        ushort g = 0;
+        byte ok = CoreText.CTFontGetGlyphsForCharacters(_font, &ch, &g, 1);
+        glyph = g;
+        return ok != 0 && g != 0;
+    }
+
+    internal float Advance(ushort glyph)
+    {
+        CoreText.CGSize adv = default;
+        CoreText.CTFontGetAdvancesForGlyphs(_font, CoreText.Horizontal, &glyph, &adv, 1);
+        return (float)adv.Width;
+    }
+
+    internal bool Rasterize(ushort glyph, out byte[] alpha, out int width, out int height,
+        out float bearingX, out float bearingY, int phase = 0)
+    {
+        alpha = Array.Empty<byte>();
+        width = height = 0;
+        bearingX = bearingY = 0f;
+
+        float phaseShift = phase * 0.25f;
+
+        CoreText.CGRect bb = CoreText.CTFontGetBoundingRectsForGlyphs(_font, CoreText.Horizontal, &glyph, null, 1);
+        if (bb.Size.Width <= 0 || bb.Size.Height <= 0) return false;
+
+        const int pad = 2;
+        int w = (int)Math.Ceiling(bb.Size.Width + phaseShift) + pad * 2;
+        int h = (int)Math.Ceiling(bb.Size.Height) + pad * 2;
+        int stride = (w * 4 + 15) & ~15;
+        byte[] rgba = new byte[stride * h];
+        nint ctx = 0;
+        try
+        {
+            fixed (byte* p = rgba)
+            {
+                ctx = CoreText.CGBitmapContextCreate((nint)p, (nuint)w, (nuint)h, 8,
+                    (nuint)stride, _colorSpace, CoreText.BitmapInfo);
+                if (ctx == 0) return false;
+
+                var identity = CoreText.Identity;
+                CoreText.CGContextSetTextMatrix(ctx, identity);
+                CoreText.CGContextSetTextPosition(ctx, 0, 0);
+
+                CoreText.CGContextSetGrayFillColor(ctx, 1.0, 1.0);
+                CoreText.CGContextFillRect(ctx, new CoreText.CGRect
+                {
+                    Origin = new CoreText.CGPoint { X = 0, Y = 0 },
+                    Size = new CoreText.CGSize { Width = w, Height = h },
+                });
+
+                CoreText.CGContextSetGrayFillColor(ctx, 0.0, 1.0);
+                var pen = new CoreText.CGPoint
+                {
+                    X = pad - bb.Origin.X - phaseShift,
+                    Y = pad - bb.Origin.Y,
+                };
+                CoreText.CTFontDrawGlyphs(_font, &glyph, &pen, 1, ctx);
+            }
+
+            // CG bitmap 是 top-down，不能再翻
+            byte[] mask = new byte[w * h];
+            int minX = w, minY = h, maxX = -1, maxY = -1;
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    byte r = rgba[y * stride + x * 4];
+                    byte cov = (byte)(255 - r);
+                    if (cov < 4) continue;
+                    mask[y * w + x] = cov;
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+
+            if (maxX < 0) return false;
+            width = maxX - minX + 1;
+            height = maxY - minY + 1;
+            alpha = new byte[width * height];
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                    alpha[y * width + x] = mask[(minY + y) * w + (minX + x)];
+
+            float penX = pad - (float)bb.Origin.X - phaseShift;
+            float penY = pad - (float)bb.Origin.Y;
+            bearingX = minX - penX;
+            bearingY = (h - 1 - minY) - penY;
+            return true;
+        }
+        finally
+        {
+            if (ctx != 0) CoreText.ReleaseContext(ctx);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_colorSpace != 0) { CoreText.ReleaseColorSpace(_colorSpace); _colorSpace = 0; }
+        if (_font != 0) { CoreText.CFRelease(_font); }
+    }
+}

@@ -1,0 +1,12 @@
+bin/
+obj/
+artifacts/
+*.user
+.DS_Store
+target/
+.idea/
+.zcode/
+.workbuddy/
+.trae-html-share-packages/
+.screenshots/
+*.dSYM

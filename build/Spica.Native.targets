@@ -1,0 +1,91 @@
+<Project>
+  <!-- SDL 原生库按 RID 取用：osx 用 universal dylib，其余平台按 RID 目录 -->
+  <PropertyGroup>
+    <SpicaNativeRoot>$(MSBuildThisFileDirectory)../native</SpicaNativeRoot>
+    <SpicaNativeRid Condition="'$(SpicaNativeRid)' == '' and '$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</SpicaNativeRid>
+    <SpicaNativeRid Condition="'$(SpicaNativeRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</SpicaNativeRid>
+
+    <SpicaNativeDir Condition="$(SpicaNativeRid.StartsWith('osx'))">$(SpicaNativeRoot)/osx</SpicaNativeDir>
+    <SpicaNativeDir Condition="'$(SpicaNativeDir)' == ''">$(SpicaNativeRoot)/$(SpicaNativeRid)</SpicaNativeDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="Exists('$(SpicaNativeDir)')">
+    <None Include="$(SpicaNativeDir)/*.dylib;$(SpicaNativeDir)/*.so*;$(SpicaNativeDir)/*.dll"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="SpicaNativeAssets" BeforeTargets="Build" Condition="'$(SpicaSkipNativeCheck)' != 'true'">
+    <ItemGroup>
+      <_SpicaNativeFound Include="$(SpicaNativeDir)/*" />
+    </ItemGroup>
+    <Warning Condition="'@(_SpicaNativeFound)' == ''"
+             Text="找不到 $(SpicaNativeRid) 的原生库：把 SDL3 与 SDL3_ttf 放进 $(SpicaNativeDir)/，或设置 SpicaSkipNativeCheck=true 关闭检查" />
+  </Target>
+
+  <!-- macOS 按「链接时的 SDK 版本」画窗口外观：.NET 预编译的 apphost 标的是 15.5，系统按旧外观画
+       （12pt 红绿灯、约 10pt 圆角）；抬到 26.0 才和新应用一致（14pt 红绿灯、约 16pt 圆角）。
+       改完必须重签，否则 arm64 上签名失效起不来。AOT 产物由本地链接器盖章，本来就是新版本，不动。 -->
+  <UsingTask TaskName="SpicaStampMacSdk" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <BinaryPath ParameterType="System.String" Required="true" />
+      <Major ParameterType="System.Int32" Required="true" />
+      <Minor ParameterType="System.Int32" Required="true" />
+      <Changed ParameterType="System.Boolean" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        const uint LcBuildVersion = 0x32;
+        uint want = (uint)((Major << 16) | (Minor << 8));
+        byte[] data = System.IO.File.ReadAllBytes(BinaryPath);
+        bool changed = false;
+        // fat 二进制每个 slice 各有一份；thin 只有一个，从 0 开始
+        int count = 1;
+        if (data.Length > 8 && data[0] == 0xCA && data[1] == 0xFE && data[2] == 0xBA && data[3] == 0xBE)
+            count = (data[4] << 24) | (data[5] << 16) | (data[6] << 8) | data[7];
+        for (int s = 0; s < count; s++)
+        {
+            int slice = 0;
+            if (count > 1)
+            {
+                int p = 8 + s * 20 + 8;
+                slice = (data[p] << 24) | (data[p + 1] << 16) | (data[p + 2] << 8) | data[p + 3];
+            }
+            // 只认 64 位小端 Mach-O；托管程序集和别的格式直接跳过
+            if (slice < 0 || slice + 32 > data.Length || System.BitConverter.ToUInt32(data, slice) != 0xFEEDFACF) continue;
+            int ncmds = System.BitConverter.ToInt32(data, slice + 16);
+            int pos = slice + 32;
+            for (int i = 0; i < ncmds && pos + 8 <= data.Length; i++)
+            {
+                uint cmd = System.BitConverter.ToUInt32(data, pos);
+                int size = (int)System.BitConverter.ToUInt32(data, pos + 4);
+                if (size < 8) break;
+                if (cmd == LcBuildVersion)
+                {
+                    if (System.BitConverter.ToUInt32(data, pos + 16) < want)
+                    {
+                        System.BitConverter.GetBytes(want).CopyTo(data, pos + 16);
+                        changed = true;
+                    }
+                    break;
+                }
+                pos += size;
+            }
+        }
+        if (changed) System.IO.File.WriteAllBytes(BinaryPath, data);
+        Changed = changed;
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="SpicaStampMacSdk" AfterTargets="Build;Publish" Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <!-- TargetPath 是托管程序集，要改的是同目录下的 apphost（$(TargetDir)$(AssemblyName)） -->
+    <SpicaStampMacSdk BinaryPath="$(TargetDir)$(AssemblyName)" Major="26" Minor="0" Condition="Exists('$(TargetDir)$(AssemblyName)')">
+      <Output TaskParameter="Changed" PropertyName="_SpicaStampedBuild" />
+    </SpicaStampMacSdk>
+    <SpicaStampMacSdk BinaryPath="$(PublishDir)$(AssemblyName)" Major="26" Minor="0" Condition="Exists('$(PublishDir)$(AssemblyName)')">
+      <Output TaskParameter="Changed" PropertyName="_SpicaStampedPublish" />
+    </SpicaStampMacSdk>
+    <Exec Command="codesign --force --sign - &quot;$(TargetDir)$(AssemblyName)&quot;" Condition="'$(_SpicaStampedBuild)' == 'True'" />
+    <Exec Command="codesign --force --sign - &quot;$(PublishDir)$(AssemblyName)&quot;" Condition="'$(_SpicaStampedPublish)' == 'True'" />
+  </Target>
+</Project>

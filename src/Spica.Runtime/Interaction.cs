@@ -1,0 +1,315 @@
+using System;
+using System.Runtime.CompilerServices;
+using Spica.Abstractions;
+
+namespace Spica.Runtime;
+
+public static class WidgetId
+{
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int Hash(ReadOnlySpan<char> s)
+    {
+        uint h = 2166136261u;
+        for (int i = 0; i < s.Length; i++)
+        {
+            h ^= s[i];
+            h *= 16777619u;
+        }
+        return h == 0 ? 1 : (int)h;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int Hash(string s) => Hash(s.AsSpan());
+
+    public static int Mix(int id, int part)
+    {
+        uint x = (uint)id;
+        uint y = (uint)(part + 1) * 0x9E3779B1u;
+        x ^= y;
+        x ^= x >> 16;
+        x *= 0x85EBCA6Bu;
+        x ^= x >> 13;
+        x *= 0xC2B2AE35u;
+        x ^= x >> 16;
+        int result = (int)x;
+        return result == 0 ? 1 : result;
+    }
+}
+
+public readonly struct WidgetState
+{
+    public readonly bool Hovered;
+    public readonly bool Held;
+    public readonly bool Clicked;
+    public readonly bool Focused;
+    public readonly bool DoubleClicked;
+    public readonly float HoverT;
+    public readonly float PressT;
+
+    public readonly bool Activated;
+
+    public WidgetState(bool hovered, bool held, bool clicked, bool focused,
+        bool doubleClicked = false, float hoverT = 0f, float pressT = 0f, bool activated = false)
+    {
+        Hovered = hovered;
+        Held = held;
+        Clicked = clicked;
+        Focused = focused;
+        DoubleClicked = doubleClicked;
+        HoverT = hoverT;
+        PressT = pressT;
+        Activated = activated;
+    }
+}
+
+public static class Interaction
+{
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int Mix(int id, int part) => WidgetId.Mix(id, part);
+
+    public static bool HitTest(UiContext ctx, in Rect r)
+    {
+        if (ctx.ClipDepth > 0 && !ctx.ClipStack[ctx.ClipDepth - 1].Contains(ctx.Input.MouseX, ctx.Input.MouseY))
+            return false;
+        // 内容在玻璃条下时，那一截不该接收点击
+        if (ctx.HitClip is { } hit && !hit.Contains(ctx.Input.MouseX, ctx.Input.MouseY))
+            return false;
+        return r.Contains(ctx.Input.MouseX, ctx.Input.MouseY);
+    }
+
+    public static WidgetState Update(UiContext ctx, int id, in Rect r, bool focusable = false,
+        int priorityOver = 0, bool tabStop = true, bool hoverSuppressed = false)
+    {
+        // 否则同一帧 hover/press/click 会被推进两次
+        if (ctx.MeasureOnly) return default;
+
+        if (UiProbe.Enabled) ctx.Probe.Hit(id, in r);
+
+        var input = ctx.Input;
+        bool hovered = HitTest(ctx, r);
+
+        if (input.LeftPressed) ctx.KeyboardNavActive = false;
+
+        if (hovered)
+        {
+            if (ctx.ActiveId == 0 || ctx.ActiveId == id || priorityOver == ctx.ActiveId)
+            {
+                ctx.HotId = id;
+                ctx.HotIdTouched = true;
+            }
+        }
+        else if (ctx.HotId == id) ctx.HotId = 0;
+
+        bool held = ctx.ActiveId == id;
+
+        // 行先更新按钮后更新，没有这个参数按钮收不到点击
+        bool canCapture = ctx.ActiveId == 0
+                          || (priorityOver != 0 && ctx.ActiveId == priorityOver);
+        if (hovered && input.LeftPressed && canCapture)
+        {
+            ctx.ActiveId = id;
+            held = true;
+            if (focusable) ctx.FocusedId = id;
+        }
+
+        // 没有控件认领捕获时，下一帧开头要清掉残留 ActiveId
+        if (held) ctx.ActiveIdTouched = true;
+
+        bool clicked = false;
+        bool doubleClicked = false;
+
+        if (input.LeftReleased && ctx.ActiveId == id)
+        {
+            clicked = hovered;
+            ctx.ActiveId = 0;
+            held = false;
+
+            if (clicked)
+            {
+                const double interval = 0.4;
+                if (ctx.LastClickId == id && ctx.Now - ctx.LastClickAt <= interval)
+                {
+                    doubleClicked = true;
+                    ctx.LastClickAt = 0;
+                }
+                else
+                {
+                    ctx.LastClickId = id;
+                    ctx.LastClickAt = ctx.Now;
+                }
+            }
+        }
+
+        if (focusable && tabStop) RegisterFocusOrder(ctx, id);
+
+        // 滚动中的内容不认悬停：滑过指针底下的行不该变成悬停行
+        bool hoverVisual = hovered && !hoverSuppressed;
+        ctx.Anim.Advance(ctx, id, hoverVisual, held, (float)(ctx.Now - ctx.PrevNow), ctx.Theme.Motion);
+        ctx.Anim.Get(id, out float hoverT, out float pressT);
+
+        bool focused = ctx.FocusedId == id;
+        bool activated = focusable && focused && (input.EnterPressed || input.SpacePressed);
+
+        return new WidgetState(hoverVisual, held, clicked, focused, doubleClicked, hoverT, pressT, activated);
+    }
+
+    public static void RegisterFocusOrder(UiContext ctx, int id)
+    {
+        if (ctx.FocusOrderCount >= ctx.FocusOrder.Length)
+        {
+            Array.Resize(ref ctx.FocusOrder, ctx.FocusOrder.Length * 2);
+            ctx.Diagnostics.FocusOrderGrowths++;
+        }
+
+        var order = ctx.FocusOrder;
+        for (int i = 0; i < ctx.FocusOrderCount; i++)
+            if (order[i] == id) return;
+
+        order[ctx.FocusOrderCount++] = id;
+    }
+
+    // Tab 是帧首事件，控件还没注册，顺序只能取上一帧
+    public static void HandleTabNavigation(UiContext ctx, bool reverse)
+    {
+        int count = ctx.FocusOrderPreviousCount;
+        if (!ctx.Input.TabPressed || count == 0) return;
+
+        int cur = -1;
+        for (int i = 0; i < count; i++)
+        {
+            if (ctx.FocusOrder[i] == ctx.FocusedId) { cur = i; break; }
+        }
+
+        int next;
+        if (cur < 0) next = reverse ? count - 1 : 0;
+        else next = reverse ? (cur - 1 + count) % count
+                            : (cur + 1) % count;
+
+        ctx.FocusedId = ctx.FocusOrder[next];
+        ctx.CaretPos = 0;
+        ctx.SelectionStart = 0;
+        ctx.KeyboardNavActive = true;
+    }
+
+    public static void ClearFocusIfClickedOutside(UiContext ctx)
+    {
+        if (ctx.Input.LeftPressed)
+        {
+            ctx.KeyboardNavActive = false;
+            if (ctx.HotId == 0) ctx.FocusedId = 0;
+        }
+    }
+
+    public static void SetCursor(UiContext ctx, CursorShape shape) => ctx.Platform?.SetCursor(shape);
+
+    public static WidgetState Widget(UiContext ctx, string id, in Rect r, bool focusable = true)
+        => Update(ctx, WidgetId.Hash(id), r, focusable);
+
+    public static BoxStyle LerpBox(in BoxStyle a, in BoxStyle b, float t)
+    {
+        if (t <= 0f) return a;
+        if (t >= 1f) return b;
+
+        Gradient? gradient = null;
+        if (a.Gradient.HasValue || b.Gradient.HasValue)
+        {
+            var ga = a.Gradient ?? new Gradient(a.Fill, a.Fill, 1f, 0f);
+            var gb = b.Gradient ?? new Gradient(b.Fill, b.Fill, 1f, 0f);
+            gradient = Gradient.Lerp(ga, gb, t);
+        }
+
+        return new BoxStyle
+        {
+            Fill = Color.Lerp(a.Fill, b.Fill, t),
+            Border = Color.Lerp(a.Border, b.Border, t),
+            BorderWidth = a.BorderWidth + (b.BorderWidth - a.BorderWidth) * t,
+            Radius = a.Radius + (b.Radius - a.Radius) * t,
+            Padding = a.Padding + (b.Padding - a.Padding) * t,
+            Gradient = gradient,
+        };
+    }
+
+    public static BoxStyle ResolveAnimated(in Look<BoxStyle> look, VisualState state,
+        float hoverT, float pressT, float selectT = 0f, float focusT = 0f)
+    {
+        if (state.Disabled) return look.Disabled;
+
+        var baseline = state.Selected && selectT <= 0f ? look.Selected : look.Normal;
+        if (selectT > 0f) baseline = LerpBox(look.Normal, look.Selected, selectT);
+        if (state.Focused || focusT > 0f)
+            baseline = focusT > 0f ? LerpBox(baseline, look.Focused, focusT) : look.Focused;
+
+        float hoverWeight = state.Selected || selectT > 0.001f ? hoverT * 0.35f : hoverT;
+        var hovered = LerpBox(baseline, look.Hover, hoverWeight);
+        return LerpBox(hovered, look.Pressed, pressT);
+    }
+
+    public static Color ResolveAnimated(in Look<Color> look, VisualState state,
+        float hoverT, float pressT, float selectT = 0f, float focusT = 0f)
+    {
+        if (state.Disabled) return look.Disabled;
+
+        var baseline = state.Selected && selectT <= 0f ? look.Selected : look.Normal;
+        if (selectT > 0f) baseline = Color.Lerp(look.Normal, look.Selected, selectT);
+        if (state.Focused || focusT > 0f)
+            baseline = focusT > 0f ? Color.Lerp(baseline, look.Focused, focusT) : look.Focused;
+
+        float hoverWeight = state.Selected || selectT > 0.001f ? hoverT * 0.35f : hoverT;
+        var hovered = Color.Lerp(baseline, look.Hover, hoverWeight);
+        return Color.Lerp(hovered, look.Pressed, pressT);
+    }
+
+    public static TextStyle ResolveAnimated(in Look<TextStyle> look, VisualState state,
+        float hoverT, float pressT, float selectT = 0f, float focusT = 0f)
+    {
+        if (state.Disabled) return look.Disabled;
+
+        var baseline = state.Selected && selectT <= 0f ? look.Selected : look.Normal;
+        if (selectT > 0f) baseline = BlendTextStyle(look.Normal, look.Selected, selectT);
+        if (state.Focused || focusT > 0f)
+            baseline = focusT > 0f ? BlendTextStyle(baseline, look.Focused, focusT) : look.Focused;
+
+        float hoverWeight = state.Selected || selectT > 0.001f ? hoverT * 0.35f : hoverT;
+        var hovered = BlendTextStyle(baseline, look.Hover, hoverWeight);
+        return BlendTextStyle(hovered, look.Pressed, pressT);
+    }
+
+    // 取权重大的一侧保字号字重，只连续混颜色
+    public static TextStyle BlendTextStyle(in TextStyle a, in TextStyle b, float t)
+    {
+        if (t <= 0f) return a;
+        if (t >= 1f) return b;
+        return (t >= 0.5f ? b : a) with { Color = Color.Lerp(a.Color, b.Color, t) };
+    }
+
+    public static TextStyle LerpTextStyle(in TextStyle a, in TextStyle b, float t)
+        => a with { Color = Color.Lerp(a.Color, b.Color, t) };
+
+    public static void DrawFocusRing(UiContext ctx, ref Ui ui, in Rect r, float radius)
+    {
+        DrawFocusRing(ctx, ref ui, r, radius, keyboardOnly: true);
+    }
+
+    public static void DrawFocusRing(UiContext ctx, ref Ui ui, in Rect r, float radius,
+        bool keyboardOnly)
+    {
+        bool keyboard = ctx.KeyboardNavActive;
+        if (keyboardOnly && !keyboard) return;
+
+        float w = ctx.Theme.Metrics.FocusRingWidth;
+        float alpha = keyboard ? 0.82f : 0.20f;
+        var color = ctx.Theme.Palette.Accent.WithAlpha(alpha);
+
+        float gap = keyboard ? 1f : 0f;
+        float spread = keyboard ? w + gap : w * 0.75f;
+        var ring = new Rect(r.X - spread, r.Y - spread, r.W + spread * 2f, r.H + spread * 2f);
+        ui.Box(ring, new BoxStyle
+        {
+            Fill = Color.Transparent,
+            Border = color,
+            BorderWidth = w,
+            Radius = radius + spread,
+            Padding = 0,
+        });
+    }
+}

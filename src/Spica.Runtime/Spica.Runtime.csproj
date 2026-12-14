@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Spica.Runtime</RootNamespace>
+    <AssemblyName>Spica.Runtime</AssemblyName>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Spica.Abstractions/Spica.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

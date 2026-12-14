@@ -1,0 +1,115 @@
+using System;
+using System.Collections.Generic;
+using Spica.Abstractions;
+using Spica.Render;
+
+namespace Spica.Text;
+
+public sealed unsafe class FontBakery : IDisposable
+{
+    private readonly Atlas _atlas;
+    private readonly string _fontPath;
+    private readonly char[] _charset;
+    private readonly int _capacity;
+    private readonly int _phaseCount;
+    private readonly bool _isBold;
+    private readonly List<FontBaker> _bakers = new();
+    private readonly Dictionary<float, FontBaker> _bySize = new();
+    private readonly HashSet<float> _failed = new();
+    private readonly List<FontBaker> _fallbackBakers = new();
+
+    public FontBakery(Atlas atlas, string fontPath, ReadOnlySpan<char> charset,
+        int codepointCapacity = 65536, int phaseCount = GlyphTable.PhaseCount, bool isBold = false)
+    {
+        _atlas = atlas;
+        _fontPath = fontPath;
+        _isBold = isBold;
+        _capacity = codepointCapacity;
+        _phaseCount = Math.Clamp(phaseCount, 1, GlyphTable.PhaseCount);
+        _charset = charset.ToArray();
+    }
+
+    public int BakedSizes => _bakers.Count;
+
+    public GlyphTable? BakeFallback(string fontPath, float size, bool bakeCharset = false)
+    {
+        float key = MathF.Round(size * 4f) / 4f;
+        if (!_bySize.TryGetValue(key, out var primary)) return null;
+
+        var fallback = new FontBaker(_atlas, fontPath, key, _capacity, 1);
+        if (bakeCharset) fallback.BakeText(_charset);
+        fallback.EnableOnDemand();
+        primary.Table.AddFallback(fallback.Table);
+        _fallbackBakers.Add(fallback);
+        return fallback.Table;
+    }
+
+    public GlyphTable? Bake(float size, bool bakeCharset = true)
+        => BakeSize(size, bakeCharset ? _charset.AsSpan() : ReadOnlySpan<char>.Empty, bakeAscii: bakeCharset);
+
+    // 大字号只烘高频字：整套字表在 2x 下会把字形区吃满
+    public GlyphTable? Bake(float size, ReadOnlySpan<char> charset)
+        => BakeSize(size, charset, bakeAscii: true);
+
+    private GlyphTable? BakeSize(float size, ReadOnlySpan<char> charset, bool bakeAscii)
+    {
+        if (size <= 0f) return null;
+
+        float key = MathF.Round(size * 4f) / 4f;
+        if (_bySize.TryGetValue(key, out var existing)) return existing.Table;
+        // 失败过就不重试，否则每帧重烘整个字符集会卡死
+        if (_failed.Contains(key)) return null;
+
+        try
+        {
+            var baker = new FontBaker(_atlas, _fontPath, key, _capacity, _phaseCount, _isBold);
+            if (bakeAscii)
+            {
+                // 每个字号都要能画 ASCII，别指望字符集里恰好带了数字和标点
+                baker.BakeRange(32, 126);
+                if (!charset.IsEmpty) baker.BakeText(charset);
+                baker.BakeKerning();
+            }
+            baker.EnableOnDemand();
+
+            _bakers.Add(baker);
+            _bySize[key] = baker;
+            return baker.Table;
+        }
+        catch (Exception)
+        {
+            _failed.Add(key);
+            return null;
+        }
+    }
+
+    // 之后的字形都可回收
+    public void MarkStartup()
+    {
+        for (int i = 0; i < _bakers.Count; i++) _bakers[i].MarkStartup();
+    }
+
+    // 回收后的字形由调用方回卷图集
+    public void RewindOnDemand()
+    {
+        for (int i = 0; i < _bakers.Count; i++) _bakers[i].RewindOnDemand();
+        for (int i = 0; i < _fallbackBakers.Count; i++) _fallbackBakers[i].RewindOnDemand();
+    }
+
+    public bool BakeAscii(float size)
+    {
+        float key = MathF.Round(size * 4f) / 4f;
+        if (!_bySize.TryGetValue(key, out var baker)) return false;
+        baker.BakeRange(32, 126);
+        return true;
+    }
+
+    public void Dispose()
+    {
+        for (int i = 0; i < _bakers.Count; i++) _bakers[i].Dispose();
+        for (int i = 0; i < _fallbackBakers.Count; i++) _fallbackBakers[i].Dispose();
+        _bakers.Clear();
+        _fallbackBakers.Clear();
+        _bySize.Clear();
+    }
+}
