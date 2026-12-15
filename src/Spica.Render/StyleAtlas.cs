@@ -188,6 +188,10 @@ public sealed class StyleAtlas : Spica.Runtime.IStyleAtlas, IDisposable
     private readonly ShadowBake?[] _shadows;
     private GlowBake? _glow;
     private AtlasRect _circle;
+    private readonly AtlasRect[] _circles = new AtlasRect[MaxCirclePx + 1];
+
+    // 圆的直径上限：再大就退回扇形拼
+    private const int MaxCirclePx = 126;
 
     public StyleAtlas(Atlas atlas, float dpi = 1f)
     {
@@ -209,6 +213,7 @@ public sealed class StyleAtlas : Spica.Runtime.IStyleAtlas, IDisposable
             Array.Clear(_fills);
             Array.Clear(_borders);
             Array.Clear(_shadows);
+            Array.Clear(_circles);
             _circle = default;
         }
     }
@@ -290,6 +295,38 @@ public sealed class StyleAtlas : Spica.Runtime.IStyleAtlas, IDisposable
         }
         _atlas.Blit(rect, px, size, size);
         _circle = rect;
+        return rect;
+    }
+
+    // 按实际直径烘：贴图 1 纹素 = 1 物理像素，边缘的 1 像素渐变不会被缩放压没
+    public AtlasRect CircleSprite(int diameterPx)
+    {
+        if (diameterPx < 2 || diameterPx > MaxCirclePx) return default;
+        if (_circles[diameterPx].IsValid) return _circles[diameterPx];
+
+        // 四周留 1 像素放渐变带
+        int size = diameterPx + 2;
+        if (!_atlas.TryAllocateStyle(size, size, out var rect)) return default;
+        var px = new byte[size * size * 4];
+        float half = size * 0.5f;
+        float radius = diameterPx * 0.5f;
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = x + 0.5f - half;
+                float dy = y + 0.5f - half;
+                float coverage = Math.Clamp(radius - MathF.Sqrt(dx * dx + dy * dy) + 0.5f, 0f, 1f);
+                int o = (y * size + x) * 4;
+                px[o + 0] = (byte)(coverage * 255f + 0.5f);
+                px[o + 1] = 255;
+                px[o + 2] = 255;
+                px[o + 3] = 255;
+            }
+        }
+
+        _atlas.Blit(rect, px, size, size);
+        _circles[diameterPx] = rect;
         return rect;
     }
 

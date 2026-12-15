@@ -16,6 +16,9 @@ public interface IStyleAtlas
     AtlasRect Glow();
 
     AtlasRect CircleSprite() => default;
+
+    // 按物理像素直径烘的圆，抗锯齿带正好 1 像素
+    AtlasRect CircleSprite(int diameterPx) => CircleSprite();
 }
 
 public static class Primitives

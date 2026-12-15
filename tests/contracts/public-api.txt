@@ -1114,6 +1114,7 @@ M Spica.Render.Sdl.SdlRenderBackend.EndFrame() -> System.Void
 M Spica.Render.Sdl.SdlRenderBackend.ReadPixels(in Spica.Abstractions.Rect, System.Span<System.Byte>, out System.Int32, out System.Int32) -> System.Boolean
 M Spica.Render.Sdl.SdlRenderBackend.UpdateTexture(Spica.Abstractions.TextureHandle, System.Int32, System.Int32, System.Int32, System.Int32, System.ReadOnlySpan<System.Byte>, System.Int32) -> System.Void
 M Spica.Render.StyleAtlas.CircleSprite() -> Spica.Abstractions.AtlasRect
+M Spica.Render.StyleAtlas.CircleSprite(System.Int32) -> Spica.Abstractions.AtlasRect
 M Spica.Render.StyleAtlas.Dispose() -> System.Void
 M Spica.Render.StyleAtlas.Glow() -> Spica.Abstractions.AtlasRect
 M Spica.Render.StyleAtlas.RoundedBorder(System.Single, System.Single) -> Spica.Abstractions.NineSlice
@@ -1153,6 +1154,7 @@ M Spica.Runtime.ICursorService.SetCursor(Spica.Runtime.CursorShape) -> System.Vo
 M Spica.Runtime.IFontProvider.Resolve(in Spica.Runtime.FontRequest) -> System.String
 M Spica.Runtime.IFontProvider.ResolveFallbacks(in Spica.Runtime.FontRequest, System.Span<System.String>) -> System.Int32
 M Spica.Runtime.IStyleAtlas.CircleSprite() -> Spica.Abstractions.AtlasRect
+M Spica.Runtime.IStyleAtlas.CircleSprite(System.Int32) -> Spica.Abstractions.AtlasRect
 M Spica.Runtime.IStyleAtlas.Glow() -> Spica.Abstractions.AtlasRect
 M Spica.Runtime.IStyleAtlas.RoundedBorder(System.Single, System.Single) -> Spica.Abstractions.NineSlice
 M Spica.Runtime.IStyleAtlas.RoundedFill(System.Single, System.Single) -> Spica.Abstractions.NineSlice

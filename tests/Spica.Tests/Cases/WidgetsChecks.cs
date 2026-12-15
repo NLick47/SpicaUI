@@ -799,7 +799,13 @@ internal static partial class Program
         ctx17.BeginFrame(0, 400f, 300f);
         var ui17 = new Ui(ctx17);
         ui17.CaretDown(20f, 20f, 8f, 1.5f, Color.White);
-        Check("caret is two stroked segments", ui17.VertexCount == 8, ui17.VertexCount.ToString());
+        // 每段线按外扩、真实、内缩叠三层做边缘抗锯齿
+        Check("caret is two feathered segments", ui17.VertexCount == 24, ui17.VertexCount.ToString());
+        Check("feather layers fade outward",
+            MathF.Abs(ui17.Vertices[0].A - 0.25f) < 0.01f &&
+            MathF.Abs(ui17.Vertices[4].A - 0.667f) < 0.01f &&
+            ui17.Vertices[8].A > 0.99f,
+            $"{ui17.Vertices[0].A:F2}/{ui17.Vertices[4].A:F2}/{ui17.Vertices[8].A:F2}");
 
         // ---- 进度条 / 标签页指示条连续推进 ----
         var ctx18 = new UiContext();
