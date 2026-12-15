@@ -79,6 +79,13 @@ public static class IconGeometry
                 break;
 
             case IconId.Lyrics:
+                // 歌词栏：窗口右侧分出一条侧栏，栏里两行歌词短线（和桌面歌词的显示器图标成对）
+                Frame(shapes, ref n, 2.5f, 4f, 19f, 16f, 3f);
+                Line(shapes, ref n, 12.2f, 4f, 12.2f, 20f);
+                Line(shapes, ref n, 15f, 9f, 18.8f, 9f);
+                Line(shapes, ref n, 15f, 15f, 17.4f, 15f);
+                break;
+
             case IconId.Mic:
                 Frame(shapes, ref n, 9.5f, 3f, 5f, 10.5f, 2.5f);
                 Arc(shapes, ref n, 12f, 11f, 5.5f, 0f, 180f);
@@ -182,14 +189,15 @@ public static class IconGeometry
                 break;
 
             case IconId.Home:
-                Line(shapes, ref n, 3f, 11f, 12f, 3.6f);
-                Line(shapes, ref n, 12f, 3.6f, 21f, 11f);
-                Line(shapes, ref n, 5f, 9.4f, 5f, 20f);
-                Line(shapes, ref n, 19f, 9.4f, 19f, 20f);
+                // 简化屋子：屋顶折线压低一点，屋身直接收到底边，中间一扇小门
+                Line(shapes, ref n, 3f, 11f, 12f, 3.2f);
+                Line(shapes, ref n, 12f, 3.2f, 21f, 11f);
+                Line(shapes, ref n, 5f, 9.2f, 5f, 20f);
                 Line(shapes, ref n, 5f, 20f, 19f, 20f);
-                Line(shapes, ref n, 10.5f, 20f, 10.5f, 14.6f);
-                Line(shapes, ref n, 13.5f, 20f, 13.5f, 14.6f);
-                Line(shapes, ref n, 10.5f, 14.6f, 13.5f, 14.6f);
+                Line(shapes, ref n, 19f, 20f, 19f, 9.2f);
+                Line(shapes, ref n, 9.7f, 20f, 9.7f, 14.2f);
+                Line(shapes, ref n, 9.7f, 14.2f, 14.3f, 14.2f);
+                Line(shapes, ref n, 14.3f, 14.2f, 14.3f, 20f);
                 break;
 
             case IconId.History:
@@ -224,10 +232,23 @@ public static class IconGeometry
                 break;
 
             case IconId.Radio:
-                Ring(shapes, ref n, 12f, 12f, 3f);
-                Line(shapes, ref n, 12f, 7f, 12f, 3.5f);
-                Line(shapes, ref n, 8.5f, 12f, 4.5f, 12f);
-                Line(shapes, ref n, 15.5f, 12f, 19.5f, 12f);
+                // 收音机：圆角机身 + 斜天线 + 旋钮和喇叭格栅
+                Frame(shapes, ref n, 3f, 8.5f, 18f, 11.5f, 3f);
+                Line(shapes, ref n, 7f, 8.5f, 14f, 3.5f);
+                Dot(shapes, ref n, 7.2f, 14.2f, 1.6f);
+                Line(shapes, ref n, 11.3f, 12.2f, 17.8f, 12.2f);
+                Line(shapes, ref n, 11.3f, 15.6f, 15.8f, 15.6f);
+                break;
+
+            case IconId.Playlist:
+                // 歌单：三行长短递减的列表 + 右下角音符（比单一音符更有歌单语义）
+                Line(shapes, ref n, 3.5f, 7f, 12.5f, 7f);
+                Line(shapes, ref n, 3.5f, 12f, 11f, 12f);
+                Line(shapes, ref n, 3.5f, 17f, 9.5f, 17f);
+                Dot(shapes, ref n, 15.6f, 17.4f, 2.3f);
+                Line(shapes, ref n, 17.9f, 17.4f, 17.9f, 6.2f);
+                Line(shapes, ref n, 17.9f, 6.2f, 21f, 7.8f);
+                Line(shapes, ref n, 21f, 7.8f, 21f, 10.2f);
                 break;
 
             case IconId.ChevronDown:
@@ -379,6 +400,20 @@ public static class IconGeometry
                 Line(shapes, ref n, 12f, 16.5f, 20.5f, 12f);
                 Line(shapes, ref n, 3.5f, 16f, 12f, 20.5f);
                 Line(shapes, ref n, 12f, 20.5f, 20.5f, 16f);
+                break;
+
+            case IconId.Lock:
+                Frame(shapes, ref n, 5.5f, 10.5f, 13f, 9.5f, 2.2f);
+                Arc(shapes, ref n, 12f, 10.5f, 4f, 180f, 180f);
+                break;
+
+            case IconId.DesktopLyrics:
+                // 桌面歌词：一块显示器里两行居中的歌词，和右侧歌词栏的窗口图标区分开
+                Frame(shapes, ref n, 2.5f, 4f, 19f, 13f, 2.8f);
+                Line(shapes, ref n, 12f, 17f, 12f, 20.5f);
+                Line(shapes, ref n, 8f, 20.5f, 16f, 20.5f);
+                Line(shapes, ref n, 7f, 8.8f, 17f, 8.8f);
+                Line(shapes, ref n, 9f, 12.2f, 15f, 12.2f);
                 break;
 
             default:

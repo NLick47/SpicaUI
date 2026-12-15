@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using Spica.Abstractions;
@@ -9,6 +11,9 @@ namespace Spica.Platform;
 
 public sealed unsafe class Window : IUiWindow
 {
+    // 事件队列全局共享：每帧第一个 PumpEvents 抽干全部事件，再按 windowID 分发
+    private static readonly List<Window> Windows = new();
+
     private readonly PlatformBackend _backend = PlatformBackends.Current;
     private nint _window;
     private nint _renderer;
@@ -20,6 +25,12 @@ public sealed unsafe class Window : IUiWindow
     private readonly int _minHeight;
     private int _appliedMinW;
     private int _appliedMinH;
+    private uint _id;
+    private InputSnapshot? _input;
+    private Sdl.Event[] _pending = new Sdl.Event[32];
+    private string?[] _pendingText = new string?[32];
+    private int _pendingCount;
+    private GCHandle _hitTest;
 
     public nint Renderer => _renderer;
     public int LogicalWidth { get; private set; }
@@ -37,33 +48,74 @@ public sealed unsafe class Window : IUiWindow
 
     public double Now => (double)(Sdl.SDL_GetPerformanceCounter() - _startCounter) / _freq;
 
+    public int X
+    {
+        get { int x, y; Sdl.SDL_GetWindowPosition(_window, &x, &y); return x; }
+    }
+
+    public int Y
+    {
+        get { int x, y; Sdl.SDL_GetWindowPosition(_window, &x, &y); return y; }
+    }
+
+    /// <summary>Whether the pointer is over the window. Polled: the system does not send enter and leave to every window.</summary>
+    public bool PointerInside
+    {
+        get
+        {
+            float gx, gy;
+            Sdl.SDL_GetGlobalMouseState(&gx, &gy);
+            int x, y;
+            Sdl.SDL_GetWindowPosition(_window, &x, &y);
+            return gx >= x && gx < x + LogicalWidth && gy >= y && gy < y + LogicalHeight;
+        }
+    }
+
     public Window(string title, int width, int height, int minWidth = 0, int minHeight = 0)
+        : this(new WindowOptions
+        {
+            Title = title,
+            Width = width,
+            Height = height,
+            MinWidth = minWidth,
+            MinHeight = minHeight,
+        })
+    {
+    }
+
+    public Window(WindowOptions options)
     {
         _backend.ConfigureHints();
-
-        if (!Sdl.SDL_Init(Sdl.InitVideo))
-            throw new InvalidOperationException("SDL_Init failed");
+        Sdl.AcquireVideo();
 
         // 让 macOS 直接分配 2x drawable，先画 1x 再放大会模糊
         // SPICA_LOWDPI=1 仅用于对比诊断
         _lowDpi = Environment.GetEnvironmentVariable("SPICA_LOWDPI") is not null;
-        uint flags = Sdl.WindowResizable | (_lowDpi ? 0u : Sdl.WindowHighPixelDensity);
+        ulong flags = (options.Resizable ? Sdl.WindowResizable : 0ul)
+            | (_lowDpi ? 0ul : Sdl.WindowHighPixelDensity);
+        if (options.Borderless) flags |= Sdl.WindowBorderless;
+        if (options.Transparent) flags |= Sdl.WindowTransparent;
+        if (options.AlwaysOnTop) flags |= Sdl.WindowAlwaysOnTop;
+        if (options.Utility) flags |= Sdl.WindowUtility;
+        if (options.Hidden) flags |= Sdl.WindowHidden;
+        if (!options.Focusable) flags |= Sdl.WindowNotFocusable;
 
         // Windows 的 SDL 窗口尺寸是物理像素：按显示器缩放把逻辑尺寸换成物理尺寸创建
         float initialScale = _backend.CreateWindowScale(_lowDpi);
         int createW = _backend.UsesPixelWindowCoordinates
-            ? Math.Max(1, (int)MathF.Round(width * initialScale))
-            : width;
+            ? Math.Max(1, (int)MathF.Round(options.Width * initialScale))
+            : options.Width;
         int createH = _backend.UsesPixelWindowCoordinates
-            ? Math.Max(1, (int)MathF.Round(height * initialScale))
-            : height;
+            ? Math.Max(1, (int)MathF.Round(options.Height * initialScale))
+            : options.Height;
 
-        byte* titlePtr = Utf8(title);
+        byte* titlePtr = Utf8(options.Title);
         _window = Sdl.SDL_CreateWindow(titlePtr, createW, createH, flags);
         Marshal.FreeHGlobal((nint)titlePtr);
         if (_window == 0) throw new InvalidOperationException("SDL_CreateWindow failed");
-        _minWidth = Math.Max(0, minWidth);
-        _minHeight = Math.Max(0, minHeight);
+        _minWidth = Math.Max(0, options.MinWidth);
+        _minHeight = Math.Max(0, options.MinHeight);
+        if (options.X is { } x && options.Y is { } y) Sdl.SDL_SetWindowPosition(_window, x, y);
 
         _renderer = Sdl.SDL_CreateRenderer(_window, null);
         if (_renderer == 0) throw new InvalidOperationException("SDL_CreateRenderer failed");
@@ -73,8 +125,12 @@ public sealed unsafe class Window : IUiWindow
 
         _freq = Sdl.SDL_GetPerformanceFrequency();
         _startCounter = Sdl.SDL_GetPerformanceCounter();
+        _id = Sdl.SDL_GetWindowID(_window);
+        Windows.Add(this);
 
         RefreshSize();
+        if (options.MinWidth > 0 || options.MinHeight > 0)
+            Sdl.SDL_SetWindowMinimumSize(_window, Math.Max(1, options.MinWidth), Math.Max(1, options.MinHeight));
         ApplyMinimumSize();
         RefreshRate = QueryRefreshRate();
     }
@@ -144,187 +200,277 @@ public sealed unsafe class Window : IUiWindow
     }
 
 
+    public void SetPosition(int x, int y) => Sdl.SDL_SetWindowPosition(_window, x, y);
+
+    /// <summary>Desktop area of the window's display without the menu bar and dock, in screen coordinates.</summary>
+    public Rect UsableBounds
+    {
+        get
+        {
+            var r = new Sdl.Rect();
+            uint display = Sdl.SDL_GetDisplayForWindow(_window);
+            if (display == 0 || !Sdl.SDL_GetDisplayUsableBounds(display, &r)) return default;
+            return new Rect(r.X, r.Y, r.W, r.H);
+        }
+    }
+
+    public bool Visible
+    {
+        get => (Sdl.SDL_GetWindowFlags(_window) & Sdl.WindowHidden) == 0;
+        set
+        {
+            if (value) Sdl.SDL_ShowWindow(_window);
+            else Sdl.SDL_HideWindow(_window);
+        }
+    }
+
+    public void SetAlwaysOnTop(bool onTop) => Sdl.SDL_SetWindowAlwaysOnTop(_window, onTop);
+
+    // 系统在分发事件时回调：只读窗口里存的状态，不分配
+    public void SetHitTest(Func<int, int, WindowHit>? test)
+    {
+        if (_hitTest.IsAllocated) _hitTest.Free();
+        if (test is null)
+        {
+            Sdl.SDL_SetWindowHitTest(_window, (delegate* unmanaged[Cdecl]<nint, nint, nint, int>)null, 0);
+            return;
+        }
+        _hitTest = GCHandle.Alloc(test);
+        Sdl.SDL_SetWindowHitTest(_window, &HitTestHook, GCHandle.ToIntPtr(_hitTest));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int HitTestHook(nint window, nint area, nint data)
+    {
+        var test = (Func<int, int, WindowHit>)GCHandle.FromIntPtr(data).Target!;
+        return test(*(int*)area, *((int*)area + 1)) == WindowHit.Draggable ? 1 : 0;
+    }
+
+    public void SetClickThrough(bool enabled)
+    {
+        if (OperatingSystem.IsMacOS() && MacWindowChrome.TrySetIgnoresMouseEvents(_window, enabled)) return;
+
+        // 其他平台退回窗口形状：全透明的形状不接收点击（要求创建时带透明标志）
+        if (!enabled)
+        {
+            Sdl.SDL_SetWindowShape(_window, 0);
+            return;
+        }
+        nint shape = Sdl.SDL_CreateSurface(LogicalWidth, LogicalHeight, Sdl.PixelFormatRGBA8888);
+        if (shape == 0) return;
+        Sdl.SDL_ClearSurface(shape, 0f, 0f, 0f, 0f);
+        Sdl.SDL_SetWindowShape(_window, shape);
+        Sdl.SDL_DestroySurface(shape);
+    }
+
     public void Delay(int ms) => Sdl.SDL_Delay((uint)ms);
 
     public void PumpEvents(InputSnapshot input)
     {
-        // Windows 的事件坐标是物理像素，界面用的是逻辑坐标
-        float coordScale = _backend.PointerScale(DpiScale, _lowDpi);
+        _input = input;
         Sdl.Event ev;
-        while (Sdl.SDL_PollEvent(&ev))
+        while (Sdl.SDL_PollEvent(&ev)) Dispatch(&ev);
+
+        // 别的窗口抽干队列时已经把自己的事件攒在这里：现在才写进快照，否则会被本帧的 BeginFrame 清掉
+        fixed (Sdl.Event* pending = _pending)
         {
-            switch ((int)ev.Type)
+            for (int i = 0; i < _pendingCount; i++)
             {
-                case Sdl.EventQuit:
-                case Sdl.EventWindowCloseRequested:
-                    ShouldClose = true;
-                    break;
-
-                case Sdl.EventWindowFocusLost:
-                    // 失焦后收不到释放，不清掉会一直卡住捕获和修饰键
-                    if (input.LeftDown) { input.LeftDown = false; input.LeftReleased = true; }
-                    if (input.MiddleDown) { input.MiddleDown = false; input.MiddleReleased = true; }
-                    input.RightDown = false;
-                    ApplyModifiers(input, KeyModifiers.None);
-                    break;
-
-                case Sdl.EventWindowResized:
-                case Sdl.EventWindowPixelSizeChanged:
-                case Sdl.EventWindowDisplayScaleChanged:
-                case Sdl.EventWindowDisplayChanged:
-                    RefreshSize();
-                    break;
-
-                case Sdl.EventMouseMotion:
-                {
-                    float mx = ev.X * coordScale;
-                    float my = ev.Y * coordScale;
-                    input.MouseX = mx;
-                    input.MouseY = my;
-                    input.Push(InputEvent.PointerMove(mx, my, input.Modifiers));
-                    break;
-                }
-
-                case Sdl.EventMouseButtonDown:
-                {
-                    float mx = ev.X * coordScale;
-                    float my = ev.Y * coordScale;
-                    input.MouseX = mx;
-                    input.MouseY = my;
-                    var button = MapButton(ev.Button);
-                    input.Push(InputEvent.PointerDown(mx, my, button, ev.Clicks, input.Modifiers));
-                    switch (button)
-                    {
-                        case MouseButton.Left:
-                            input.LeftDown = true;
-                            input.LeftPressed = true;
-                            input.AnyKeyPressed = true;
-                            break;
-                        case MouseButton.Middle:
-                            input.MiddleDown = true;
-                            input.MiddlePressed = true;
-                            break;
-                        case MouseButton.Right:
-                            input.RightDown = true;
-                            input.RightPressed = true;
-                            break;
-                    }
-                    break;
-                }
-
-                case Sdl.EventMouseButtonUp:
-                {
-                    float mx = ev.X * coordScale;
-                    float my = ev.Y * coordScale;
-                    input.MouseX = mx;
-                    input.MouseY = my;
-                    var button = MapButton(ev.Button);
-                    input.Push(InputEvent.PointerUp(mx, my, button, input.Modifiers));
-                    switch (button)
-                    {
-                        case MouseButton.Left:
-                            input.LeftDown = false;
-                            input.LeftReleased = true;
-                            break;
-                        case MouseButton.Middle:
-                            input.MiddleDown = false;
-                            input.MiddleReleased = true;
-                            break;
-                        case MouseButton.Right:
-                            input.RightDown = false;
-                            break;
-                    }
-                    break;
-                }
-
-                case Sdl.EventMouseWheel:
-                {
-                    // 一帧多个滚轮事件必须累加，覆盖写会丢增量
-                    // FLIPPED 时数值已是屏幕方向，再乘 -1 会反
-                    bool fractional = MathF.Abs(ev.WheelY - MathF.Round(ev.WheelY)) > 0.0001f;
-                    // 这么大的增量只可能是连续滚动的点数
-                    const float TrackpadDeltaThreshold = 4f;
-                    // 小数和大增量都是连续滚动
-                    // 整数里外接鼠标是滚轮，内置设备交给输入层再判断
-                    var kind = fractional ? WheelKind.Trackpad
-                        : MathF.Abs(ev.WheelY) >= TrackpadDeltaThreshold ? WheelKind.Trackpad
-                        : ev.Data1 != 0 ? WheelKind.Mouse
-                        : WheelKind.Unknown;
-                    // SDL 把点数乘 0.1 当格，定性后乘回来
-                    const float TrackpadScale = 10f;
-                    if (WheelTrace.Enabled)
-                        WheelTrace.Log($"[event] now={Now:F4} which={ev.Data1} dir={ev.WheelDirection} raw=({ev.WheelX:F3},{ev.WheelY:F3}) kind={kind}");
-                    input.AddWheel(ev.WheelX, ev.WheelY, kind, TrackpadScale, Now);
-                    float scale = kind == WheelKind.Trackpad ? TrackpadScale : 1f;
-                    input.Push(InputEvent.Wheel(input.MouseX, input.MouseY, ev.WheelX * scale, ev.WheelY * scale, input.Modifiers));
-                    break;
-                }
-
-                case Sdl.EventKeyDown:
-                {
-                    // repeat 字段在 37，读 25 会把按键码当成重复标记
-                    var modifiers = MapModifiers(ev.Keymod);
-                    ApplyModifiers(input, modifiers);
-                    var key = MapKeyCode(ev.Scancode);
-                    input.Push(InputEvent.KeyDown(key, modifiers, ev.KeyRepeat != 0));
-                    if (ev.KeyRepeat == 0)
-                    {
-                        MapKey(input, ev.Scancode, (modifiers & KeyModifiers.Primary) != 0);
-                        input.AnyKeyPressed = true;
-                    }
-                    break;
-                }
-
-                case Sdl.EventKeyUp:
-                {
-                    var modifiers = MapModifiers(ev.Keymod);
-                    ApplyModifiers(input, modifiers);
-                    input.Push(InputEvent.KeyUp(MapKeyCode(ev.Scancode), modifiers));
-                    break;
-                }
-
-                case Sdl.EventTextEditing:
-                    // TextEditing 的 start 在 32，键事件字段是错的
-                    SetPreedit(input, ev.Text, ev.EditStart);
-                    break;
-
-                case Sdl.EventTextInput:
-                    SetText(input, ev.Text);
-                    break;
+                Handle(&pending[i], _pendingText[i]);
+                _pendingText[i] = null;
             }
         }
+        _pendingCount = 0;
     }
 
-    private static void SetText(InputSnapshot input, nint utf8)
+    private static void Dispatch(Sdl.Event* ev)
     {
-        if (utf8 == 0) return;
-        int len = 0;
-        while (((byte*)utf8)[len] != 0) len++;
-        if (len == 0) return;
-
-        Span<char> buf = stackalloc char[256];
-        int written = Encoding.UTF8.GetChars(new ReadOnlySpan<byte>((void*)utf8, len), buf);
-        input.AppendText(buf[..written]);
+        if (ev->Type == Sdl.EventQuit)
+        {
+            for (int i = 0; i < Windows.Count; i++) Windows[i].ShouldClose = true;
+            return;
+        }
+        for (int i = 0; i < Windows.Count; i++)
+        {
+            if (Windows[i]._id != ev->WindowId) continue;
+            Windows[i].Enqueue(ev);
+            return;
+        }
     }
 
-    private static void SetPreedit(InputSnapshot input, nint utf8, int cursor)
+    private void Enqueue(Sdl.Event* ev)
     {
-        if (utf8 == 0)
+        if (_pendingCount == _pending.Length)
         {
-            input.SetPreedit(default, 0);
-            return;
+            int size = _pending.Length * 2;
+            Array.Resize(ref _pending, size);
+            Array.Resize(ref _pendingText, size);
         }
-        int len = 0;
-        while (((byte*)utf8)[len] != 0) len++;
-        if (len == 0)
-        {
-            input.SetPreedit(default, 0);
-            return;
-        }
+        // SDL 的文本事件指针只在下一次 PollEvent 前有效：入队时就把文本拷出来，
+        // 多窗口排队后再读指针会拿到被覆盖的内容，输入框里就成了乱码
+        string? text = null;
+        if (ev->Type is Sdl.EventTextInput or Sdl.EventTextEditing && ev->Text != 0)
+            text = Marshal.PtrToStringUTF8(ev->Text) ?? "";
+        _pending[_pendingCount] = *ev;
+        _pendingText[_pendingCount] = text;
+        _pendingCount++;
+    }
 
-        Span<char> buf = stackalloc char[256];
-        int written = Encoding.UTF8.GetChars(new ReadOnlySpan<byte>((void*)utf8, len), buf);
-        input.SetPreedit(buf[..written], cursor < 0 ? 0 : cursor);
+    // 按下 / 抬起事件自带的窗口坐标在多窗口下不可靠（实测抬起会按别的窗口换算），
+    // 用全局鼠标位置减窗口位置自己算
+    private void LocalPointer(out float x, out float y)
+    {
+        float gx, gy;
+        Sdl.SDL_GetGlobalMouseState(&gx, &gy);
+        int wx, wy;
+        Sdl.SDL_GetWindowPosition(_window, &wx, &wy);
+        x = gx - wx;
+        y = gy - wy;
+    }
+
+    private void Handle(Sdl.Event* ev, string? text)
+    {
+        var input = _input;
+        if (input is null) return;
+
+        // Windows 的事件坐标是物理像素，界面用的是逻辑坐标
+        float coordScale = _backend.PointerScale(DpiScale, _lowDpi);
+        switch ((int)ev->Type)
+        {
+            case Sdl.EventWindowCloseRequested:
+                ShouldClose = true;
+                break;
+
+            case Sdl.EventWindowFocusLost:
+                // 失焦后收不到释放，不清掉会一直卡住捕获和修饰键
+                if (input.LeftDown) { input.LeftDown = false; input.LeftReleased = true; }
+                if (input.MiddleDown) { input.MiddleDown = false; input.MiddleReleased = true; }
+                input.RightDown = false;
+                input.FocusLost = true;
+                ApplyModifiers(input, KeyModifiers.None);
+                break;
+
+            case Sdl.EventWindowResized:
+            case Sdl.EventWindowPixelSizeChanged:
+            case Sdl.EventWindowDisplayScaleChanged:
+            case Sdl.EventWindowDisplayChanged:
+                RefreshSize();
+                break;
+
+            case Sdl.EventMouseMotion:
+                input.MouseX = ev->X * coordScale;
+                input.MouseY = ev->Y * coordScale;
+                input.Push(InputEvent.PointerMove(input.MouseX, input.MouseY, input.Modifiers));
+                break;
+
+            case Sdl.EventMouseButtonDown:
+            {
+                LocalPointer(out float px, out float py);
+                float mx = px * coordScale, my = py * coordScale;
+                input.MouseX = mx;
+                input.MouseY = my;
+                var button = MapButton(ev->Button);
+                input.Push(InputEvent.PointerDown(mx, my, button, ev->Clicks, input.Modifiers));
+                switch (button)
+                {
+                    case MouseButton.Left:
+                        input.LeftDown = true;
+                        input.LeftPressed = true;
+                        input.AnyKeyPressed = true;
+                        break;
+                    case MouseButton.Middle:
+                        input.MiddleDown = true;
+                        input.MiddlePressed = true;
+                        break;
+                    case MouseButton.Right:
+                        input.RightDown = true;
+                        input.RightPressed = true;
+                        break;
+                }
+                break;
+            }
+
+            case Sdl.EventMouseButtonUp:
+            {
+                LocalPointer(out float px, out float py);
+                float mx = px * coordScale, my = py * coordScale;
+                input.MouseX = mx;
+                input.MouseY = my;
+                var button = MapButton(ev->Button);
+                input.Push(InputEvent.PointerUp(mx, my, button, input.Modifiers));
+                switch (button)
+                {
+                    case MouseButton.Left:
+                        input.LeftDown = false;
+                        input.LeftReleased = true;
+                        break;
+                    case MouseButton.Middle:
+                        input.MiddleDown = false;
+                        input.MiddleReleased = true;
+                        break;
+                    case MouseButton.Right:
+                        input.RightDown = false;
+                        break;
+                }
+                break;
+            }
+
+            case Sdl.EventMouseWheel:
+            {
+                // 一帧多个滚轮事件必须累加，覆盖写会丢增量
+                // FLIPPED 时数值已是屏幕方向，再乘 -1 会反
+                bool fractional = MathF.Abs(ev->WheelY - MathF.Round(ev->WheelY)) > 0.0001f;
+                // 这么大的增量只可能是连续滚动的点数
+                const float TrackpadDeltaThreshold = 4f;
+                // 小数和大增量都是连续滚动
+                // 整数里外接鼠标是滚轮，内置设备交给输入层再判断
+                var kind = fractional ? WheelKind.Trackpad
+                    : MathF.Abs(ev->WheelY) >= TrackpadDeltaThreshold ? WheelKind.Trackpad
+                    : ev->Data1 != 0 ? WheelKind.Mouse
+                    : WheelKind.Unknown;
+                // SDL 把点数乘 0.1 当格，定性后乘回来
+                const float TrackpadScale = 10f;
+                if (WheelTrace.Enabled)
+                    WheelTrace.Log($"[event] now={Now:F4} which={ev->Data1} dir={ev->WheelDirection} raw=({ev->WheelX:F3},{ev->WheelY:F3}) kind={kind}");
+                input.AddWheel(ev->WheelX, ev->WheelY, kind, TrackpadScale, Now);
+                float scale = kind == WheelKind.Trackpad ? TrackpadScale : 1f;
+                input.Push(InputEvent.Wheel(input.MouseX, input.MouseY, ev->WheelX * scale, ev->WheelY * scale, input.Modifiers));
+                break;
+            }
+
+            case Sdl.EventKeyDown:
+            {
+                // repeat 字段在 37，读 25 会把按键码当成重复标记
+                var modifiers = MapModifiers(ev->Keymod);
+                ApplyModifiers(input, modifiers);
+                var key = MapKeyCode(ev->Scancode);
+                input.Push(InputEvent.KeyDown(key, modifiers, ev->KeyRepeat != 0));
+                if (ev->KeyRepeat == 0)
+                {
+                    MapKey(input, ev->Scancode, (modifiers & KeyModifiers.Primary) != 0);
+                    input.AnyKeyPressed = true;
+                }
+                break;
+            }
+
+            case Sdl.EventKeyUp:
+            {
+                var modifiers = MapModifiers(ev->Keymod);
+                ApplyModifiers(input, modifiers);
+                input.Push(InputEvent.KeyUp(MapKeyCode(ev->Scancode), modifiers));
+                break;
+            }
+
+            case Sdl.EventTextEditing:
+                // TextEditing 的 start 在 32，键事件字段是错的
+                if (text is { Length: > 0 }) input.SetPreedit(text, ev->EditStart);
+                else input.SetPreedit(default, 0);
+                break;
+
+            case Sdl.EventTextInput:
+                if (!string.IsNullOrEmpty(text)) input.AppendText(text);
+                break;
+        }
     }
 
     private static MouseButton MapButton(byte sdlButton) => sdlButton switch
@@ -459,9 +605,11 @@ public sealed unsafe class Window : IUiWindow
     // renderer 先于 window 销毁；调用方必须先 Dispose GeometryRenderer
     public void Dispose()
     {
+        if (_hitTest.IsAllocated) _hitTest.Free();
+        Windows.Remove(this);
         if (Chrome is IDisposable disposable) disposable.Dispose();
         if (_window != 0) { Sdl.SDL_DestroyWindow(_window); _window = 0; }
         _renderer = 0;
-        Sdl.SDL_Quit();
+        Sdl.ReleaseVideo();
     }
 }

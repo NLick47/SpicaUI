@@ -67,8 +67,12 @@ public static class Interaction
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int Mix(int id, int part) => WidgetId.Mix(id, part);
 
-    public static bool HitTest(UiContext ctx, in Rect r)
+    public static bool HitTest(UiContext ctx, in Rect r) => HitTest(ctx, r, menuExempt: false);
+
+    public static bool HitTest(UiContext ctx, in Rect r, bool menuExempt)
     {
+        // 菜单开着时它是模态的：底下的控件不接收悬停和点击，关菜单的那一下也不穿透
+        if (!menuExempt && ctx.Menu.OpenKey != 0) return false;
         if (ctx.ClipDepth > 0 && !ctx.ClipStack[ctx.ClipDepth - 1].Contains(ctx.Input.MouseX, ctx.Input.MouseY))
             return false;
         // 内容在玻璃条下时，那一截不该接收点击
@@ -78,7 +82,7 @@ public static class Interaction
     }
 
     public static WidgetState Update(UiContext ctx, int id, in Rect r, bool focusable = false,
-        int priorityOver = 0, bool tabStop = true, bool hoverSuppressed = false)
+        int priorityOver = 0, bool tabStop = true, bool hoverSuppressed = false, bool menuExempt = false)
     {
         // 否则同一帧 hover/press/click 会被推进两次
         if (ctx.MeasureOnly) return default;
@@ -89,7 +93,7 @@ public static class Interaction
         if (UiProbe.Enabled) ctx.Probe.Hit(id, in r);
 
         var input = ctx.Input;
-        bool hovered = HitTest(ctx, r);
+        bool hovered = HitTest(ctx, r, menuExempt);
 
         if (input.LeftPressed) ctx.KeyboardNavActive = false;
 
@@ -175,6 +179,8 @@ public static class Interaction
     public static void HandleTabNavigation(UiContext ctx, bool reverse)
     {
         int count = ctx.FocusOrderPreviousCount;
+        // 菜单开着时键盘归菜单
+        if (ctx.Menu.OpenKey != 0) return;
         if (!ctx.Input.TabPressed || count == 0) return;
 
         int cur = -1;

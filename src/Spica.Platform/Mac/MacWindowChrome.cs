@@ -95,8 +95,12 @@ internal sealed class MacWindowChrome : IWindowChrome
     private static readonly nint SelFrame = Sel("frame");
     private static readonly nint SelSetFrameOrigin = Sel("setFrameOrigin:");
     private static readonly nint SelRespondsToSelector = Sel("respondsToSelector:");
+    private static readonly nint SelSetIgnoresMouseEvents = Sel("setIgnoresMouseEvents:");
     private static readonly nint SelSetCornerRadius = Sel("_setCornerRadius:");
     private static readonly nint SelInvalidateShadow = Sel("invalidateShadow");
+    private static readonly nint SelSetOpaque = Sel("setOpaque:");
+    private static readonly nint SelSetBackgroundColor = Sel("setBackgroundColor:");
+    private static readonly nint ClearColor = Msg(objc_getClass("NSColor"), Sel("clearColor"));
 
     private static nint Sel(string name) => sel_registerName(name);
 
@@ -122,15 +126,29 @@ internal sealed class MacWindowChrome : IWindowChrome
 
     public static IWindowChrome? TryCreate(nint sdlWindow, Action afterApply)
     {
-        uint props = Sdl.SDL_GetWindowProperties(sdlWindow);
-        if (props == 0) return null;
-
-        // 属性表归窗口所有，只读不销毁
-        nint nsWindow = Sdl.SDL_GetPointerProperty(props, "SDL.window.cocoa.window", 0);
+        nint nsWindow = NsWindowOf(sdlWindow);
         if (nsWindow == 0) return null;
 
         nint app = Msg(objc_getClass("NSApplication"), SelSharedApplication);
         return app == 0 ? null : new MacWindowChrome(nsWindow, app, afterApply);
+    }
+
+    // 整窗鼠标穿透。SDL_SetWindowShape 的形状会把内容一起遮掉，macOS 上用 NSWindow 自己的开关。
+    internal static bool TrySetIgnoresMouseEvents(nint sdlWindow, bool ignores)
+    {
+        nint nsWindow = NsWindowOf(sdlWindow);
+        if (nsWindow == 0) return false;
+        MsgVoidBool(nsWindow, SelSetIgnoresMouseEvents, ignores);
+        return true;
+    }
+
+    private static nint NsWindowOf(nint sdlWindow)
+    {
+        uint props = Sdl.SDL_GetWindowProperties(sdlWindow);
+        if (props == 0) return 0;
+
+        // 属性表归窗口所有，只读不销毁
+        return Sdl.SDL_GetPointerProperty(props, "SDL.window.cocoa.window", 0);
     }
 
     public WindowChromeCapabilities Caps => new()
@@ -162,6 +180,13 @@ internal sealed class MacWindowChrome : IWindowChrome
         MsgVoidUlong(_window, SelSetStyleMask, mask);
         MsgVoidBool(_window, SelSetTitlebarAppearsTransparent, transparent);
         MsgVoidUlong(_window, SelSetTitleVisibility, transparent ? TitleHidden : TitleVisible);
+        // 透明标题栏下系统会在窗口顶边多画一条高光，比四边的阴影描边亮一倍；
+        // 窗口改成非不透明、底色全透明后这条线就不画了，顶边和其余三边一样只剩阴影描边。
+        if (transparent)
+        {
+            MsgVoidBool(_window, SelSetOpaque, false);
+            MsgVoid(_window, SelSetBackgroundColor, ClearColor);
+        }
 
         Options = options;
         // 改完 styleMask 再设圆角，否则会被系统重置回默认

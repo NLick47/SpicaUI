@@ -9,7 +9,12 @@ internal sealed class MacPlatformBackend : PlatformBackend
 
     public override bool PrimaryModifierIsGui => true;
 
-    public override void ConfigureHints() => SetSdlHint("SDL_MAC_SCROLL_MOMENTUM", "1");
+    // Ctrl+点击按右键处理，macOS 上这是系统级的右键方式
+    public override void ConfigureHints()
+    {
+        SetSdlHint("SDL_MAC_SCROLL_MOMENTUM", "1");
+        SetSdlHint("SDL_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK", "1");
+    }
 
     public override IWindowChrome CreateChrome(nint sdlWindow, Action afterApply,
         Func<float> getDpiScale, Func<int> getLogicalWidth, Func<int> getLogicalHeight)

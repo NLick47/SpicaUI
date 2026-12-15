@@ -36,13 +36,33 @@ public readonly struct MenuBarItem
 
 public sealed class MenuState
 {
+    // 父菜单加三层子菜单，再深就不展开了
+    public const int MaxDepth = 4;
+
     public int OpenKey;
     public int SelectedIndex = -1;
     public float OpenX, OpenY;
+
+    // 子菜单逐层状态，下标 0 是第一层子菜单
+    public readonly int[] Selected = new int[MaxDepth];
+    public readonly int[] Open = new int[MaxDepth];
+    public readonly int[] Pending = new int[MaxDepth];
+    public readonly double[] PendingAt = new double[MaxDepth];
+    public readonly Rect[] Bounds = new Rect[MaxDepth];
+
+    // 菜单开着时收走的焦点，关的时候还回去
+    public int SavedFocus;
+    public long SeenFrame;
+    public long OpenedFrame;
+
+    public MenuState() => Close();
 
     public void Close()
     {
         OpenKey = 0;
         SelectedIndex = -1;
+        Array.Fill(Selected, -1);
+        Array.Fill(Open, -1);
+        Array.Fill(Pending, -1);
     }
 }

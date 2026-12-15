@@ -20,6 +20,9 @@ public sealed class InputSnapshot
     public bool RightDown;
     public bool RightPressed;
 
+    // 窗口失焦是一次性的：菜单要收，宿主不关心
+    public bool FocusLost;
+
     public float WheelNotches;
     public float WheelPixelsY;
     public float WheelPixelsX;
@@ -153,6 +156,7 @@ public sealed class InputSnapshot
         LeftPressed = false;
         LeftReleased = false;
         RightPressed = false;
+        FocusLost = false;
         MiddlePressed = false;
         MiddleReleased = false;
         WheelNotches = 0f;

@@ -19,10 +19,13 @@ C Spica.Hosting.FontRecipeContext(System.Single, System.Int32, System.String, Sy
 C Spica.Hosting.FontSession(Spica.Text.FontBaker, Spica.Text.FontBakery, Spica.Text.FontBakery, Spica.Abstractions.FontSet)
 C Spica.Hosting.HostFrame(System.Double, System.Single, System.Int64, Spica.Runtime.ColorScheme, Spica.Runtime.UiContext, System.Boolean)
 C Spica.Hosting.HostOptions()
+C Spica.Hosting.SatelliteOptions()
 C Spica.Hosting.TimelinePlayer(Spica.Hosting.Timeline, System.Boolean, System.String)
 C Spica.Platform.OffscreenWindow(System.String, System.Int32, System.Int32, System.Int32)
 C Spica.Platform.PlatformServices()
+C Spica.Platform.Window(Spica.Platform.WindowOptions)
 C Spica.Platform.Window(System.String, System.Int32, System.Int32, System.Int32, System.Int32)
+C Spica.Platform.WindowOptions()
 C Spica.Render.Atlas(Spica.Abstractions.IRenderBackend, System.Int32)
 C Spica.Render.BackdropBlur(Spica.Render.Atlas, Spica.Abstractions.IRenderBackend)
 C Spica.Render.GeometryRenderer(Spica.Abstractions.IRenderBackend, System.Int32, System.Single)
@@ -121,6 +124,7 @@ F Spica.Abstractions.IconId.ChevronUp : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Close : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Cloud : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Compass : Spica.Abstractions.IconId
+F Spica.Abstractions.IconId.DesktopLyrics : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Device : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Disc : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.DockBottom : Spica.Abstractions.IconId
@@ -137,6 +141,7 @@ F Spica.Abstractions.IconId.Layers : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Like : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.LikeFilled : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.List : Spica.Abstractions.IconId
+F Spica.Abstractions.IconId.Lock : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Lyrics : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Maximize : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Mic : Spica.Abstractions.IconId
@@ -148,6 +153,7 @@ F Spica.Abstractions.IconId.None : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Pause : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Play : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.PlayCircle : Spica.Abstractions.IconId
+F Spica.Abstractions.IconId.Playlist : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Previous : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Queue : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.QueueAdd : Spica.Abstractions.IconId
@@ -284,6 +290,9 @@ F Spica.Hosting.TimelineEnd.value__ : System.Byte
 F Spica.Platform.HeadlessRendering.MeasureOnly : Spica.Platform.HeadlessRendering
 F Spica.Platform.HeadlessRendering.Offscreen : Spica.Platform.HeadlessRendering
 F Spica.Platform.HeadlessRendering.value__ : System.Int32
+F Spica.Platform.WindowHit.Draggable : Spica.Platform.WindowHit
+F Spica.Platform.WindowHit.Normal : Spica.Platform.WindowHit
+F Spica.Platform.WindowHit.value__ : System.Int32
 F Spica.Render.IconAtlas.MaxPixels : System.Int32
 F Spica.Runtime.CaptionButtonKind.Close : Spica.Runtime.CaptionButtonKind
 F Spica.Runtime.CaptionButtonKind.Maximize : Spica.Runtime.CaptionButtonKind
@@ -376,6 +385,7 @@ F Spica.Runtime.InputSnapshot.DownPressedKey : System.Boolean
 F Spica.Runtime.InputSnapshot.EndPressed : System.Boolean
 F Spica.Runtime.InputSnapshot.EnterPressed : System.Boolean
 F Spica.Runtime.InputSnapshot.EscapePressed : System.Boolean
+F Spica.Runtime.InputSnapshot.FocusLost : System.Boolean
 F Spica.Runtime.InputSnapshot.GuiDown : System.Boolean
 F Spica.Runtime.InputSnapshot.HomePressed : System.Boolean
 F Spica.Runtime.InputSnapshot.LeftDown : System.Boolean
@@ -498,9 +508,18 @@ F Spica.Runtime.MenuEntry.Checked : System.Boolean
 F Spica.Runtime.MenuEntry.Enabled : System.Boolean
 F Spica.Runtime.MenuEntry.Label : System.String
 F Spica.Runtime.MenuEntry.Submenu : System.ReadOnlyMemory<Spica.Runtime.MenuEntry>
+F Spica.Runtime.MenuState.Bounds : Spica.Abstractions.Rect[]
+F Spica.Runtime.MenuState.MaxDepth : System.Int32
+F Spica.Runtime.MenuState.Open : System.Int32[]
 F Spica.Runtime.MenuState.OpenKey : System.Int32
 F Spica.Runtime.MenuState.OpenX : System.Single
 F Spica.Runtime.MenuState.OpenY : System.Single
+F Spica.Runtime.MenuState.OpenedFrame : System.Int64
+F Spica.Runtime.MenuState.Pending : System.Int32[]
+F Spica.Runtime.MenuState.PendingAt : System.Double[]
+F Spica.Runtime.MenuState.SavedFocus : System.Int32
+F Spica.Runtime.MenuState.SeenFrame : System.Int64
+F Spica.Runtime.MenuState.Selected : System.Int32[]
 F Spica.Runtime.MenuState.SelectedIndex : System.Int32
 F Spica.Runtime.MouseButton.Left : Spica.Runtime.MouseButton
 F Spica.Runtime.MouseButton.Middle : Spica.Runtime.MouseButton
@@ -1025,6 +1044,7 @@ M Spica.Abstractions.VisualState.op_Equality(Spica.Abstractions.VisualState, Spi
 M Spica.Abstractions.VisualState.op_Inequality(Spica.Abstractions.VisualState, Spica.Abstractions.VisualState) -> System.Boolean
 M Spica.Hosting.AppHost.Run(Spica.Hosting.IHostedApp, Spica.Hosting.HostOptions, Spica.Hosting.IInputSource, Spica.Hosting.IInputSink) -> System.Void
 M Spica.Hosting.FontSession.Dispose() -> System.Void
+M Spica.Hosting.HostServices.OpenSatellite(Spica.Hosting.SatelliteOptions, Spica.Hosting.ISatelliteApp) -> Spica.Hosting.SatelliteWindow
 M Spica.Hosting.IHostedApp.BuildFonts(in Spica.Hosting.FontRecipeContext) -> Spica.Hosting.FontSession
 M Spica.Hosting.IHostedApp.Draw(ref Spica.Runtime.Ui) -> System.Void
 M Spica.Hosting.IHostedApp.Prepare(in Spica.Hosting.HostFrame) -> System.Void
@@ -1037,6 +1057,9 @@ M Spica.Hosting.IInputSource.Begin(System.Int64) -> System.Void
 M Spica.Hosting.IInputSource.Exit(System.Int64) -> Spica.Hosting.TimelineEnd
 M Spica.Hosting.IInputSource.Read(Spica.Runtime.InputSnapshot, System.Int64) -> System.Void
 M Spica.Hosting.IInputSource.Time(System.Int64, System.Double) -> System.Double
+M Spica.Hosting.ISatelliteApp.BuildFonts(in Spica.Hosting.FontRecipeContext) -> Spica.Hosting.FontSession
+M Spica.Hosting.ISatelliteApp.Draw(ref Spica.Runtime.Ui) -> System.Void
+M Spica.Hosting.ISatelliteApp.Update(in Spica.Hosting.HostFrame) -> System.Void
 M Spica.Hosting.InputBits.Apply(Spica.Runtime.InputSnapshot, System.UInt64) -> System.Void
 M Spica.Hosting.InputBits.Capture(in Spica.Runtime.InputSnapshot) -> System.UInt64
 M Spica.Hosting.InputState.ApplyTo(Spica.Runtime.InputSnapshot) -> System.Void
@@ -1044,6 +1067,11 @@ M Spica.Hosting.InputState.Capture(in Spica.Runtime.InputSnapshot, System.Double
 M Spica.Hosting.InputState.Escape(System.String) -> System.String
 M Spica.Hosting.InputState.Unescape(System.String) -> System.String
 M Spica.Hosting.InputState.WriteTo(System.Text.StringBuilder, System.Int64, in Spica.Hosting.InputState, System.Boolean) -> System.Void
+M Spica.Hosting.SatelliteWindow.Capture(System.String) -> System.Boolean
+M Spica.Hosting.SatelliteWindow.Dispose() -> System.Void
+M Spica.Hosting.SatelliteWindow.SetClickThrough(System.Boolean) -> System.Void
+M Spica.Hosting.SatelliteWindow.SetHitTest(System.Func<System.Int32,System.Int32,Spica.Platform.WindowHit>) -> System.Void
+M Spica.Hosting.SatelliteWindow.SetPosition(System.Int32, System.Int32) -> System.Void
 M Spica.Hosting.Timeline.CompileActions(System.String) -> Spica.Hosting.Timeline
 M Spica.Hosting.Timeline.StateAt(System.Int32) -> Spica.Hosting.InputState
 M Spica.Hosting.Timeline.TryLoad(System.String, out Spica.Hosting.Timeline, out System.String) -> System.Boolean
@@ -1068,8 +1096,19 @@ M Spica.Platform.PlatformServices.TryGetClipboardText(out System.String) -> Syst
 M Spica.Platform.Window.Delay(System.Int32) -> System.Void
 M Spica.Platform.Window.Dispose() -> System.Void
 M Spica.Platform.Window.PumpEvents(Spica.Runtime.InputSnapshot) -> System.Void
+M Spica.Platform.Window.SetAlwaysOnTop(System.Boolean) -> System.Void
+M Spica.Platform.Window.SetClickThrough(System.Boolean) -> System.Void
+M Spica.Platform.Window.SetHitTest(System.Func<System.Int32,System.Int32,Spica.Platform.WindowHit>) -> System.Void
+M Spica.Platform.Window.SetPosition(System.Int32, System.Int32) -> System.Void
 M Spica.Platform.Window.SetTitle(System.String) -> System.Void
 M Spica.Platform.Window.SyncTextInput(in Spica.Runtime.InputSnapshot, System.Boolean) -> System.Void
+M Spica.Platform.WindowOptions.<Clone>$() -> Spica.Platform.WindowOptions
+M Spica.Platform.WindowOptions.Equals(Spica.Platform.WindowOptions) -> System.Boolean
+M Spica.Platform.WindowOptions.Equals(System.Object) -> System.Boolean
+M Spica.Platform.WindowOptions.GetHashCode() -> System.Int32
+M Spica.Platform.WindowOptions.ToString() -> System.String
+M Spica.Platform.WindowOptions.op_Equality(Spica.Platform.WindowOptions, Spica.Platform.WindowOptions) -> System.Boolean
+M Spica.Platform.WindowOptions.op_Inequality(Spica.Platform.WindowOptions, Spica.Platform.WindowOptions) -> System.Boolean
 M Spica.Render.Atlas.Allocate(System.Int32, System.Int32) -> Spica.Abstractions.AtlasRect
 M Spica.Render.Atlas.AllocateStyle(System.Int32, System.Int32) -> Spica.Abstractions.AtlasRect
 M Spica.Render.Atlas.Blit(in Spica.Abstractions.AtlasRect, System.ReadOnlySpan<System.Byte>, System.Int32, System.Int32) -> System.Void
@@ -1196,6 +1235,7 @@ M Spica.Runtime.Interaction.DrawFocusRing(Spica.Runtime.UiContext, ref Spica.Run
 M Spica.Runtime.Interaction.DrawFocusRing(Spica.Runtime.UiContext, ref Spica.Runtime.Ui, in Spica.Abstractions.Rect, System.Single, System.Boolean) -> System.Void
 M Spica.Runtime.Interaction.HandleTabNavigation(Spica.Runtime.UiContext, System.Boolean) -> System.Void
 M Spica.Runtime.Interaction.HitTest(Spica.Runtime.UiContext, in Spica.Abstractions.Rect) -> System.Boolean
+M Spica.Runtime.Interaction.HitTest(Spica.Runtime.UiContext, in Spica.Abstractions.Rect, System.Boolean) -> System.Boolean
 M Spica.Runtime.Interaction.LerpBox(in Spica.Abstractions.BoxStyle, in Spica.Abstractions.BoxStyle, System.Single) -> Spica.Abstractions.BoxStyle
 M Spica.Runtime.Interaction.LerpTextStyle(in Spica.Abstractions.TextStyle, in Spica.Abstractions.TextStyle, System.Single) -> Spica.Abstractions.TextStyle
 M Spica.Runtime.Interaction.Mix(System.Int32, System.Int32) -> System.Int32
@@ -1204,7 +1244,7 @@ M Spica.Runtime.Interaction.ResolveAnimated(in Spica.Abstractions.Look<Spica.Abs
 M Spica.Runtime.Interaction.ResolveAnimated(in Spica.Abstractions.Look<Spica.Abstractions.Color>, Spica.Abstractions.VisualState, System.Single, System.Single, System.Single, System.Single) -> Spica.Abstractions.Color
 M Spica.Runtime.Interaction.ResolveAnimated(in Spica.Abstractions.Look<Spica.Abstractions.TextStyle>, Spica.Abstractions.VisualState, System.Single, System.Single, System.Single, System.Single) -> Spica.Abstractions.TextStyle
 M Spica.Runtime.Interaction.SetCursor(Spica.Runtime.UiContext, Spica.Runtime.CursorShape) -> System.Void
-M Spica.Runtime.Interaction.Update(Spica.Runtime.UiContext, System.Int32, in Spica.Abstractions.Rect, System.Boolean, System.Int32, System.Boolean, System.Boolean) -> Spica.Runtime.WidgetState
+M Spica.Runtime.Interaction.Update(Spica.Runtime.UiContext, System.Int32, in Spica.Abstractions.Rect, System.Boolean, System.Int32, System.Boolean, System.Boolean, System.Boolean) -> Spica.Runtime.WidgetState
 M Spica.Runtime.Interaction.Widget(Spica.Runtime.UiContext, System.String, in Spica.Abstractions.Rect, System.Boolean) -> Spica.Runtime.WidgetState
 M Spica.Runtime.InteractionAnimator.Advance(Spica.Runtime.UiContext, System.Int32, System.Boolean, System.Boolean, System.Single, in Spica.Abstractions.Motion) -> System.Void
 M Spica.Runtime.InteractionAnimator.Get(System.Int32, out System.Single, out System.Single) -> System.Void
@@ -1255,7 +1295,6 @@ M Spica.Runtime.Primitives.GradientRect(ref Spica.Runtime.Ui, in Spica.Abstracti
 M Spica.Runtime.Primitives.Hairline(ref Spica.Runtime.Ui, System.Single, System.Single, System.Single, System.Boolean, in Spica.Abstractions.Color, System.Single) -> System.Void
 M Spica.Runtime.Primitives.NineSliceRect(ref Spica.Runtime.Ui, in Spica.Abstractions.Rect, in Spica.Abstractions.NineSlice, in Spica.Abstractions.Color) -> System.Void
 M Spica.Runtime.Primitives.NineSliceRectGradient(ref Spica.Runtime.Ui, in Spica.Abstractions.Rect, in Spica.Abstractions.NineSlice, in Spica.Abstractions.Gradient) -> System.Void
-M Spica.Runtime.Primitives.SetWhitePixel(System.Single, System.Single) -> System.Void
 M Spica.Runtime.Primitives.Shadow(ref Spica.Runtime.Ui, in Spica.Abstractions.Rect, System.Single, in Spica.Abstractions.Color) -> System.Void
 M Spica.Runtime.Primitives.Shadow(ref Spica.Runtime.Ui, in Spica.Abstractions.Rect, System.Single, in Spica.Abstractions.Color, System.Single, System.Single) -> System.Void
 M Spica.Runtime.RectQueries.Anchor(ref Spica.Runtime.Ui, System.String, in Spica.Abstractions.Rect) -> System.Void
@@ -2020,6 +2059,24 @@ P Spica.Hosting.IInputSource.Finished : System.Boolean
 P Spica.Hosting.IInputSource.Name : System.String
 P Spica.Hosting.IInputSource.ShotPath : System.String
 P Spica.Hosting.InputState.Empty : Spica.Hosting.InputState
+P Spica.Hosting.SatelliteOptions.AlwaysOnTop : System.Boolean
+P Spica.Hosting.SatelliteOptions.AtlasSize : System.Int32
+P Spica.Hosting.SatelliteOptions.Borderless : System.Boolean
+P Spica.Hosting.SatelliteOptions.Focusable : System.Boolean
+P Spica.Hosting.SatelliteOptions.Height : System.Int32
+P Spica.Hosting.SatelliteOptions.Title : System.String
+P Spica.Hosting.SatelliteOptions.Transparent : System.Boolean
+P Spica.Hosting.SatelliteOptions.Utility : System.Boolean
+P Spica.Hosting.SatelliteOptions.Width : System.Int32
+P Spica.Hosting.SatelliteOptions.X : System.Nullable<System.Int32>
+P Spica.Hosting.SatelliteOptions.Y : System.Nullable<System.Int32>
+P Spica.Hosting.SatelliteWindow.Context : Spica.Runtime.UiContext
+P Spica.Hosting.SatelliteWindow.IsDisposed : System.Boolean
+P Spica.Hosting.SatelliteWindow.PointerInside : System.Boolean
+P Spica.Hosting.SatelliteWindow.UsableBounds : Spica.Abstractions.Rect
+P Spica.Hosting.SatelliteWindow.Visible : System.Boolean
+P Spica.Hosting.SatelliteWindow.X : System.Int32
+P Spica.Hosting.SatelliteWindow.Y : System.Int32
 P Spica.Hosting.Timeline.Count : System.Int32
 P Spica.Hosting.Timeline.Name : System.String
 P Spica.Hosting.Timeline.ShotFrame : System.Int32
@@ -2058,9 +2115,28 @@ P Spica.Platform.Window.LogicalWidth : System.Int32
 P Spica.Platform.Window.Now : System.Double
 P Spica.Platform.Window.PixelHeight : System.Int32
 P Spica.Platform.Window.PixelWidth : System.Int32
+P Spica.Platform.Window.PointerInside : System.Boolean
 P Spica.Platform.Window.RefreshRate : System.Single
 P Spica.Platform.Window.Renderer : System.IntPtr
 P Spica.Platform.Window.ShouldClose : System.Boolean
+P Spica.Platform.Window.UsableBounds : Spica.Abstractions.Rect
+P Spica.Platform.Window.Visible : System.Boolean
+P Spica.Platform.Window.X : System.Int32
+P Spica.Platform.Window.Y : System.Int32
+P Spica.Platform.WindowOptions.AlwaysOnTop : System.Boolean
+P Spica.Platform.WindowOptions.Borderless : System.Boolean
+P Spica.Platform.WindowOptions.Focusable : System.Boolean
+P Spica.Platform.WindowOptions.Height : System.Int32
+P Spica.Platform.WindowOptions.Hidden : System.Boolean
+P Spica.Platform.WindowOptions.MinHeight : System.Int32
+P Spica.Platform.WindowOptions.MinWidth : System.Int32
+P Spica.Platform.WindowOptions.Resizable : System.Boolean
+P Spica.Platform.WindowOptions.Title : System.String
+P Spica.Platform.WindowOptions.Transparent : System.Boolean
+P Spica.Platform.WindowOptions.Utility : System.Boolean
+P Spica.Platform.WindowOptions.Width : System.Int32
+P Spica.Platform.WindowOptions.X : System.Nullable<System.Int32>
+P Spica.Platform.WindowOptions.Y : System.Nullable<System.Int32>
 P Spica.Render.Atlas.Dirty : System.Boolean
 P Spica.Render.Atlas.FullUploads : System.Int64
 P Spica.Render.Atlas.GlyphRegionUsedHeight : System.Int32
@@ -2082,6 +2158,8 @@ P Spica.Render.GeometryRenderer.Icons : Spica.Render.IconAtlas
 P Spica.Render.GeometryRenderer.LastOk : System.Boolean
 P Spica.Render.GeometryRenderer.LastVertexCount : System.Int32
 P Spica.Render.GeometryRenderer.StyleAtlas : Spica.Render.StyleAtlas
+P Spica.Render.GeometryRenderer.WhiteU : System.Single
+P Spica.Render.GeometryRenderer.WhiteV : System.Single
 P Spica.Render.IconAtlas.Count : System.Int32
 P Spica.Render.ImageAtlas.UsedHeight : System.Int32
 P Spica.Render.PngImage.Height : System.Int32
@@ -2141,8 +2219,6 @@ P Spica.Runtime.OverlayQueue.Capacity : System.Int32
 P Spica.Runtime.OverlayQueue.Count : System.Int32
 P Spica.Runtime.OverlayQueue.Items : System.ReadOnlySpan<Spica.Runtime.OverlayItem>
 P Spica.Runtime.OverlayQueue.MeasureOnly : System.Boolean
-P Spica.Runtime.Primitives.WhiteUValue : System.Single
-P Spica.Runtime.Primitives.WhiteVValue : System.Single
 P Spica.Runtime.RenderInfo.AtlasSize : System.Int32
 P Spica.Runtime.RenderInfo.DpiScale : System.Single
 P Spica.Runtime.RenderInfo.FlipU : System.Boolean
@@ -2231,6 +2307,7 @@ P Spica.Runtime.UiContext.Diagnostics : Spica.Runtime.FrameDiagnostics
 P Spica.Runtime.UiContext.DpiScale : System.Single
 P Spica.Runtime.UiContext.FlipGlyphU : System.Boolean
 P Spica.Runtime.UiContext.Fonts : Spica.Abstractions.FontSet
+P Spica.Runtime.UiContext.FrameIndex : System.Int64
 P Spica.Runtime.UiContext.Glyphs : Spica.Abstractions.GlyphTable
 P Spica.Runtime.UiContext.HasFocus : System.Boolean
 P Spica.Runtime.UiContext.HotId : System.Int32
@@ -2266,6 +2343,8 @@ P Spica.Runtime.UiContext.Values : Spica.Runtime.ValueAnimator
 P Spica.Runtime.UiContext.ViewportH : System.Single
 P Spica.Runtime.UiContext.ViewportW : System.Single
 P Spica.Runtime.UiContext.VisibleRect : Spica.Abstractions.Rect
+P Spica.Runtime.UiContext.WhiteU : System.Single
+P Spica.Runtime.UiContext.WhiteV : System.Single
 P Spica.Runtime.UiProbe.Enabled : System.Boolean
 P Spica.Runtime.ValueAnimator.Capacity : System.Int32
 P Spica.Runtime.ValueAnimator.Count : System.Int32
@@ -2408,8 +2487,11 @@ T Spica.Hosting.HostServices
 T Spica.Hosting.IHostedApp
 T Spica.Hosting.IInputSink
 T Spica.Hosting.IInputSource
+T Spica.Hosting.ISatelliteApp
 T Spica.Hosting.InputBits
 T Spica.Hosting.InputState
+T Spica.Hosting.SatelliteOptions
+T Spica.Hosting.SatelliteWindow
 T Spica.Hosting.Timeline
 T Spica.Hosting.TimelineEnd
 T Spica.Hosting.TimelinePlayer
@@ -2418,6 +2500,8 @@ T Spica.Platform.IUiWindow
 T Spica.Platform.OffscreenWindow
 T Spica.Platform.PlatformServices
 T Spica.Platform.Window
+T Spica.Platform.WindowHit
+T Spica.Platform.WindowOptions
 T Spica.Render.Atlas
 T Spica.Render.BackdropBlur
 T Spica.Render.GeometryRenderer

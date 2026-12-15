@@ -72,8 +72,8 @@ public ref struct Ui
         _ctx.EnsureVertexCapacity(4);
         var verts = _ctx.Vertices;
         int i = _ctx.VertexCount;
-        float u = Primitives.WhiteUValue;
-        float v = Primitives.WhiteVValue;
+        float u = _ctx.WhiteU;
+        float v = _ctx.WhiteV;
         verts[i + 0] = MakeVertex(x0, y0, u, v, color);
         verts[i + 1] = MakeVertex(x1, y1, u, v, color);
         verts[i + 2] = MakeVertex(x2, y2, u, v, color);

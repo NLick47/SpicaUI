@@ -56,6 +56,8 @@ public sealed class Timeline
         const ulong LeftDownBit = 1UL << InputBits.LeftDown;
         const ulong LeftPressedBit = 1UL << InputBits.LeftPressed;
         const ulong LeftReleasedBit = 1UL << InputBits.LeftReleased;
+        const ulong RightDownBit = 1UL << InputBits.RightDown;
+        const ulong RightPressedBit = 1UL << InputBits.RightPressed;
 
         // InputState 是结构体：编辑必须走 ref，否则改的是副本。
         void Emit(FrameEdit? edit = null)
@@ -116,6 +118,33 @@ public sealed class Timeline
                     cur.Bits &= ~LeftDownBit;
                     Emit((ref InputState f) => f.Bits |= LeftReleasedBit);
                     break;
+
+                case "rdown":
+                    cur.Bits |= RightDownBit;
+                    Emit((ref InputState f) => f.Bits |= RightPressedBit);
+                    break;
+
+                case "rup":
+                    cur.Bits &= ~RightDownBit;
+                    Emit();
+                    break;
+
+                case "rclick":
+                {
+                    string[] xy = arg.Split(':');
+                    if (xy.Length == 2
+                        && float.TryParse(xy[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float rx)
+                        && float.TryParse(xy[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float ry))
+                    {
+                        cur.MouseX = rx;
+                        cur.MouseY = ry;
+                    }
+                    cur.Bits |= RightDownBit;
+                    Emit((ref InputState f) => f.Bits |= RightPressedBit);
+                    cur.Bits &= ~RightDownBit;
+                    Emit();
+                    break;
+                }
 
                 case "wheel":
                     if (float.TryParse(arg, NumberStyles.Float, CultureInfo.InvariantCulture, out float dy))

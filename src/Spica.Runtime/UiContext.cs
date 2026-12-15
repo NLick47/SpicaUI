@@ -88,6 +88,10 @@ public sealed class UiContext
         return Glyphs;
     }
     public IStyleAtlas? StyleAtlas { get; set; }
+
+    // 纯色图元采样的白像素：每个上下文各有一个图集，不能放静态里
+    public float WhiteU { get; set; }
+    public float WhiteV { get; set; }
     public IconSet? Icons { get; set; }
     public IIconAtlas? IconAtlas { get; set; }
     public IBackdrop? Backdrop { get; set; }
@@ -167,6 +171,9 @@ public sealed class UiContext
     public double Now { get; set; }
     public double PrevNow { get; set; }
 
+    // 帧序号：菜单用它判断拥有者这一帧有没有画
+    public long FrameIndex { get; private set; }
+
     public UiContext(int vertexCapacity = 1 << 16, int textCapacity = 1 << 14, int layoutCapacity = 32, int focusCapacity = 256)
     {
         Vertices = new Vertex[vertexCapacity];
@@ -189,6 +196,16 @@ public sealed class UiContext
         FocusOrderCount = 0;
         Overlays.Clear();
         TextRuns.Clear();
+    }
+
+    private void CloseMenu()
+    {
+        Menu.Close();
+        if (Menu.SavedFocus != 0)
+        {
+            FocusedId = Menu.SavedFocus;
+            Menu.SavedFocus = 0;
+        }
     }
 
     public Rect CurrentClip => ClipDepth > 0 ? ClipStack[ClipDepth - 1] : default;
@@ -236,6 +253,9 @@ public sealed class UiContext
     {
         PrevNow = Now;
         Now = now;
+        FrameIndex++;
+        // 拥有者这一帧没画（换了页面之类）或窗口失焦，菜单不该留着
+        if (Menu.OpenKey != 0 && (Menu.SeenFrame < FrameIndex - 1 || Input.FocusLost)) CloseMenu();
         if (Now - _lastAnimatorSweep >= 5.0)
         {
             Anim.SweepExpired(Now, 10.0);

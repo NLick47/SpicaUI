@@ -42,8 +42,7 @@ public sealed unsafe class OffscreenWindow : IUiWindow
         PixelHeight = LogicalHeight * scale;
         DpiScale = scale;
 
-        if (!Sdl.SDL_Init(Sdl.InitVideo))
-            throw new InvalidOperationException("SDL_Init failed");
+        Sdl.AcquireVideo();
 
         byte* titlePtr = Utf8(title);
         _window = Sdl.SDL_CreateWindow(titlePtr, LogicalWidth, LogicalHeight, Sdl.WindowHidden);
@@ -77,7 +76,7 @@ public sealed unsafe class OffscreenWindow : IUiWindow
         if (_target != 0) { Sdl.SDL_DestroyTexture(_target); _target = 0; }
         if (_renderer != 0) { Sdl.SDL_DestroyRenderer(_renderer); _renderer = 0; }
         if (_window != 0) { Sdl.SDL_DestroyWindow(_window); _window = 0; }
-        Sdl.SDL_Quit();
+        Sdl.ReleaseVideo();
     }
 
     private static byte* Utf8(string s)

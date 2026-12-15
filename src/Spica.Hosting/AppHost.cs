@@ -100,8 +100,11 @@ public readonly struct HostFrame
 // 主机给应用的服务：一次性建立，之后只读。
 public sealed class HostServices
 {
+    private readonly Func<SatelliteOptions, ISatelliteApp, SatelliteWindow> _openSatellite;
+
     internal HostServices(UiContext context, IUiWindow window, GeometryRenderer renderer,
-        ImageAtlas images, PlatformServices? platform, bool headless)
+        ImageAtlas images, PlatformServices? platform, bool headless,
+        Func<SatelliteOptions, ISatelliteApp, SatelliteWindow> openSatellite)
     {
         Context = context;
         Window = window;
@@ -109,6 +112,7 @@ public sealed class HostServices
         Images = images;
         Platform = platform;
         Headless = headless;
+        _openSatellite = openSatellite;
     }
 
     public UiContext Context { get; }
@@ -122,6 +126,9 @@ public sealed class HostServices
     public PlatformServices? Platform { get; }
 
     public bool Headless { get; }
+
+    /// <summary>Opens a window in addition to the main one. Main thread only.</summary>
+    public SatelliteWindow OpenSatellite(SatelliteOptions options, ISatelliteApp app) => _openSatellite(options, app);
 }
 
 public sealed class HostOptions
@@ -196,10 +203,20 @@ public static class AppHost
         ctx.IconAtlas = renderer.Icons;
         ctx.Backdrop = renderer.Backdrop;
         ctx.StyleAtlas = renderer.StyleAtlas;
+        ctx.WhiteU = renderer.WhiteU;
+        ctx.WhiteV = renderer.WhiteV;
         ctx.Platform = platform;
         ctx.Chrome = window.Chrome;
 
-        var services = new HostServices(ctx, window, renderer, images, platform, headless);
+        var satellites = new List<SatelliteWindow>();
+        var services = new HostServices(ctx, window, renderer, images, platform, headless,
+            (satelliteOptions, satelliteApp) =>
+            {
+                var satellite = new SatelliteWindow(satelliteOptions, satelliteApp, headless, scale, platform,
+                    FrameworkGlyphs, app.AnimationsEnabled);
+                satellites.Add(satellite);
+                return satellite;
+            });
         app.Setup(services);
         ctx.AnimationsEnabled = app.AnimationsEnabled;
 
@@ -375,6 +392,9 @@ public static class AppHost
             // 每帧都要提交到屏幕：真实窗口靠这一步出画面。
             backend.EndFrame();
 
+            // 附属窗口在主窗口之后画：事件队列已经被主窗口抽干，这里只是把输入绑到各自的窗口上
+            for (int i = 0; i < satellites.Count; i++) satellites[i].Frame(hostFrame, ctx.Theme);
+
             if (WheelTrace.Enabled)
                 WheelTrace.Log($"[draw] now={frameNow:F4} draw={tSubmit - tDraw}ms submit={tPresent - tSubmit}ms " +
                                $"present={frameWatch.ElapsedMilliseconds - tPresent}ms");
@@ -437,6 +457,7 @@ public static class AppHost
         ctx.Layout.DumpSummary();
         ctx.Probe.Dump();
 
+        for (int i = 0; i < satellites.Count; i++) satellites[i].Dispose();
         font?.Dispose();
         renderer.Dispose();
         platform?.Dispose();
@@ -500,7 +521,7 @@ public static class AppHost
     }
 
     // 绘制里抛异常时画一屏可读的提示，而不是留一屏黑。
-    private static void DrawSafeFrame(ref Ui ui)
+    internal static void DrawSafeFrame(ref Ui ui)
     {
         var p = ui.Theme.Palette;
         ui.Fill(new Rect(0, 0, ui.Context.ViewportW, ui.Context.ViewportH), p.Background);

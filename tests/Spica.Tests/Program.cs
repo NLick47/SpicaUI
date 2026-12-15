@@ -19,6 +19,7 @@ internal static partial class Program
         ("layout/flow", LayoutFlow),
         ("layout/nested", NestedLayout),
         ("interaction/click", InteractionClick),
+        ("widgets/menu", MenuChecks),
         ("widgets/clipping", Clipping),
         ("text/handler-format", TextHandlerFormatting),
         ("text/handler-growth", TextHandlerGrowth),

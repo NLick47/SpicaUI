@@ -1,0 +1,232 @@
+using System;
+using Spica.Abstractions;
+using Spica.Platform;
+using Spica.Render;
+using Spica.Render.Sdl;
+using Spica.Runtime;
+using Spica.Text;
+
+namespace Spica.Hosting;
+
+// 附属窗口里的内容：字体配方、每帧的 update / draw。主窗口的应用通过 HostServices.OpenSatellite 创建。
+public interface ISatelliteApp
+{
+    FontSession BuildFonts(in FontRecipeContext recipe);
+
+    void Update(in HostFrame frame);
+
+    void Draw(ref Ui ui);
+}
+
+public sealed class SatelliteOptions
+{
+    public string Title { get; init; } = "";
+    public int Width { get; init; }
+    public int Height { get; init; }
+
+    /// <summary>Atlas edge in pixels. Satellites draw text and icons only, so a small atlas is enough.</summary>
+    public int AtlasSize { get; init; } = 1024;
+
+    public bool Borderless { get; init; } = true;
+    public bool Transparent { get; init; }
+    public bool AlwaysOnTop { get; init; }
+    public bool Focusable { get; init; } = true;
+    public bool Utility { get; init; }
+    public int? X { get; init; }
+    public int? Y { get; init; }
+}
+
+// 主窗口之外的一个窗口：有自己的渲染器、图集、UiContext 和字体。
+// 宿主在主窗口画完之后驱动它；Visible 为 false 时不出帧。
+public sealed class SatelliteWindow : IDisposable
+{
+    private readonly ISatelliteApp _app;
+    private readonly IUiWindow _window;
+    private readonly Window? _native;
+    private readonly SdlRenderBackend _backend;
+    private readonly GeometryRenderer _renderer;
+    private readonly IPlatformServices? _platform;
+    private readonly string _glyphs;
+    private readonly bool _transparent;
+    private FontSession? _font;
+    private float _fontDpi;
+    private long _lastGlyphEvict;
+    private bool _visible;
+    private bool _shown;
+    private bool _disposed;
+
+    public UiContext Context { get; }
+
+    public bool IsDisposed => _disposed;
+
+    /// <summary>Hidden satellites are not drawn. The window appears only after its first drawn frame.</summary>
+    public bool Visible
+    {
+        get => _visible;
+        set
+        {
+            if (_visible == value) return;
+            _visible = value;
+            _shown = false;
+            if (!value)
+            {
+                if (_native is not null) _native.Visible = false;
+                // 隐藏期间收不到释放：不清掉，重新显示后会一直按着
+                var input = Context.Input;
+                input.LeftDown = false;
+                input.MiddleDown = false;
+                input.RightDown = false;
+            }
+        }
+    }
+
+    public int X => _native?.X ?? 0;
+
+    public int Y => _native?.Y ?? 0;
+
+    public bool PointerInside => _native?.PointerInside ?? false;
+
+    internal SatelliteWindow(SatelliteOptions options, ISatelliteApp app, bool headless, int scale,
+        IPlatformServices? platform, string frameworkGlyphs, bool animationsEnabled)
+    {
+        _app = app;
+        _platform = platform;
+        _glyphs = frameworkGlyphs;
+        _transparent = options.Transparent;
+
+        if (headless)
+        {
+            _window = new OffscreenWindow(options.Title, options.Width, options.Height, scale);
+        }
+        else
+        {
+            _native = new Window(new WindowOptions
+            {
+                Title = options.Title,
+                Width = options.Width,
+                Height = options.Height,
+                Resizable = false,
+                Borderless = options.Borderless,
+                Transparent = options.Transparent,
+                AlwaysOnTop = options.AlwaysOnTop,
+                Focusable = options.Focusable,
+                Utility = options.Utility,
+                Hidden = true,
+                X = options.X,
+                Y = options.Y,
+            });
+            _window = _native;
+        }
+
+#pragma warning disable CS0618 // Legacy IUiWindow.Renderer is the SDL host handle used to create the backend.
+        _backend = new SdlRenderBackend(_window.Renderer, logicalPresentation: true);
+#pragma warning restore CS0618
+        _renderer = new GeometryRenderer(_backend, Math.Max(256, options.AtlasSize), _window.DpiScale);
+
+        Context = new UiContext
+        {
+            IconAtlas = _renderer.Icons,
+            Backdrop = _renderer.Backdrop,
+            StyleAtlas = _renderer.StyleAtlas,
+            Platform = platform,
+            Chrome = _window.Chrome,
+            WhiteU = _renderer.WhiteU,
+            WhiteV = _renderer.WhiteV,
+            AnimationsEnabled = animationsEnabled,
+        };
+        RebuildFonts(_window.DpiScale);
+    }
+
+    public void SetPosition(int x, int y) => _native?.SetPosition(x, y);
+
+    public Rect UsableBounds => _native?.UsableBounds ?? default;
+
+    public void SetHitTest(Func<int, int, WindowHit>? test) => _native?.SetHitTest(test);
+
+    public void SetClickThrough(bool enabled) => _native?.SetClickThrough(enabled);
+
+    public bool Capture(string path) => _renderer.Backend.Capture(path, _window.PixelWidth, _window.PixelHeight);
+
+    internal void Frame(in HostFrame main, Theme theme)
+    {
+        if (_disposed) return;
+
+        var ctx = Context;
+        ctx.BeginFrame(main.Now, _window.LogicalWidth, _window.LogicalHeight);
+        ctx.Caps = _renderer.Caps;
+        ctx.DpiScale = _window.DpiScale;
+        _renderer.DpiScale = _window.DpiScale;
+        if (MathF.Abs(_window.DpiScale - _fontDpi) > 0.01f) RebuildFonts(_window.DpiScale);
+
+        _window.PumpEvents(ctx.Input);
+
+        // Update 一直跑：显示和隐藏就是它决定的；隐藏时不画也不提交
+        var frame = new HostFrame(main.Now, main.Dt, main.Index, main.Scheme, ctx, main.ContentReady);
+        _app.Update(frame);
+        if (!_visible) return;
+        ctx.Theme = theme;
+
+        // 字形区满了：回收按需烘的字形，至少隔两秒一次
+        if (_font is { } session && FontBaker.EvictRequested
+            && Environment.TickCount64 - _lastGlyphEvict > 2000)
+        {
+            FontBaker.EvictRequested = false;
+            _lastGlyphEvict = Environment.TickCount64;
+            session.RewindOnDemand();
+            _renderer.Atlas.RewindGlyphs();
+        }
+
+        _backend.BeginFrame(_transparent ? new Color(0, 0, 0, 0) : theme.Palette.Background);
+        var ui = new Ui(ctx);
+        try
+        {
+            _app.Draw(ref ui);
+        }
+        catch (Exception ex)
+        {
+            SpicaHost.Report(ex);
+            ctx.ResetFrameContent();
+            AppHost.DrawSafeFrame(ref ui);
+        }
+        _renderer.Submit(ui);
+        _backend.EndFrame();
+
+        // 第一帧画完再显示，窗口不会先闪一下空白
+        if (!_shown && _native is not null)
+        {
+            _native.Visible = true;
+            _shown = true;
+        }
+    }
+
+    // 字体管线按像素密度整体重建：回收上一轮图集空间与字体句柄，再按新字号重烘
+    private void RebuildFonts(float dpi)
+    {
+        _font?.Dispose();
+        _renderer.Atlas.RewindGlyphs();
+        _renderer.Icons.Clear();
+
+        float uiScale = dpi <= 0f ? 1f : dpi;
+        int phaseCount = uiScale > 1.01f ? 1 : GlyphTable.PhaseCount;
+        var recipe = new FontRecipeContext(dpi, phaseCount, FontLocator.Resolve(), FontLocator.ResolveBold(),
+            _glyphs, _glyphs, _renderer.Atlas);
+
+        _font = _app.BuildFonts(recipe);
+        _font.MarkStartup();
+        _renderer.Atlas.MarkGlyphEpoch();
+
+        Context.Glyphs = _font.Primary.Table;
+        Context.Fonts = _font.Fonts;
+        _fontDpi = dpi;
+        Context.InvalidateLayout();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _font?.Dispose();
+        _renderer.Dispose();
+        _window.Dispose();
+    }
+}

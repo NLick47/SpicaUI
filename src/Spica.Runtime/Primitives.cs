@@ -23,24 +23,13 @@ public interface IStyleAtlas
 
 public static class Primitives
 {
-    internal static float WhiteU, WhiteV;
-
-    public static float WhiteUValue => WhiteU;
-    public static float WhiteVValue => WhiteV;
-
-
-    public static void SetWhitePixel(float u, float v)
-    {
-        WhiteU = u;
-        WhiteV = v;
-    }
-
     extension(ref Ui ui)
     {
         public void Fill(in Rect r, in Color c)
         {
             if (r.IsEmpty) return;
-            ui.PushQuad(r, WhiteU, WhiteV, WhiteU, WhiteV, c);
+            float u = ui.Context.WhiteU, v = ui.Context.WhiteV;
+            ui.PushQuad(r, u, v, u, v, c);
         }
 
         public void Hairline(float x, float y, float length, bool vertical, in Color c,
@@ -61,7 +50,8 @@ public static class Primitives
         {
             if (r.IsEmpty) return;
             g.Corners(out var tl, out var tr, out var br, out var bl);
-            ui.PushQuadGradient(r, WhiteU, WhiteV, WhiteU, WhiteV, tl, tr, br, bl);
+            float u = ui.Context.WhiteU, v = ui.Context.WhiteV;
+            ui.PushQuadGradient(r, u, v, u, v, tl, tr, br, bl);
         }
 
         public void Box(in Rect r, in BoxStyle s)

@@ -10,9 +10,15 @@ internal static unsafe class Sdl
 
     internal const uint InitVideo = 0x00000020u;
 
-    internal const uint WindowHighPixelDensity = 0x00002000u;
-    internal const uint WindowResizable = 0x00000020u;
-    internal const uint WindowHidden = 0x00000008u;
+    // SDL_WindowFlags 是 64 位；创建窗口时按 64 位传，不能截成 32 位
+    internal const ulong WindowHighPixelDensity = 0x00002000ul;
+    internal const ulong WindowResizable = 0x00000020ul;
+    internal const ulong WindowHidden = 0x00000008ul;
+    internal const ulong WindowBorderless = 0x00000010ul;
+    internal const ulong WindowAlwaysOnTop = 0x00010000ul;
+    internal const ulong WindowUtility = 0x00020000ul;
+    internal const ulong WindowTransparent = 0x40000000ul;
+    internal const ulong WindowNotFocusable = 0x80000000ul;
 
     internal const uint PixelFormatRGBA8888 = 0x16462004u;
     internal const int TextureAccessTarget = 2;
@@ -86,6 +92,9 @@ internal static unsafe class Sdl
     {
         [FieldOffset(0)] public uint Type;
 
+        // 公共前缀里的 windowID：多窗口时按它把事件分发给对应窗口
+        [FieldOffset(16)] public uint WindowId;
+
         [FieldOffset(20)] public int Data1;
         [FieldOffset(24)] public int Data2;
 
@@ -122,6 +131,23 @@ internal static unsafe class Sdl
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern bool SDL_Init(uint flags);
 
+    // 视频子系统由 SDL 自己引用计数；这里只数窗口，最后一个窗口销毁时才 SDL_Quit，
+    // 否则先销毁的附属窗口会把主窗口的视频一起关掉
+    private static int _videoWindows;
+
+    internal static void AcquireVideo()
+    {
+        if (!SDL_Init(InitVideo))
+            throw new InvalidOperationException("SDL_Init failed");
+        _videoWindows++;
+    }
+
+    internal static void ReleaseVideo()
+    {
+        SDL_QuitSubSystem(InitVideo);
+        if (--_videoWindows == 0) SDL_Quit();
+    }
+
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern bool SDL_SetHint(byte* name, byte* value);
 
@@ -155,7 +181,49 @@ internal static unsafe class Sdl
     internal static extern void SDL_Quit();
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern nint SDL_CreateWindow(byte* title, int w, int h, uint flags);
+    internal static extern void SDL_QuitSubSystem(uint flags);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern nint SDL_CreateWindow(byte* title, int w, int h, ulong flags);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern bool SDL_GetDisplayUsableBounds(uint displayId, Rect* rect);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern uint SDL_GetWindowID(nint window);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern bool SDL_ShowWindow(nint window);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern bool SDL_HideWindow(nint window);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern bool SDL_SetWindowPosition(nint window, int x, int y);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern bool SDL_GetWindowPosition(nint window, int* x, int* y);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern bool SDL_SetWindowAlwaysOnTop(nint window,
+        [MarshalAs(UnmanagedType.I1)] bool onTop);
+
+    // callback 是 SDL_HitTest：返回 SDL_HitTestResult，area 指向 SDL_Point
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern bool SDL_SetWindowHitTest(nint window,
+        delegate* unmanaged[Cdecl]<nint, nint, nint, int> callback, nint data);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern bool SDL_SetWindowShape(nint window, nint shape);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern nint SDL_CreateSurface(int width, int height, uint format);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern bool SDL_ClearSurface(nint surface, float r, float g, float b, float a);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void SDL_DestroySurface(nint surface);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern bool SDL_SetWindowMinimumSize(nint window, int minW, int minH);

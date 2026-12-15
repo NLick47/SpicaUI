@@ -59,6 +59,9 @@ public enum IconId
     Trash,
     Text,
     Layers,
+    Lock,
+    DesktopLyrics,
+    Playlist,
 }
 
 public interface IIconAtlas
@@ -134,6 +137,9 @@ public sealed class IconSet
         IconId.Sparkle => "✦",
         IconId.Expand => "⛶",
         IconId.Waveform => "▁▃▅▇▅",
+        IconId.Lock => "锁",
+        IconId.DesktopLyrics => "词",
+        IconId.Playlist => "☰♪",
         _ => "",
     };
 }

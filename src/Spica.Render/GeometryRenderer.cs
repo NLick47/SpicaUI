@@ -26,6 +26,12 @@ public sealed unsafe class GeometryRenderer : IDisposable
     public IconAtlas Icons => _icons;
     public BackdropBlur Backdrop => _backdrop;
     public IRenderBackend Backend => _backend;
+
+    /// <summary>Atlas coordinates of the solid white texel sampled by solid-color primitives.</summary>
+    public float WhiteU { get; }
+
+    /// <summary>Atlas coordinates of the solid white texel sampled by solid-color primitives.</summary>
+    public float WhiteV { get; }
     public int LastVertexCount { get; private set; }
     public bool LastOk { get; private set; }
     private bool _reportedError;
@@ -51,7 +57,8 @@ public sealed unsafe class GeometryRenderer : IDisposable
 
         var white = _atlas.AllocateStyle(4, 4);
         _atlas.FillSolid(white, 255, 255, 255, 255);
-        Primitives.SetWhitePixel((white.U0 + white.U1) * 0.5f, (white.V0 + white.V1) * 0.5f);
+        WhiteU = (white.U0 + white.U1) * 0.5f;
+        WhiteV = (white.V0 + white.V1) * 0.5f;
 
         _styleAtlas = new StyleAtlas(_atlas, dpi);
         _icons = new IconAtlas(_atlas);
