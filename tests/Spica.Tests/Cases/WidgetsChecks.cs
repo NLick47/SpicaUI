@@ -1107,5 +1107,17 @@ internal static partial class Program
         var focusLook = Look.Of(Color.Black, focused: Color.White);
         var focusMid = Interaction.ResolveAnimated(focusLook, VisualState.Normal, 0f, 0f, 0f, 0.5f);
         Check("focus blend is continuous", focusMid.R > 0 && focusMid.R < 255, focusMid.R.ToString());
+
+        // 没定义焦点/按下样式的控件，获得焦点或被按住时不能把选中态抹掉
+        var focusedSelected = Interaction.ResolveAnimated(look,
+            new VisualState { Selected = true, Focused = true }, 0f, 0f);
+        Check("focus keeps selected look", focusedSelected == Color.White, focusedSelected.R.ToString());
+        var pressedSelected = Interaction.ResolveAnimated(look,
+            new VisualState { Selected = true, Pressed = true }, 0f, 1f);
+        var hoveredSelected = Interaction.ResolveAnimated(look,
+            new VisualState { Selected = true, Hovered = true }, 1f, 0f);
+        Check("press tints selected like hover",
+            pressedSelected == hoveredSelected && pressedSelected != Color.Black,
+            pressedSelected.R.ToString());
     }
 }

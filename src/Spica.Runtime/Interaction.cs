@@ -237,14 +237,18 @@ public static class Interaction
     {
         if (state.Disabled) return look.Disabled;
 
-        var baseline = state.Selected && selectT <= 0f ? look.Selected : look.Normal;
-        if (selectT > 0f) baseline = LerpBox(look.Normal, look.Selected, selectT);
+        // 焦点压在选中之下，悬停和按下对选中态只做淡染；否则没定义焦点/按下样式的控件一点就丢掉选中样式
+        var baseline = look.Normal;
         if (state.Focused || focusT > 0f)
-            baseline = focusT > 0f ? LerpBox(baseline, look.Focused, focusT) : look.Focused;
+            baseline = focusT > 0f ? LerpBox(look.Normal, look.Focused, focusT) : look.Focused;
+        if (state.Selected && selectT <= 0f) baseline = look.Selected;
+        else if (selectT > 0f) baseline = LerpBox(baseline, look.Selected, selectT);
 
-        float hoverWeight = state.Selected || selectT > 0.001f ? hoverT * 0.35f : hoverT;
+        bool selected = state.Selected || selectT > 0.001f;
+        float hoverWeight = selected ? hoverT * 0.35f : hoverT;
+        float pressWeight = selected ? pressT * 0.35f : pressT;
         var hovered = LerpBox(baseline, look.Hover, hoverWeight);
-        return LerpBox(hovered, look.Pressed, pressT);
+        return LerpBox(hovered, look.Pressed, pressWeight);
     }
 
     public static Color ResolveAnimated(in Look<Color> look, VisualState state,
@@ -252,14 +256,18 @@ public static class Interaction
     {
         if (state.Disabled) return look.Disabled;
 
-        var baseline = state.Selected && selectT <= 0f ? look.Selected : look.Normal;
-        if (selectT > 0f) baseline = Color.Lerp(look.Normal, look.Selected, selectT);
+        // 焦点压在选中之下，悬停和按下对选中态只做淡染；否则没定义焦点/按下样式的控件一点就丢掉选中样式
+        var baseline = look.Normal;
         if (state.Focused || focusT > 0f)
-            baseline = focusT > 0f ? Color.Lerp(baseline, look.Focused, focusT) : look.Focused;
+            baseline = focusT > 0f ? Color.Lerp(look.Normal, look.Focused, focusT) : look.Focused;
+        if (state.Selected && selectT <= 0f) baseline = look.Selected;
+        else if (selectT > 0f) baseline = Color.Lerp(baseline, look.Selected, selectT);
 
-        float hoverWeight = state.Selected || selectT > 0.001f ? hoverT * 0.35f : hoverT;
+        bool selected = state.Selected || selectT > 0.001f;
+        float hoverWeight = selected ? hoverT * 0.35f : hoverT;
+        float pressWeight = selected ? pressT * 0.35f : pressT;
         var hovered = Color.Lerp(baseline, look.Hover, hoverWeight);
-        return Color.Lerp(hovered, look.Pressed, pressT);
+        return Color.Lerp(hovered, look.Pressed, pressWeight);
     }
 
     public static TextStyle ResolveAnimated(in Look<TextStyle> look, VisualState state,
@@ -267,14 +275,18 @@ public static class Interaction
     {
         if (state.Disabled) return look.Disabled;
 
-        var baseline = state.Selected && selectT <= 0f ? look.Selected : look.Normal;
-        if (selectT > 0f) baseline = BlendTextStyle(look.Normal, look.Selected, selectT);
+        // 焦点压在选中之下，悬停和按下对选中态只做淡染；否则没定义焦点/按下样式的控件一点就丢掉选中样式
+        var baseline = look.Normal;
         if (state.Focused || focusT > 0f)
-            baseline = focusT > 0f ? BlendTextStyle(baseline, look.Focused, focusT) : look.Focused;
+            baseline = focusT > 0f ? BlendTextStyle(look.Normal, look.Focused, focusT) : look.Focused;
+        if (state.Selected && selectT <= 0f) baseline = look.Selected;
+        else if (selectT > 0f) baseline = BlendTextStyle(baseline, look.Selected, selectT);
 
-        float hoverWeight = state.Selected || selectT > 0.001f ? hoverT * 0.35f : hoverT;
+        bool selected = state.Selected || selectT > 0.001f;
+        float hoverWeight = selected ? hoverT * 0.35f : hoverT;
+        float pressWeight = selected ? pressT * 0.35f : pressT;
         var hovered = BlendTextStyle(baseline, look.Hover, hoverWeight);
-        return BlendTextStyle(hovered, look.Pressed, pressT);
+        return BlendTextStyle(hovered, look.Pressed, pressWeight);
     }
 
     // 取权重大的一侧保字号字重，只连续混颜色

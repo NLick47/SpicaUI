@@ -190,7 +190,12 @@ public sealed class InputSnapshot
         SpacePressed = false;
         UpPressedKey = false;
         DownPressedKey = false;
+        // 上屏文本是一次性的；组字文本是持续状态，输入法只在变化时发事件，每帧清掉会让预编辑闪一下就没
         _textInputLen = 0;
+    }
+
+    public void ClearPreedit()
+    {
         _preeditLen = 0;
         PreeditCursor = 0;
     }

@@ -22,6 +22,13 @@ public sealed class UiContext
     public int SelectionStart;
     public double CaretBlinkAt;
 
+    // 输入框的滚动位置、上下键目标列与光标所在视觉行：同一时间只有一个输入框持有焦点
+    public int InputStateId;
+    public float InputScrollX;
+    public float InputScrollY;
+    public float InputGoalX;
+    public int InputCaretLine = -1;
+
     internal Vertex[] Vertices;
     internal int VertexCount;
     internal char[] TextArena;

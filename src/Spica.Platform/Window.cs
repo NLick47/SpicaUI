@@ -421,11 +421,15 @@ public sealed unsafe class Window : IUiWindow
         {
             Sdl.SDL_StartTextInput(_window);
             _textInputActive = true;
+            // 上一次组字没收干净时别带进新的输入框
+            input.ClearPreedit();
         }
         else if (!anyFocused && _textInputActive)
         {
             Sdl.SDL_StopTextInput(_window);
             _textInputActive = false;
+            // 失去焦点时输入法可能不会再发一次空组字，自己把预编辑收掉
+            input.ClearPreedit();
         }
 
         if (_textInputActive && !input.TextInputArea.IsEmpty)

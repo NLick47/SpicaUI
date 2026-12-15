@@ -238,6 +238,15 @@ internal static partial class Program
 
         TextEditing.LineCol("a\nbc", 3, out int line, out int col);
         Check("line/col", line == 1 && col == 1, $"line={line} col={col}");
+
+        // 输入法组字期间每帧只有事件那一帧有 preedit，跨帧清掉会闪
+        var snapshot = new InputSnapshot();
+        snapshot.SetPreedit("asdas".AsSpan(), 5);
+        snapshot.BeginFrame(1.0);
+        Check("preedit survives a frame", snapshot.Preedit.SequenceEqual("asdas".AsSpan()),
+            snapshot.Preedit.ToString());
+        snapshot.ClearPreedit();
+        Check("preedit cleared when input stops", snapshot.Preedit.IsEmpty);
     }
 
     private static void FontFallbackChecks()

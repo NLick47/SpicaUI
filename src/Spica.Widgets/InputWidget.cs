@@ -6,6 +6,9 @@ namespace Spica.Widgets;
 
 public static class InputWidget
 {
+    // 视觉行缓存：控件按顺序绘制，一帧里复用这一份就够
+    private static readonly TextLayout.Line[] Lines = new TextLayout.Line[256];
+
     extension(ref Ui ui)
     {
         public WidgetState Input(string id, ref string value, float width = 220f, string placeholder = "",
@@ -13,8 +16,6 @@ public static class InputWidget
         {
             var ctx = ui.Context;
             var m = ui.Theme.Metrics;
-            var g = ui.Glyphs;
-            float lineH = g is null ? 16f : g.LineHeight;
             float h = m.ControlHeight;
 
             Rect r = ctx.Allocate(width, h);
@@ -53,20 +54,51 @@ public static class InputWidget
         bool focusRing = true, bool password = false)
     {
         var ctx = ui.Context;
-        var t = ui.Theme;
-        var m = t.Metrics;
-        var g = ui.Glyphs;
+        var m = ui.Theme.Metrics;
         var input = ctx.Input;
 
-        float lineH = g is null ? 16f : g.LineHeight;
         int wid = WidgetId.Hash(id);
         var st = Interaction.Update(ctx, wid, r, focusable: enabled);
 
         value ??= string.Empty;
-
         bool focused = st.Focused && enabled;
 
         if (enabled && st.Hovered) Interaction.SetCursor(ctx, CursorShape.IBeam);
+
+        // 换到另一个输入框时，滚动位置和上下键的目标列作废
+        if (focused && ctx.InputStateId != wid)
+        {
+            ctx.InputStateId = wid;
+            ctx.InputScrollX = 0f;
+            ctx.InputScrollY = 0f;
+            ctx.InputGoalX = -1f;
+            ctx.InputCaretLine = -1;
+        }
+
+        float padX = m.PaddingX;
+        var textArea = new Rect(r.X + padX, r.Y, MathF.Max(1f, r.W - padX * 2f), r.H);
+
+        var skin = ctx.Styles.Field();
+        float focusT = enabled ? ui.AnimValue(wid ^ 0x494E50, focused ? 1f : 0f, 0.075f) : 0f;
+        var state = new VisualState
+        {
+            Hovered = st.Hovered,
+            Pressed = st.Held,
+            Focused = focused,
+            Disabled = !enabled,
+        };
+
+        // 文本对齐由控件自己按行算，样式里的对齐方式不能带进来
+        var textStyle = Interaction.ResolveAnimated(skin.Text, state, st.HoverT, st.PressT)
+            with { AlignX = 0f, AlignY = singleLine ? 0.5f : 0f };
+
+        // 排版参数要和 ui.Text 完全一致，光标才会落在字上
+        float requested = m.FontSize * (textStyle.Scale <= 0f ? 1f : textStyle.Scale);
+        var glyphs = ctx.ResolveFont(requested, textStyle.Bold, out float scale);
+        float spacing = textStyle.LetterSpacing;
+        float lineStep = glyphs is null
+            ? 16f
+            : glyphs.LineHeight * scale * (textStyle.LineSpacing <= 0f ? 1f : textStyle.LineSpacing);
 
         if (focused)
         {
@@ -76,6 +108,15 @@ public static class InputWidget
             if (input.Preedit.IsEmpty)
             {
                 if (input.SelectAllPressed || input.CtrlAPressed) TextEditing.SelectAll(ctx, value);
+
+                // 光标不再纵移，上下键的落点要重新量
+                if (input.LeftPressedKey || input.RightPressedKey || input.BackspacePressed
+                    || input.DeletePressed || input.PastePressed || input.CutPressed
+                    || input.SelectAllPressed || input.CtrlAPressed)
+                {
+                    ctx.InputGoalX = -1f;
+                    ctx.InputCaretLine = -1;
+                }
 
                 if ((input.CopyPressed || input.CutPressed) && !password)
                 {
@@ -91,7 +132,9 @@ public static class InputWidget
                 {
                     if (ctx.Platform.TryGetClipboardText(out var clip) && clip.Length > 0)
                     {
-                        var paste = singleLine ? clip.Replace("\r", "").Replace("\n", " ") : clip;
+                        ReadOnlySpan<char> paste = singleLine
+                            ? clip.Replace("\r", "").Replace("\n", " ")
+                            : NormalizeNewlines(ctx, clip);
                         value = TextEditing.InsertAtCaret(ctx, value, paste);
                     }
                 }
@@ -160,16 +203,6 @@ public static class InputWidget
                     }
                     if (!input.ShiftDown) ctx.SelectionStart = ctx.CaretPos;
                 }
-                else if (input.HomePressed)
-                {
-                    ctx.CaretPos = singleLine ? 0 : TextEditing.LineStart(value, ctx.CaretPos);
-                    if (!input.ShiftDown) ctx.SelectionStart = ctx.CaretPos;
-                }
-                else if (input.EndPressed)
-                {
-                    ctx.CaretPos = singleLine ? value.Length : TextEditing.LineEnd(value, ctx.CaretPos);
-                    if (!input.ShiftDown) ctx.SelectionStart = ctx.CaretPos;
-                }
             }
 
             if (!input.TextInput.IsEmpty)
@@ -188,83 +221,237 @@ public static class InputWidget
                     }
                     insert = tmp[..n];
                 }
-                if (insert.Length > 0) value = TextEditing.InsertAtCaret(ctx, value, insert);
+                else insert = NormalizeNewlines(ctx, insert);
+
+                if (insert.Length > 0)
+                {
+                    value = TextEditing.InsertAtCaret(ctx, value, insert);
+                    // 上屏后组字结束；否则同一帧里预览会把刚上屏的字再叠一遍
+                    input.ClearPreedit();
+                    ctx.InputGoalX = -1f;
+                    ctx.InputCaretLine = -1;
+                }
             }
         }
 
-        var skin = ctx.Styles.Field();
-        float focusT = enabled
-            ? ui.AnimValue(wid ^ 0x494E50, focused ? 1f : 0f, 0.075f)
-            : 0f;
-        var state = new VisualState
+        // 组字文本先当成临时插入的正文排版：后面的字要让位，折行、滚动、光标都按它算
+        bool composing = focused && !input.Preedit.IsEmpty;
+        ReadOnlySpan<char> shown = value;
+        int preeditStart = 0;
+        int preeditLength = 0;
+        int caretIndex = ctx.CaretPos;
+        if (composing)
         {
-            Hovered = st.Hovered,
-            Pressed = st.Held,
-            Focused = focused,
-            Disabled = !enabled,
-        };
-        var fieldBox = styleOverride ?? Interaction.ResolveAnimated(skin.Box, state, st.HoverT, st.PressT, 0f, focusT);
-        ui.Surface(r, fieldBox, styleOverride is null ? SurfaceLevel.Sunken : SurfaceLevel.Base);
+            int from = ctx.CaretPos, to = from;
+            if (TextEditing.HasSelection(ctx))
+            {
+                from = TextEditing.SelStart(ctx);
+                to = TextEditing.SelEnd(ctx);
+            }
 
-        float padX = m.PaddingX;
-        var textArea = new Rect(r.X + padX, r.Y, r.W - padX * 2, r.H);
+            var preedit = input.Preedit;
+            var buffer = ctx.RentText(value.Length - (to - from) + preedit.Length);
+            value.AsSpan(0, from).CopyTo(buffer);
+            preedit.CopyTo(buffer[from..]);
+            value.AsSpan(to).CopyTo(buffer[(from + preedit.Length)..]);
+            shown = buffer[..(from + preedit.Length + value.Length - to)];
 
-        var textStyle = Interaction.ResolveAnimated(skin.Text, state, st.HoverT, st.PressT);
-        if (singleLine) textStyle = textStyle with { AlignY = 0.5f };
+            preeditStart = from;
+            preeditLength = preedit.Length;
 
-        float inkTop = singleLine ? (r.H - lineH) * 0.5f : 0f;
+            int cursor = Math.Clamp(input.PreeditCursor, 0, preedit.Length);
+            if (cursor > 0 && cursor < preedit.Length && char.IsLowSurrogate(preedit[cursor])
+                && char.IsHighSurrogate(preedit[cursor - 1])) cursor--;
+            caretIndex = from + cursor;
+        }
 
-        string shown = password && value.Length > 0 ? new string('•', value.Length) : value;
-
-        using (ui.Clip(textArea))
+        // 密码绘制用等长圆点，索引与原值一一对应；正在组的那段保持可见，不然输入法没法选词
+        if (password && shown.Length > 0)
         {
-            if (value.Length == 0 && input.Preedit.IsEmpty && placeholder.Length > 0)
-            {
-                var placeholderColor = Interaction.ResolveAnimated(skin.Placeholder, state, st.HoverT, st.PressT, 0f, focusT);
-                ui.Text(placeholder, textArea, textStyle with { Color = placeholderColor });
-            }
-            else if (singleLine)
-            {
-                float caretPx = ui.MeasureText(shown.AsSpan(0, Math.Min(ctx.CaretPos, shown.Length)));
-                float shift = 0f;
-                if (focused && caretPx > textArea.W - 4f) shift = caretPx - (textArea.W - 4f);
-                else if (focused && caretPx < shift) shift = Math.Max(0f, caretPx);
+            var mask = ctx.RentText(shown.Length);
+            mask.Fill('•');
+            if (composing)
+                shown.Slice(preeditStart, preeditLength).CopyTo(mask[preeditStart..]);
+            shown = mask;
+        }
 
-                var drawArea = textArea.Offset(-shift, 0f);
-                DrawSelection(ref ui, ctx, shown, drawArea, lineH, inkTop, padX);
-                ui.Text(shown, drawArea, textStyle);
-                DrawCaret(ref ui, ctx, shown, drawArea, lineH, inkTop, focused, input, padX);
-            }
-            else
+        int lineCount = glyphs is null
+            ? 0
+            : LayoutLines(ctx, glyphs, shown, singleLine, textArea.W, scale, spacing);
+
+        float contentH = lineCount * lineStep;
+        // 内容不满一屏时整块居中（字段样式的既有观感），超出后从顶部排并滚动
+        float centerOffset = singleLine ? 0f : MathF.Max(0f, (r.H - contentH) * 0.5f);
+        float blockTop = textArea.Y + centerOffset
+            - (singleLine ? 0f : (focused ? ctx.InputScrollY : 0f));
+
+        // 点哪儿落哪儿：先按视觉行取行，再在行内按字宽取列；组字期间坐标属于临时串，先不动光标
+        if (enabled && glyphs is not null && lineCount > 0 && !composing)
+        {
+            if (st.Held && focused)
             {
-                DrawSelection(ref ui, ctx, shown, textArea, lineH, 0f, padX);
-                ui.Text(shown, textArea, textStyle);
-                DrawCaret(ref ui, ctx, shown, textArea, lineH, 0f, focused, input, padX);
+                float mx = input.MouseX - textArea.X;
+                float my = input.MouseY - blockTop;
+                if (singleLine) mx += ctx.InputScrollX;
+
+                int at = IndexAtPoint(glyphs, scale, spacing, shown, lineCount, singleLine,
+                    mx, my, lineStep, out int line);
+                if (input.LeftPressed && !input.ShiftDown) ctx.SelectionStart = at;
+                ctx.CaretPos = at;
+                // 点在折行接缝上时按点中的那一行画，别跳到上一行末尾
+                ctx.InputCaretLine = line;
+                if (input.LeftPressed)
+                {
+                    ctx.CaretBlinkAt = ctx.Now;
+                    ctx.InputGoalX = -1f;
+                }
+            }
+            else if (st.DoubleClicked)
+            {
+                float mx = input.MouseX - textArea.X;
+                float my = input.MouseY - blockTop;
+                if (singleLine) mx += ctx.InputScrollX;
+
+                int at = IndexAtPoint(glyphs, scale, spacing, shown, lineCount, singleLine,
+                    mx, my, lineStep, out _);
+                TextEditing.SelectWordAt(ctx, value, at);
+                ctx.CaretBlinkAt = ctx.Now;
+                ctx.InputGoalX = -1f;
+                ctx.InputCaretLine = -1;
             }
         }
 
-        if (focused)
+        if (focused && glyphs is not null && lineCount > 0 && input.Preedit.IsEmpty)
         {
-            input.TextInputArea = new Rect(
-                r.X + padX + ui.MeasureText(shown.AsSpan(0, Math.Min(ctx.CaretPos, shown.Length))),
-                r.Y + inkTop, 2f, lineH);        }
+            CaretAt(Lines, lineCount, ctx.CaretPos, ctx.InputCaretLine, out int line, out int inLine);
 
-        if (st.Clicked && enabled)
-        {
-            float relX = input.MouseX - textArea.X;
-            ctx.CaretPos = TextEditing.IndexAtX(g, shown, relX);
-            ctx.SelectionStart = ctx.CaretPos;
-            ctx.CaretBlinkAt = ctx.Now;
-        }
+            if (!singleLine && (input.UpPressedKey || input.DownPressedKey))
+            {
+                float goal = ctx.InputGoalX;
+                if (goal < 0f)
+                    goal = MeasureRun(glyphs, scale, spacing, shown.Slice(Lines[line].Start, inLine));
 
-        if (st.DoubleClicked && enabled)
-        {
-            float relX = input.MouseX - textArea.X;
-            TextEditing.SelectWordAt(ctx, value, TextEditing.IndexAtX(g, shown, relX));
+                int target = input.UpPressedKey ? line - 1 : line + 1;
+                if ((uint)target < (uint)lineCount)
+                {
+                    var targetLine = Lines[target];
+                    ctx.CaretPos = targetLine.Start + IndexAtX(glyphs, scale, spacing,
+                        shown.Slice(targetLine.Start, targetLine.Length), goal);
+                    if (!input.ShiftDown) ctx.SelectionStart = ctx.CaretPos;
+                    ctx.InputCaretLine = target;
+                }
+
+                // 行长短不一时按第一次的横坐标落，不要一格一格往左挤
+                ctx.InputGoalX = goal;
+            }
+            else if (input.HomePressed || input.EndPressed)
+            {
+                ctx.CaretPos = input.HomePressed
+                    ? Lines[line].Start
+                    : Lines[line].Start + Lines[line].Length;
+                if (!input.ShiftDown) ctx.SelectionStart = ctx.CaretPos;
+                ctx.InputGoalX = -1f;
+                ctx.InputCaretLine = line;
+            }
         }
 
         if (focused && (input.AnyKeyPressed || !input.TextInput.IsEmpty))
             ctx.CaretBlinkAt = ctx.Now;
+
+        float caretX = 0f;
+        int caretLine = 0;
+        if (glyphs is not null && lineCount > 0)
+        {
+            CaretAt(Lines, lineCount, caretIndex, composing ? -1 : ctx.InputCaretLine,
+                out caretLine, out int caretInLine);
+            caretX = MeasureRun(glyphs, scale, spacing, shown.Slice(Lines[caretLine].Start, caretInLine));
+
+            if (focused)
+            {
+                // 光标始终留在可视区里，超出就滚动
+                if (singleLine)
+                {
+                    float max = MathF.Max(0f, Lines[0].Width - textArea.W + 2f);
+                    if (caretX - ctx.InputScrollX > textArea.W - 2f)
+                        ctx.InputScrollX = caretX - (textArea.W - 2f);
+                    else if (caretX < ctx.InputScrollX)
+                        ctx.InputScrollX = caretX;
+                    ctx.InputScrollX = Math.Clamp(ctx.InputScrollX, 0f, max);
+                }
+                else
+                {
+                    float max = MathF.Max(0f, contentH - r.H);
+                    float top = centerOffset + caretLine * lineStep;
+                    if (top < ctx.InputScrollY) ctx.InputScrollY = top;
+                    else if (top + lineStep > ctx.InputScrollY + r.H)
+                        ctx.InputScrollY = top + lineStep - r.H;
+                    ctx.InputScrollY = Math.Clamp(ctx.InputScrollY, 0f, max);
+                }
+            }
+        }
+
+        var fieldBox = styleOverride ?? Interaction.ResolveAnimated(skin.Box, state, st.HoverT, st.PressT, 0f, focusT);
+        ui.Surface(r, fieldBox, styleOverride is null ? SurfaceLevel.Sunken : SurfaceLevel.Base);
+
+        float scrollX = focused && ctx.InputStateId == wid ? ctx.InputScrollX : 0f;
+        float scrollY = focused && ctx.InputStateId == wid ? ctx.InputScrollY : 0f;
+        float contentW = lineCount > 0 ? Lines[0].Width : 0f;
+
+        float lineTop = singleLine
+            ? textArea.Y + (r.H - lineStep) * 0.5f
+            : textArea.Y + MathF.Max(0f, (r.H - contentH) * 0.5f) - scrollY;
+
+        // 单行不换行：给一个足够宽的排版区，靠裁剪截掉超出的部分
+        var drawArea = singleLine
+            ? new Rect(textArea.X - scrollX, textArea.Y, MathF.Max(textArea.W, contentW + 2f), r.H)
+            : new Rect(textArea.X, lineTop, textArea.W, MathF.Max(r.H, contentH));
+
+        using (ui.Clip(textArea))
+        {
+            if (value.Length == 0 && !composing && placeholder.Length > 0)
+            {
+                var placeholderColor = Interaction.ResolveAnimated(skin.Placeholder, state, st.HoverT, st.PressT, 0f, focusT);
+                if (singleLine)
+                {
+                    ui.Text(placeholder, textArea, textStyle with { Color = placeholderColor });
+                }
+                else
+                {
+                    float phTop = textArea.Y + (r.H - lineStep) * 0.5f;
+                    ui.Text(placeholder, new Rect(textArea.X, phTop, textArea.W, lineStep),
+                        textStyle with { Color = placeholderColor });
+                }
+            }
+            else
+            {
+                if (focused && glyphs is not null && !composing)
+                {
+                    DrawSelection(ref ui, ctx, glyphs, shown, drawArea, lineCount, lineStep, lineTop,
+                        scale, spacing);
+                }
+                ui.Text(shown, drawArea, textStyle);
+            }
+
+            if (focused && glyphs is not null)
+            {
+                float caretY = lineTop + caretLine * lineStep;
+                if (composing)
+                {
+                    DrawComposition(ref ui, ctx, glyphs, shown, drawArea, lineTop, lineStep,
+                        scale, spacing, preeditStart, preeditLength, caretX, caretY, lineCount);
+                }
+                else
+                {
+                    DrawCaret(ref ui, ctx, drawArea.X + caretX, caretY, lineStep);
+                }
+            }
+        }
+
+        if (focused && glyphs is not null)
+        {
+            input.TextInputArea = new Rect(drawArea.X + caretX, lineTop + caretLine * lineStep,
+                2f, lineStep);
+        }
 
         if (focusRing && focused)
             Interaction.DrawFocusRing(ctx, ref ui, r, fieldBox.Radius, keyboardOnly: false);
@@ -272,70 +459,208 @@ public static class InputWidget
         return st;
     }
 
-    private static void DrawSelection(ref Ui ui, UiContext ctx, string value, in Rect area, float lineH,
-        float inkTop, float padX)
+    private static ReadOnlySpan<char> NormalizeNewlines(UiContext ctx, ReadOnlySpan<char> text)
+    {
+        if (text.IndexOf('\r') < 0) return text;
+
+        var buffer = ctx.RentText(text.Length);
+        int n = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '\r')
+            {
+                if (i + 1 < text.Length && text[i + 1] == '\n') continue;
+                buffer[n++] = '\n';
+            }
+            else buffer[n++] = c;
+        }
+        return buffer[..n];
+    }
+
+    // 换行结果必须和 ui.Text 完全一致：末尾换行补空行，光标才能落到新行
+    private static int LayoutLines(UiContext ctx, GlyphTable glyphs, ReadOnlySpan<char> text,
+        bool singleLine, float maxWidth, float scale, float spacing)
+    {
+        if (singleLine)
+        {
+            Lines[0] = new TextLayout.Line
+            {
+                Start = 0,
+                Length = text.Length,
+                Width = MeasureRun(glyphs, scale, spacing, text),
+            };
+            return 1;
+        }
+
+        int count = ctx.TextCache.Wrap(glyphs, text, maxWidth, scale, spacing, Lines);
+        if (count == 0)
+        {
+            Lines[0] = default;
+            return 1;
+        }
+
+        if (text.Length > 0 && text[^1] == '\n' && count < Lines.Length)
+            Lines[count++] = new TextLayout.Line { Start = text.Length, Length = 0, Width = 0f };
+
+        return count;
+    }
+
+    private static int IndexAtPoint(GlyphTable glyphs, float scale, float spacing,
+        ReadOnlySpan<char> text, int lineCount, bool singleLine, float x, float y, float lineStep,
+        out int line)
+    {
+        if (singleLine)
+        {
+            line = 0;
+            return IndexAtX(glyphs, scale, spacing, text, x);
+        }
+
+        line = (int)MathF.Floor(MathF.Max(0f, y) / MathF.Max(1f, lineStep));
+        if (line >= lineCount) line = lineCount - 1;
+        if (line < 0) line = 0;
+
+        return Lines[line].Start + IndexAtX(glyphs, scale, spacing,
+            text.Slice(Lines[line].Start, Lines[line].Length), x);
+    }
+
+    // 软换行的接缝处，同一个下标既是上一行末尾也是下一行开头；有 hint 时按 hint 那行画
+    private static void CaretAt(ReadOnlySpan<TextLayout.Line> lines, int count, int caret, int hint,
+        out int line, out int inLine)
+    {
+        line = -1;
+        if ((uint)hint < (uint)count)
+        {
+            int start = lines[hint].Start;
+            if (caret >= start && caret <= start + lines[hint].Length) line = hint;
+        }
+
+        if (line < 0)
+        {
+            line = count > 0 ? count - 1 : 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (caret <= lines[i].Start + lines[i].Length)
+                {
+                    line = i;
+                    break;
+                }
+            }
+        }
+
+        if (count <= 0) { inLine = 0; return; }
+        inLine = Math.Clamp(caret - lines[line].Start, 0, lines[line].Length);
+    }
+
+    private static float MeasureRun(GlyphTable glyphs, float scale, float spacing, ReadOnlySpan<char> text)
+    {
+        float width = 0f;
+        int prev = 0;
+        for (int i = 0; i < text.Length;)
+        {
+            int start = i;
+            int cp = NextCodepoint(text, i, out int step);
+            var font = glyphs.ResolveFor(cp);
+            float advance = font.ResolveAdvance(cp) * scale;
+            if (start > 0) advance += spacing;
+            if (prev != 0) advance += font.GetKern(prev, cp) * scale;
+            width += advance;
+            prev = cp;
+            i += step;
+        }
+        return width;
+    }
+
+    private static int IndexAtX(GlyphTable glyphs, float scale, float spacing,
+        ReadOnlySpan<char> text, float px)
+    {
+        if (px <= 0f) return 0;
+
+        float acc = 0f;
+        int prev = 0;
+        for (int i = 0; i < text.Length;)
+        {
+            int start = i;
+            int cp = NextCodepoint(text, i, out int step);
+            var font = glyphs.ResolveFor(cp);
+            float advance = font.ResolveAdvance(cp) * scale;
+            if (start > 0) advance += spacing;
+            if (prev != 0) advance += font.GetKern(prev, cp) * scale;
+            if (acc + advance * 0.5f >= px) return start;
+            acc += advance;
+            prev = cp;
+            i += step;
+        }
+        return text.Length;
+    }
+
+    private static int NextCodepoint(ReadOnlySpan<char> text, int index, out int step)
+    {
+        char c = text[index];
+        if (char.IsHighSurrogate(c) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
+        {
+            step = 2;
+            return char.ConvertToUtf32(c, text[index + 1]);
+        }
+        step = 1;
+        return c;
+    }
+
+    private static void DrawSelection(ref Ui ui, UiContext ctx, GlyphTable glyphs,
+        ReadOnlySpan<char> text, in Rect area, int lineCount, float lineStep, float lineTop,
+        float scale, float spacing)
     {
         if (!TextEditing.HasSelection(ctx)) return;
-        var glyphs = ui.Glyphs;
-        if (glyphs is null) return;
 
         int a = TextEditing.SelStart(ctx), b = TextEditing.SelEnd(ctx);
         if (a >= b) return;
 
-        int lineStart = 0;
-        float y = area.Y + inkTop;
-        int i = 0;
-        while (i <= value.Length)
+        var color = ctx.Styles.Field().Selection.Normal;
+        for (int i = 0; i < lineCount; i++)
         {
-            if (i == value.Length || value[i] == '\n')
-            {
-                int segA = Math.Max(a, lineStart);
-                int segB = Math.Min(b, i);
-                if (segA < segB)
-                {
-                    float x0 = area.X + glyphs.Measure(value.AsSpan(lineStart, segA - lineStart));
-                    float x1 = area.X + glyphs.Measure(value.AsSpan(lineStart, segB - lineStart));
-                    ui.Fill(new Rect(x0, y, x1 - x0, lineH), ctx.Styles.Field().Selection.Normal);
-                }
-                if (i == value.Length) break;
-                lineStart = i + 1;
-                y += lineH;
-            }
-            i++;
+            var line = Lines[i];
+            int start = line.Start, end = line.Start + line.Length;
+            int segA = Math.Max(a, start), segB = Math.Min(b, end);
+            if (segA >= segB) continue;
+
+            float x0 = area.X + MeasureRun(glyphs, scale, spacing, text.Slice(start, segA - start));
+            float x1 = area.X + MeasureRun(glyphs, scale, spacing, text.Slice(start, segB - start));
+            ui.Fill(new Rect(x0, lineTop + i * lineStep, x1 - x0, lineStep), color);
         }
     }
 
-    private static void DrawCaret(ref Ui ui, UiContext ctx, string value, in Rect area, float lineH,
-        float inkTop, bool focused, InputSnapshot input, float padX)
+    // 组字文本按普通文字排好了，这里只补下划线和实心组字光标；跨行时逐行画
+    private static void DrawComposition(ref Ui ui, UiContext ctx, GlyphTable glyphs,
+        ReadOnlySpan<char> text, in Rect area, float lineTop, float lineStep,
+        float scale, float spacing, int start, int length, float caretX, float caretY, int lineCount)
     {
-        if (!focused) return;
-        var glyphs = ui.Glyphs;
-        if (glyphs is null) return;
+        var color = ctx.Styles.Field().Caret.Normal;
+        int end = start + length;
 
-        int caret = Math.Min(ctx.CaretPos, value.Length);
-        int lineStart = TextEditing.LineStart(value, caret);
-        int lineIdx = 0;
-        for (int k = 0; k < lineStart; k++) if (value[k] == '\n') lineIdx++;
-
-        float caretX = area.X + glyphs.Measure(value.AsSpan(lineStart, caret - lineStart));
-        float caretY = area.Y + inkTop + lineIdx * lineH;
-
-        if (!input.Preedit.IsEmpty)
+        for (int i = 0; i < lineCount; i++)
         {
-            var preedit = input.Preedit;
-            ui.Text(preedit, new Rect(caretX, caretY, area.Right - caretX, lineH),
-                ctx.Theme.TextStyle with { Color = ctx.Styles.Field().Caret.Normal });
-            float pw = ui.MeasureText(preedit);
-            ui.Hairline(caretX, caretY + lineH - 2f, pw, false, ctx.Styles.Field().Caret.Normal);
+            var line = Lines[i];
+            int lineEnd = line.Start + line.Length;
+            int a = Math.Max(start, line.Start), b = Math.Min(end, lineEnd);
+            if (a >= b) continue;
 
-            float inner = caretX + ui.MeasureText(preedit[..Math.Min(input.PreeditCursor, preedit.Length)]);
-            ui.Hairline(inner, caretY, lineH, true, ctx.Styles.Field().Caret.Normal);
-            return;
+            float x0 = area.X + MeasureRun(glyphs, scale, spacing, text.Slice(line.Start, a - line.Start));
+            float x1 = area.X + MeasureRun(glyphs, scale, spacing, text.Slice(line.Start, b - line.Start));
+            ui.Hairline(x0, lineTop + i * lineStep + lineStep - 2f, x1 - x0, false, color);
         }
 
+        ui.Hairline(area.X + caretX, caretY, lineStep, true, color);
+    }
+
+    private static void DrawCaret(ref Ui ui, UiContext ctx, float x, float y, float lineStep)
+    {
+        var caretColor = ctx.Styles.Field().Caret.Normal;
         bool on = ((ctx.Now - ctx.CaretBlinkAt) % 1.06) < 0.53;
-        if (on) ui.Hairline(caretX, caretY, lineH, true, ctx.Styles.Field().Caret.Normal,
-            thickness: ctx.Theme.Metrics.CaretWidth);
+        if (on)
+        {
+            ui.Hairline(x, y, lineStep, true, caretColor,
+                thickness: ctx.Theme.Metrics.CaretWidth);
+        }
 
         double phase = (ctx.Now - ctx.CaretBlinkAt) % 1.06;
         ctx.RequestWake(ctx.Now + (phase < 0.53 ? 0.53 - phase : 1.06 - phase));

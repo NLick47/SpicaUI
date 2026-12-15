@@ -576,6 +576,11 @@ F Spica.Runtime.UiContext.FocusedId : System.Int32
 F Spica.Runtime.UiContext.HitClip : System.Nullable<Spica.Abstractions.Rect>
 F Spica.Runtime.UiContext.HoverStartedAt : System.Double
 F Spica.Runtime.UiContext.HoverStartedId : System.Int32
+F Spica.Runtime.UiContext.InputCaretLine : System.Int32
+F Spica.Runtime.UiContext.InputGoalX : System.Single
+F Spica.Runtime.UiContext.InputScrollX : System.Single
+F Spica.Runtime.UiContext.InputScrollY : System.Single
+F Spica.Runtime.UiContext.InputStateId : System.Int32
 F Spica.Runtime.UiContext.LayoutChildOrdinal : System.Int32
 F Spica.Runtime.UiContext.LayoutDepth : System.Int32
 F Spica.Runtime.UiContext.LayoutParentKey : System.Int64
@@ -1176,6 +1181,7 @@ M Spica.Runtime.InputSnapshot.AddWheel(System.Single, System.Single, Spica.Runti
 M Spica.Runtime.InputSnapshot.AppendText(System.ReadOnlySpan<System.Char>) -> System.Void
 M Spica.Runtime.InputSnapshot.BeginFrame() -> System.Void
 M Spica.Runtime.InputSnapshot.BeginFrame(System.Double) -> System.Void
+M Spica.Runtime.InputSnapshot.ClearPreedit() -> System.Void
 M Spica.Runtime.InputSnapshot.CopyFrom(Spica.Runtime.InputSnapshot) -> System.Void
 M Spica.Runtime.InputSnapshot.GetText(System.Int32, System.Int32) -> System.ReadOnlySpan<System.Char>
 M Spica.Runtime.InputSnapshot.Push(in Spica.Runtime.InputEvent) -> System.Void
