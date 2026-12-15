@@ -132,6 +132,7 @@ public readonly record struct MenuStyle
     public Look<TextStyle> Shortcut { get; init; }
     public Look<Color> Divider { get; init; }
     public Look<Color> Check { get; init; }
+    public Look<Color> Icon { get; init; }
 }
 
 public readonly record struct TooltipStyle

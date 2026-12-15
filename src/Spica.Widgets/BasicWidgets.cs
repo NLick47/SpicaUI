@@ -51,6 +51,33 @@ public static class BasicWidgets
             return ButtonCoreRect(ref ui, id, label, rect, style);
         }
 
+        public WidgetState Button(string id, [InterpolatedStringHandlerArgument("ui")] TextHandler h,
+            Rect rect, ButtonStyle style, ButtonOptions options)
+            => ui.Button(id, h.Text, rect, style, options);
+
+        public WidgetState Button(string id, ReadOnlySpan<char> label, Rect rect,
+            in ButtonStyle style, in ButtonOptions options)
+            => ButtonCoreRectOptions(ref ui, WidgetId.Hash(id), label, rect, style, options);
+
+        public WidgetState Button(int id, [InterpolatedStringHandlerArgument("ui")] TextHandler h,
+            Rect rect, in ButtonStyle style, in ButtonOptions options)
+            => ButtonCoreRectOptions(ref ui, id, h.Text, rect, style, options);
+
+        public WidgetState Button(int id, ReadOnlySpan<char> label, Rect rect,
+            in ButtonStyle style, in ButtonOptions options)
+            => ButtonCoreRectOptions(ref ui, id, label, rect, style, options);
+
+        public float ButtonWidth([InterpolatedStringHandlerArgument("ui")] TextHandler h,
+            ButtonOptions options = default, ButtonStyle? style = null)
+            => ui.ButtonWidth(h.Text, options, style);
+
+        public float ButtonWidth(ReadOnlySpan<char> label,
+            ButtonOptions options = default, ButtonStyle? style = null)
+        {
+            var s = style ?? ui.Context.Styles.Button();
+            return ButtonWidthCore(ref ui, label, options, in s);
+        }
+
         public WidgetState IconButton(string id, ReadOnlySpan<char> glyph, float size = 0f)
         {
             var m = ui.Theme.Metrics;
@@ -473,6 +500,71 @@ public static class BasicWidgets
     {
         if (box.Fill.A > 0 || box.Gradient is not null) ui.Surface(r, box, SurfaceLevel.Raised, hoverT, pressT);
         else ui.Box(r, box);
+    }
+
+    private static float ButtonWidthCore(ref Ui ui, ReadOnlySpan<char> label,
+        in ButtonOptions options, in ButtonStyle style)
+    {
+        var labelStyle = style.Label.Normal;
+        float scale = labelStyle.Scale <= 0f ? 1f : labelStyle.Scale;
+        float textW = ui.MeasureText(label, scale, labelStyle.LetterSpacing, labelStyle.Bold);
+        float iconW = 0f;
+        if (options.Icon is not null)
+            iconW = (options.IconSize > 0f ? options.IconSize : 16f)
+                    + (options.IconGap > 0f ? options.IconGap : 6f);
+        float padX = options.PadX > 0f ? options.PadX : ui.Theme.Metrics.PaddingX;
+        return textW + iconW + padX * 2f;
+    }
+
+    private static WidgetState ButtonCoreRectOptions(ref Ui ui, int wid, ReadOnlySpan<char> label,
+        Rect r, in ButtonStyle style, in ButtonOptions options)
+    {
+        var ctx = ui.Context;
+        var st = Interaction.Update(ctx, wid, r, focusable: true);
+        if (st.Hovered || st.Held) Interaction.SetCursor(ctx, CursorShape.Hand);
+
+        var state = new VisualState { Hovered = st.Hovered, Pressed = st.Held, Focused = st.Focused };
+        var box = Interaction.ResolveAnimated(style.Body, state, st.HoverT, st.PressT);
+        float scale = 1f + options.HoverScale * st.HoverT - options.PressScale * st.PressT;
+        if (scale < 0.5f) scale = 0.5f;
+        var draw = new Rect(r.CenterX - r.W * scale * 0.5f, r.CenterY - r.H * scale * 0.5f,
+            r.W * scale, r.H * scale);
+        float radius = options.Radius > 0f
+            ? options.Radius * (draw.H / MathF.Max(1f, r.H))
+            : box.Radius;
+        if (radius > 0f && MathF.Abs(radius - box.Radius) > 0.001f)
+            box = box with { Radius = radius };
+        if (options.Elevated) BasicWidgets.DrawButtonBody(ref ui, draw, box, st.HoverT, st.PressT);
+        else ui.Box(draw, box);
+
+        var labelStyle = Interaction.ResolveAnimated(style.Label, state, st.HoverT, st.PressT);
+        if (options.CenterLabel && options.Icon is null)
+        {
+            ui.Text(label, draw, labelStyle with { AlignX = 0.5f, AlignY = 0.5f });
+        }
+        else
+        {
+            float iconSize = options.IconSize > 0f ? options.IconSize : 16f;
+            float iconGap = options.IconGap > 0f ? options.IconGap : 6f;
+            float iconSlot = options.Icon is not null ? iconSize + iconGap : 0f;
+            float labelScale = labelStyle.Scale <= 0f ? 1f : labelStyle.Scale;
+            float textW = ui.MeasureText(label, labelScale, labelStyle.LetterSpacing, labelStyle.Bold);
+            float x = draw.X + (draw.W - iconSlot - textW) * 0.5f;
+            if (options.Icon is { } icon)
+            {
+                ui.Icon(icon, new Rect(x, draw.CenterY - iconSize * 0.5f, iconSize, iconSize), labelStyle.Color);
+                x += iconSlot;
+            }
+            ui.Text(label, new Rect(x, draw.Y, textW, draw.H),
+                labelStyle with { AlignX = 0f, AlignY = 0.5f });
+        }
+
+        if (st.Focused)
+        {
+            float focusRadius = options.Radius > 0f ? options.Radius : box.Radius;
+            Interaction.DrawFocusRing(ctx, ref ui, r, focusRadius);
+        }
+        return st;
     }
 
     private static WidgetState ButtonCoreRect(ref Ui ui, string id, ReadOnlySpan<char> label,

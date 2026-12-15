@@ -1,3 +1,5 @@
+using System;
+using System.Runtime.CompilerServices;
 using Spica.Abstractions;
 using Spica.Runtime;
 
@@ -55,15 +57,25 @@ public static class SemanticLayout
             return ui.Row(band, style.Gap, advanceParent: false);
         }
 
-        public Rect Title(string text, in TextStyle style)
+        public Rect Title(string text, in TextStyle style) => ui.Title(text.AsSpan(), style);
+
+        public Rect Title([InterpolatedStringHandlerArgument("ui")] TextHandler h, in TextStyle style)
+            => ui.Title(h.Text, style);
+
+        public Rect Title(ReadOnlySpan<char> label, in TextStyle style)
         {
             Rect slot = ui.Context.Allocate(
-                ui.MeasureText(text, style.Scale, style.LetterSpacing, style.Bold), Band(ref ui).H);
-            ui.Text(text, slot, style);
+                ui.MeasureText(label, style.Scale, style.LetterSpacing, style.Bold), Band(ref ui).H);
+            ui.Text(label, slot, style);
             return slot;
         }
 
-        public Rect Pill(string label, in PillStyle style)
+        public Rect Pill(string label, in PillStyle style) => ui.Pill(label.AsSpan(), style);
+
+        public Rect Pill([InterpolatedStringHandlerArgument("ui")] TextHandler h, in PillStyle style)
+            => ui.Pill(h.Text, style);
+
+        public Rect Pill(ReadOnlySpan<char> label, in PillStyle style)
         {
             float w = ui.MeasureText(label, style.Text.Scale, style.Text.LetterSpacing, false)
                 + style.PadX * 2f;

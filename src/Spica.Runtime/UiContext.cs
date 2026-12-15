@@ -221,6 +221,8 @@ public sealed class UiContext
 
     public bool InputBlocked;
 
+    public bool ClicksBlocked;
+
     public bool InteractionDisabled;
 
     public int FocusLayer;
@@ -374,6 +376,7 @@ public sealed class UiContext
         FocusMaxLayer = 0;
         FocusLayer = 0;
         InputBlocked = false;
+        ClicksBlocked = false;
         InteractionDisabled = false;
         PriorityOverId = 0;
         FocusOrderCount = 0;

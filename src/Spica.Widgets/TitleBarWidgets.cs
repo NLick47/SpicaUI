@@ -41,7 +41,7 @@ public ref struct TitleBarScope
         if (!ctx.MeasureOnly)
         {
             ctx.Chrome.AddCaptionRegion(CaptionBounds);
-            HandlePointer(ctx, CaptionBounds);
+            TitleBarWidgets.HandleCaptionPointer(ctx, CaptionBounds);
         }
 
         ctx.LayoutDepth = _frameIndex;
@@ -60,7 +60,11 @@ public ref struct TitleBarScope
         }
     }
 
-    private static void HandlePointer(UiContext ctx, in Rect caption)
+}
+
+public static class TitleBarWidgets
+{
+    internal static void HandleCaptionPointer(UiContext ctx, in Rect caption)
     {
         if (ctx.ActiveId != 0) return;
 
@@ -76,12 +80,17 @@ public ref struct TitleBarScope
             return;
         }
     }
-}
 
-public static class TitleBarWidgets
-{
     extension(ref Ui ui)
     {
+        public void CaptionDragRegion(in Rect rect)
+        {
+            var ctx = ui.Context;
+            if (ctx.MeasureOnly || rect.IsEmpty) return;
+            ctx.Chrome.AddCaptionRegion(rect);
+            HandleCaptionPointer(ctx, rect);
+        }
+
         public TitleBarScope TitleBar(float height = 0f)
         {
             var ctx = ui.Context;

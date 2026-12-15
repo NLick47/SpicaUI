@@ -229,6 +229,8 @@ internal static partial class Program
 
         FocusTrapChecks();
         DialogChecks();
+        PopoverAndMenuChecks();
+        LayoutAndButtonChecks();
     }
 
     private static void FocusTrapChecks()
@@ -309,5 +311,168 @@ internal static partial class Program
         ui = new Ui(ctx);
         var d3 = ui.Dialog(0x444C47, ref open, options, content);
         Check("dialog hides after exit", !d3.Visible);
+    }
+
+    private static int _menuClicks;
+    private static void OnMenuA() => _menuClicks++;
+    private static void OnMenuB() => _menuClicks += 10;
+    private static void PopoverTestContent(ref Ui ui, in Rect panel) { }
+
+    private static void PopoverAndMenuChecks()
+    {
+        var ctx = new UiContext();
+        ctx.Glyphs = FakeGlyphs.Create();
+        var content = new PopoverContent(PopoverTestContent);
+        bool open = true;
+        var options = PopoverOptions.Default with { Width = 100f, Height = 50f };
+        var anchor = new Rect(100f, 100f, 40f, 20f);
+
+        ctx.BeginFrame(0, 400f, 300f);
+        var ui = new Ui(ctx);
+        var r0 = ui.Popover(0x504F50, ref open, anchor, options, content);
+        Check("popover starts entering", r0.Visible && r0.Progress == 0f);
+
+        ctx.BeginFrame(0.1, 400f, 300f);
+        ui = new Ui(ctx);
+        var r1 = ui.Popover(0x504F50, ref open, anchor, options, content);
+        Check("popover animates in", r1.Visible && r1.Progress > 0f && r1.Progress < 1f);
+
+        ctx.BeginFrame(0.3, 400f, 300f);
+        ctx.Input.EscapePressed = true;
+        ui = new Ui(ctx);
+        var r2 = ui.Popover(0x504F50, ref open, anchor, options, content);
+        Check("popover closes on escape", !open && r2.Dismissed);
+
+        ctx.BeginFrame(0.6, 400f, 300f);
+        ui = new Ui(ctx);
+        var r3 = ui.Popover(0x504F50, ref open, anchor, options, content);
+        Check("popover hides after exit", !r3.Visible);
+
+        bool open2 = true;
+        ctx.BeginFrame(0.7, 400f, 300f);
+        ui = new Ui(ctx);
+        ui.Popover(0x504F51, ref open2, anchor, options, content);
+        ctx.BeginFrame(0.9, 400f, 300f);
+        ctx.Input.LeftPressed = true;
+        ctx.Input.MouseX = 10f;
+        ctx.Input.MouseY = 10f;
+        ui = new Ui(ctx);
+        var r4 = ui.Popover(0x504F51, ref open2, anchor, options, content);
+        Check("popover closes on outside press", !open2 && r4.Dismissed);
+
+        bool open3 = true;
+        ctx.BeginFrame(1.0, 400f, 300f);
+        ui = new Ui(ctx);
+        var r5 = ui.Popover(0x504F52, ref open3, default, options, content);
+        Check("popover hides without anchor", !open3 && !r5.Visible);
+
+        bool menuOpen = true;
+        _menuClicks = 0;
+        MenuEntry[] entries =
+        [
+            new MenuEntry("A", OnMenuA),
+            new MenuEntry("", separator: true),
+            new MenuEntry("B", OnMenuB),
+        ];
+        var menuOptions = PopupMenuOptions.Default with
+        {
+            Width = 120f,
+            RowHeight = 30f,
+            PaddingY = 4f,
+            SidePadding = 0f,
+            SeparatorHeight = 6f,
+            IconSize = 16f,
+            IconInset = 8f,
+            TextInset = 12f,
+            TextRightPad = 12f,
+            HoverRadius = 6f,
+            Side = PopoverSide.Below,
+            Align = PopoverAlign.Start,
+            Offset = 0f,
+            Margin = 0f,
+            EnterSeconds = 0.01f,
+            ExitSeconds = 0.01f,
+        };
+        var menuAnchor = new Rect(10f, 10f, 10f, 10f);
+        ctx.BeginFrame(2.0, 400f, 300f);
+        ctx.Input.MouseX = 20f;
+        ctx.Input.MouseY = 30f;
+        ui = new Ui(ctx);
+        var m0 = ui.PopupMenu(0x4D454E55, ref menuOpen, menuAnchor, entries, menuOptions);
+        Check("popup menu opens", m0.Visible);
+
+        ctx.BeginFrame(2.1, 400f, 300f);
+        ctx.Input.MouseX = 20f;
+        ctx.Input.MouseY = 30f;
+        ctx.Input.LeftPressed = true;
+        ui = new Ui(ctx);
+        ui.PopupMenu(0x4D454E55, ref menuOpen, menuAnchor, entries, menuOptions);
+
+        ctx.BeginFrame(2.2, 400f, 300f);
+        ctx.Input.MouseX = 20f;
+        ctx.Input.MouseY = 30f;
+        ctx.Input.LeftReleased = true;
+        ui = new Ui(ctx);
+        ui.PopupMenu(0x4D454E55, ref menuOpen, menuAnchor, entries, menuOptions);
+        Check("popup menu click invokes entry", _menuClicks == 1 && !menuOpen, $"clicks={_menuClicks}");
+
+        bool menuOpen2 = true;
+        _menuClicks = 0;
+        ctx.BeginFrame(3.0, 400f, 300f);
+        ui = new Ui(ctx);
+        ui.PopupMenu(0x4D454E56, ref menuOpen2, menuAnchor, entries, menuOptions);
+        ctx.BeginFrame(3.1, 400f, 300f);
+        ctx.Input.DownPressedKey = true;
+        ui = new Ui(ctx);
+        ui.PopupMenu(0x4D454E56, ref menuOpen2, menuAnchor, entries, menuOptions);
+        ctx.BeginFrame(3.2, 400f, 300f);
+        ctx.Input.EnterPressed = true;
+        ui = new Ui(ctx);
+        ui.PopupMenu(0x4D454E56, ref menuOpen2, menuAnchor, entries, menuOptions);
+        Check("popup menu keyboard selects and activates", _menuClicks == 1 && !menuOpen2, $"clicks={_menuClicks}");
+
+        var clipCtx = new UiContext();
+        clipCtx.Glyphs = FakeGlyphs.Create();
+        clipCtx.BeginFrame(4.0, 400f, 300f);
+        ui = new Ui(clipCtx);
+        using (ui.Clip(new Rect(0f, 0f, 100f, 100f)))
+        {
+            Check("IsVisible inside clip", ui.IsVisible(new Rect(10f, 10f, 50f, 50f)));
+            Check("IsVisible rejects outside clip", !ui.IsVisible(new Rect(150f, 10f, 50f, 50f)));
+        }
+
+        var blockCtx = new UiContext();
+        blockCtx.Glyphs = FakeGlyphs.Create();
+        blockCtx.BeginFrame(5.0, 400f, 300f);
+        ui = new Ui(blockCtx);
+        blockCtx.ClicksBlocked = true;
+        blockCtx.Input.MouseX = 20f;
+        blockCtx.Input.MouseY = 20f;
+        blockCtx.Input.LeftPressed = true;
+        var blocked = ui.Action(99, new Rect(0f, 0f, 200f, 100f));
+        Check("ClicksBlocked keeps hover but blocks press", blocked.Hovered && !blocked.Held);
+    }
+
+    private static void LayoutAndButtonChecks()
+    {
+        var ctx = new UiContext();
+        ctx.Glyphs = FakeGlyphs.Create();
+        ctx.BeginFrame(0, 400f, 300f);
+        var ui = new Ui(ctx);
+        Rect slot;
+        using (ui.Row(new Rect(0f, 0f, 300f, 28f), 0f))
+            slot = ui.Slot(SizeSpec.Fixed(114f), SizeSpec.Fixed(28f)).Rect;
+        Check("Slot keeps fixed width in row", slot.W == 114f && slot.H == 28f, slot.ToString());
+
+        var style = new ButtonStyle
+        {
+            Body = Look.Of(new BoxStyle { Fill = Color.White, Radius = 8f }),
+            Label = Look.Of(new TextStyle { Color = Color.White, Scale = 1f }),
+        };
+        float labelW = ui.MeasureText("AB", 1f);
+        var options = new ButtonOptions { Icon = IconId.Add, IconSize = 16f, IconGap = 6f, PadX = 20f };
+        float width = ui.ButtonWidth("AB", options, style);
+        Check("ButtonWidth includes icon and padding", MathF.Abs(width - (labelW + 22f + 40f)) < 0.01f,
+            width.ToString());
     }
 }

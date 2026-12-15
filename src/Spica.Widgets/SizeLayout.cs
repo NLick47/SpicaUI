@@ -55,10 +55,10 @@ public static class SizeLayout
 
             float rw = width.IsFill && f.IsRow
                 ? width.Resolve(0f, availableMain)
-                : width.Resolve(0f, availableCross);
+                : width.Resolve(0f, f.IsRow ? float.MaxValue : availableCross);
             float rh = height.IsFill && !f.IsRow
                 ? height.Resolve(0f, availableMain)
-                : height.Resolve(0f, availableCross);
+                : height.Resolve(0f, !f.IsRow ? float.MaxValue : availableCross);
 
             return new LayoutSlot { Rect = ctx.Allocate(rw, rh, width.IsFill && !f.IsRow) };
         }

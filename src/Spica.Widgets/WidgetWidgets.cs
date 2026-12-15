@@ -26,6 +26,13 @@ public static class WidgetWidgets
         public InteractionScope NoInteraction(bool disabled = true)
             => new(ui.Context, disabled);
 
+        public bool IsVisible(in Rect r)
+        {
+            if (r.W <= 0f || r.H <= 0f) return false;
+            Rect clip = ui.Context.VisibleRect;
+            return r.Right > clip.X && r.X < clip.Right && r.Bottom > clip.Y && r.Y < clip.Bottom;
+        }
+
         public WidgetState Action(int id, Rect rect, bool focusable = true,
             float focusRadius = -1f, bool drawFocusRing = true, int priorityOver = 0)
         {

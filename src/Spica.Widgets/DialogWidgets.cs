@@ -141,9 +141,12 @@ public static class DialogWidgets
             {
                 if (panelStyle.Fill.A == 0 && panelStyle.Border.A == 0 && panelStyle.BorderWidth == 0f)
                     panelStyle = ui.Context.Styles.Modal().Body.Normal;
-                var shadow = options.Shadow.A > 0 ? options.Shadow : ui.Theme.Palette.Shadow;
-                if (shadow.A > 0) ui.Shadow(panel, radius, shadow, 16f, 4f);
-                ui.Box(panel, panelStyle with { Radius = radius });
+                if (options.Shadow.A > 0)
+                {
+                    ui.Shadow(panel, radius, options.Shadow, 16f, 4f);
+                    ui.Box(panel, panelStyle with { Radius = radius });
+                }
+                else ui.Surface(panel, panelStyle with { Radius = radius }, SurfaceLevel.Overlay);
             }
 
             if (!open)
@@ -156,11 +159,14 @@ public static class DialogWidgets
             else
             {
                 bool savedBlocked = ctx.InputBlocked;
+                bool savedClicks = ctx.ClicksBlocked;
                 ctx.InputBlocked = false;
+                ctx.ClicksBlocked = false;
                 int savedLayer = ctx.FocusLayer;
                 ctx.FocusLayer = savedLayer + 1;
                 content(ref ui, in panel);
                 ctx.FocusLayer = savedLayer;
+                ctx.ClicksBlocked = savedClicks;
                 ctx.InputBlocked = savedBlocked;
             }
 

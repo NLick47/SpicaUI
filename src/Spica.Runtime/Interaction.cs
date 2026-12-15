@@ -143,7 +143,7 @@ public static class Interaction
 
         bool canCapture = ctx.ActiveId == 0
                           || (over != 0 && ctx.ActiveId == over);
-        if (hovered && input.LeftPressed && canCapture)
+        if (hovered && input.LeftPressed && canCapture && !ctx.ClicksBlocked)
         {
             ctx.ActiveId = id;
             held = true;
@@ -156,7 +156,7 @@ public static class Interaction
         bool clicked = false;
         bool doubleClicked = false;
 
-        if (input.LeftReleased && ctx.ActiveId == id)
+        if (input.LeftReleased && ctx.ActiveId == id && !ctx.ClicksBlocked)
         {
             clicked = hovered;
             ctx.ActiveId = 0;
@@ -186,7 +186,8 @@ public static class Interaction
             out float hoverT, out float pressT);
 
         bool focused = ctx.FocusedId == id;
-        bool activated = focusable && focused && (input.EnterPressed || input.SpacePressed);
+        bool activated = focusable && focused && !ctx.ClicksBlocked
+            && (input.EnterPressed || input.SpacePressed);
 
         return new WidgetState(hoverVisual, held, clicked, focused, doubleClicked, hoverT, pressT, activated);
     }

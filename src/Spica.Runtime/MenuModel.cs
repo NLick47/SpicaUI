@@ -10,15 +10,27 @@ public readonly struct MenuEntry
     public readonly bool Checked;
     public readonly Action? Action;
     public readonly ReadOnlyMemory<MenuEntry> Submenu;
+    public readonly IconId Icon;
+    public readonly bool FramedIcon;
+    public readonly Color TextColor;
+    public readonly Color IconColor;
+    public readonly bool Separator;
 
     public MenuEntry(string label, Action? action = null, bool enabled = true,
-        bool checkable = false, bool isChecked = false, ReadOnlyMemory<MenuEntry> submenu = default)
+        bool checkable = false, bool isChecked = false, ReadOnlyMemory<MenuEntry> submenu = default,
+        IconId icon = IconId.None, bool framedIcon = false, Color textColor = default,
+        Color iconColor = default, bool separator = false)
     {
         Label = label;
         Action = action;
         Enabled = enabled;
         Checked = checkable && isChecked;
         Submenu = submenu;
+        Icon = icon;
+        FramedIcon = framedIcon;
+        TextColor = textColor;
+        IconColor = iconColor;
+        Separator = separator;
     }
 }
 

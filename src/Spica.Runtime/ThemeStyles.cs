@@ -400,6 +400,11 @@ public sealed class ThemeStyles
                 selected: Text(p.AccentText)),
             Divider = Look.Of(p.Border),
             Check = Look.Of(p.Accent, selected: p.AccentText),
+            Icon = Look.Of(p.TextDim,
+                hover: p.AccentText,
+                pressed: p.AccentText,
+                selected: p.AccentText,
+                disabled: p.TextDisabled),
         };
 
         styles.Tooltip = new TooltipStyle
