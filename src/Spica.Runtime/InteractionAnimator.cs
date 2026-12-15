@@ -31,6 +31,7 @@ public sealed class InteractionAnimator
 
     private Entry[] _entries;
     private int _count;
+    private int _tombstones;
 
     public InteractionAnimator(int capacity = 512)
     {
@@ -60,11 +61,27 @@ public sealed class InteractionAnimator
     }
 
     public void Advance(UiContext ctx, int key, bool hovered, bool pressed, float dt, in Motion motion)
+        => Advance(ctx, key, hovered, pressed, dt, in motion, out _, out _);
+
+    internal void Advance(UiContext ctx, int key, bool hovered, bool pressed, float dt, in Motion motion,
+        out float hover, out float press)
     {
+        hover = 0f;
+        press = 0f;
         if (ctx.MeasureOnly) return;
-        if (_count * 2 >= _entries.Length) Grow();
 
         int slot = FindSlot(key);
+        if (slot >= 0 && _entries[slot].Key != key)
+        {
+            if (_count * 2 >= _entries.Length) Rehash(_entries.Length * 2);
+            else if (_tombstones > 0 && _count + _tombstones >= _entries.Length * 3 / 4) Rehash(_entries.Length);
+            slot = FindSlot(key);
+        }
+        else if (slot < 0)
+        {
+            Rehash(_entries.Length * 2);
+            slot = FindSlot(key);
+        }
         if (slot < 0) return;
 
         ref var e = ref _entries[slot];
@@ -72,10 +89,13 @@ public sealed class InteractionAnimator
         // 墓碑槽也要初始化，否则这个 id 永远取不到
         if (e.Key == 0 || e.Key == -1)
         {
+            if (e.Key == -1) _tombstones--;
             e.Key = key;
             e.Hover = hovered ? 1f : 0f;
             e.Press = pressed ? 1f : 0f;
             _count++;
+            hover = e.Hover;
+            press = e.Press;
             return;
         }
 
@@ -84,6 +104,8 @@ public sealed class InteractionAnimator
 
         e.Hover = Ease.Exp(e.Hover, hovered ? 1f : 0f, dt, hoverHalf);
         e.Press = Ease.Exp(e.Press, pressed ? 1f : 0f, dt, pressHalf);
+        hover = e.Hover;
+        press = e.Press;
 
         if (MathF.Abs(e.Hover - (hovered ? 1f : 0f)) > 0.001f ||
             MathF.Abs(e.Press - (pressed ? 1f : 0f)) > 0.001f)
@@ -115,15 +137,17 @@ public sealed class InteractionAnimator
             removed++;
         }
         _count -= removed;
+        _tombstones += removed;
         if (_count < 0) _count = 0;
         return removed;
     }
 
-    private void Grow()
+    private void Rehash(int size)
     {
         var old = _entries;
-        _entries = new Entry[old.Length * 2];
+        _entries = new Entry[size];
         _count = 0;
+        _tombstones = 0;
         for (int i = 0; i < old.Length; i++)
         {
             if (old[i].Key <= 0) continue;

@@ -14,7 +14,7 @@ public static class TableWidgets
 
             var ctx = ui.Context;
             var t = ui.Theme;
-            var skin = ctx.Styles.Table();
+            ref readonly var skin = ref ctx.Styles.Table();
 
             int rowCount = view.RowCount;
             float rowH = view.RowHeight > 0f ? view.RowHeight : 44f;

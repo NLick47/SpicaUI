@@ -85,7 +85,7 @@ public sealed class LayoutCache
             int index = _slots[slot] - 1;
             if (index < 0)
             {
-                if (_count >= _keys.Length * 3 / 4) Grow();
+                if (_count >= _keys.Length * 3 / 4) Grow(gen);
                 Insert(key, version, constraintW, constraintH, w, h, flags, gen);
                 return;
             }
@@ -102,7 +102,7 @@ public sealed class LayoutCache
             }
             slot = (slot + 1) & mask;
         }
-        Grow();
+        Grow(gen);
         Insert(key, version, constraintW, constraintH, w, h, flags, gen);
     }
 
@@ -170,11 +170,11 @@ public sealed class LayoutCache
         ProbeLookups = 0;
     }
 
-    private void Grow()
+    private void Grow(int gen)
     {
         if (_keys.Length >= MaxCapacity)
         {
-            EvictOldest();
+            EvictBatch(gen);
             return;
         }
         int size = _keys.Length * 2;
@@ -190,26 +190,37 @@ public sealed class LayoutCache
         RebuildSlots();
     }
 
-    // 满容量淘汰最久没测的节点，再重排哈希槽
-    private void EvictOldest()
+    // 满容量整批淘汰，避免每插一个节点都重排整张哈希表
+    private void EvictBatch(int gen)
     {
-        int oldest = 0;
-        for (int i = 1; i < _count; i++)
-            if (_gens[i] < _gens[oldest]) oldest = i;
-
-        int last = --_count;
-        if (oldest != last)
+        int cutoff = gen - 120;
+        int kept = 0;
+        for (int i = 0; i < _count; i++)
         {
-            _keys[oldest] = _keys[last];
-            _versions[oldest] = _versions[last];
-            _gens[oldest] = _gens[last];
-            _constraintW[oldest] = _constraintW[last];
-            _constraintH[oldest] = _constraintH[last];
-            _w[oldest] = _w[last];
-            _h[oldest] = _h[last];
-            _flags[oldest] = _flags[last];
+            if (_gens[i] < cutoff) continue;
+            MoveEntry(i, kept++);
+        }
+        _count = kept;
+        if (_count >= _keys.Length * 3 / 4)
+        {
+            kept = 0;
+            for (int i = 0; i < _count; i += 2) MoveEntry(i, kept++);
+            _count = kept;
         }
         RebuildSlots();
+    }
+
+    private void MoveEntry(int from, int to)
+    {
+        if (from == to) return;
+        _keys[to] = _keys[from];
+        _versions[to] = _versions[from];
+        _gens[to] = _gens[from];
+        _constraintW[to] = _constraintW[from];
+        _constraintH[to] = _constraintH[from];
+        _w[to] = _w[from];
+        _h[to] = _h[from];
+        _flags[to] = _flags[from];
     }
 
     private void RebuildSlots()

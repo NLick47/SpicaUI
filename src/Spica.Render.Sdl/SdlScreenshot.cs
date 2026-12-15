@@ -17,14 +17,23 @@ internal static unsafe class SdlScreenshot
 
         int n = Encoding.UTF8.GetByteCount(path);
         byte* p = (byte*)Marshal.AllocHGlobal(n + 1);
-        fixed (char* src = path) Encoding.UTF8.GetBytes(src, path.Length, p, n);
-        p[n] = 0;
-
-        var bgr = SdlTextures.SDL_ConvertSurface(surf, SdlTextures.PixelFormatBGR24);
-        bool ok = SdlTextures.SDL_SaveBMP(bgr != null ? bgr : surf, p);
-        if (bgr != null) SdlTextures.SDL_DestroySurface(bgr);
-        Marshal.FreeHGlobal((nint)p);
-        SdlTextures.SDL_DestroySurface(surf);
+        bool ok;
+        try
+        {
+            fixed (char* src = path) Encoding.UTF8.GetBytes(src, path.Length, p, n);
+            p[n] = 0;
+            var bgr = SdlTextures.SDL_ConvertSurface(surf, SdlTextures.PixelFormatBGR24);
+            try { ok = SdlTextures.SDL_SaveBMP(bgr != null ? bgr : surf, p); }
+            finally
+            {
+                if (bgr != null) SdlTextures.SDL_DestroySurface(bgr);
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal((nint)p);
+            SdlTextures.SDL_DestroySurface(surf);
+        }
         return ok;
     }
 }

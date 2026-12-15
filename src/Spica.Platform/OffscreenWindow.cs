@@ -19,6 +19,7 @@ public sealed unsafe class OffscreenWindow : IUiWindow
     private nint _renderer;
     private nint _target;
     private long _frame;
+    private bool _disposed;
 
     public nint Renderer => _renderer;
     public int LogicalWidth { get; }
@@ -43,24 +44,34 @@ public sealed unsafe class OffscreenWindow : IUiWindow
         DpiScale = scale;
 
         Sdl.AcquireVideo();
+        try
+        {
+            byte* titlePtr = Utf8(title);
+            try { _window = Sdl.SDL_CreateWindow(titlePtr, LogicalWidth, LogicalHeight, Sdl.WindowHidden); }
+            finally { Marshal.FreeHGlobal((nint)titlePtr); }
+            if (_window == 0) throw new InvalidOperationException("SDL_CreateWindow failed");
 
-        byte* titlePtr = Utf8(title);
-        _window = Sdl.SDL_CreateWindow(titlePtr, LogicalWidth, LogicalHeight, Sdl.WindowHidden);
-        Marshal.FreeHGlobal((nint)titlePtr);
-        if (_window == 0) throw new InvalidOperationException("SDL_CreateWindow failed");
+            _renderer = Sdl.SDL_CreateRenderer(_window, null);
+            if (_renderer == 0) throw new InvalidOperationException("SDL_CreateRenderer failed");
 
-        _renderer = Sdl.SDL_CreateRenderer(_window, null);
-        if (_renderer == 0) throw new InvalidOperationException("SDL_CreateRenderer failed");
+            _target = Sdl.SDL_CreateTexture(_renderer, Sdl.PixelFormatRGBA8888, Sdl.TextureAccessTarget,
+                PixelWidth, PixelHeight);
+            if (_target == 0) throw new InvalidOperationException("SDL_CreateTexture(TARGET) failed");
 
-        _target = Sdl.SDL_CreateTexture(_renderer, Sdl.PixelFormatRGBA8888, Sdl.TextureAccessTarget,
-            PixelWidth, PixelHeight);
-        if (_target == 0) throw new InvalidOperationException("SDL_CreateTexture(TARGET) failed");
+            if (!Sdl.SDL_SetRenderTarget(_renderer, _target))
+                throw new InvalidOperationException("SDL_SetRenderTarget failed");
 
-        if (!Sdl.SDL_SetRenderTarget(_renderer, _target))
-            throw new InvalidOperationException("SDL_SetRenderTarget failed");
-
-        Sdl.SDL_SetRenderLogicalPresentation(_renderer, LogicalWidth, LogicalHeight,
-            Sdl.LogicalPresentationLetterbox);
+            Sdl.SDL_SetRenderLogicalPresentation(_renderer, LogicalWidth, LogicalHeight,
+                Sdl.LogicalPresentationLetterbox);
+        }
+        catch
+        {
+            if (_target != 0) { Sdl.SDL_DestroyTexture(_target); _target = 0; }
+            if (_renderer != 0) { Sdl.SDL_DestroyRenderer(_renderer); _renderer = 0; }
+            if (_window != 0) { Sdl.SDL_DestroyWindow(_window); _window = 0; }
+            Sdl.ReleaseVideo();
+            throw;
+        }
     }
 
     public void PumpEvents(InputSnapshot input) => _frame++;
@@ -70,6 +81,8 @@ public sealed unsafe class OffscreenWindow : IUiWindow
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         if (_renderer != 0 && _target != 0)
             Sdl.SDL_SetRenderTarget(_renderer, 0);
 

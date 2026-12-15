@@ -83,6 +83,7 @@ internal static partial class Program
     }
 
     private static string _name = "Spica";
+    private static readonly string[] Choices = ["A", "B", "C"];
 
     private static void Frame(UiContext ctx, int hp, bool warm)
     {
@@ -100,6 +101,9 @@ internal static partial class Program
             float v = hp * 0.01f;
             ui.Slider("vol", ref v, 0f, 1f);
             ui.Input("name", ref _name, 160f, "name");
+            float num = hp * 0.01f;
+            ui.NumberInput("num", ref num, 0f, 1f);
+            ui.ComboBox("combo", ref _name, Choices);
         }
     }
 

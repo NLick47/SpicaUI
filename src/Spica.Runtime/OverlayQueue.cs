@@ -42,7 +42,11 @@ public sealed class OverlayQueue
     public int Count => _count;
     public int Capacity => _items.Length;
 
-    public void Clear() => _count = 0;
+    public void Clear()
+    {
+        if (_count > 0) Array.Clear(_items, 0, _count);
+        _count = 0;
+    }
 
     public ref OverlayItem Push()
     {

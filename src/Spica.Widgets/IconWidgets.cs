@@ -7,6 +7,7 @@ namespace Spica.Widgets;
 
 public static class IconWidgets
 {
+    private const int MaxCachedMasks = 256;
     private static readonly Dictionary<int, byte[]> Masks = new();
 
     extension(ref Ui ui)
@@ -87,6 +88,7 @@ public static class IconWidgets
         int key = ((int)id << 16) | pixels;
         if (!Masks.TryGetValue(key, out var mask))
         {
+            if (Masks.Count >= MaxCachedMasks) Masks.Clear();
             mask = new byte[pixels * pixels];
             IconGeometry.Rasterize(id, pixels, mask);
             Masks[key] = mask;

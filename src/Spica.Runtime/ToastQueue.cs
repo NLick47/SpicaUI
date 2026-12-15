@@ -48,7 +48,11 @@ public sealed class ToastQueue
     public void Advance(double now, double lifetime)
     {
         for (int i = 0; i < _items.Length; i++)
-            if (_items[i].IsActive && now - _items[i].ShownAt > lifetime) _items[i].IsActive = false;
+        {
+            if (!_items[i].IsActive || now - _items[i].ShownAt <= lifetime) continue;
+            _items[i].IsActive = false;
+            _items[i].Message = null;
+        }
     }
 
     public ReadOnlySpan<Toast> Items => _items;

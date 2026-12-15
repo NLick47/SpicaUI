@@ -56,7 +56,6 @@ public sealed class Atlas : IDisposable
         _texture = backend.CreateTexture(size, size, renderTarget: false);
         if (_texture.IsNull)
             throw new InvalidOperationException($"{backend.Name} failed to create atlas texture");
-        MarkDirty(0, 0, size, size);
     }
 
     private void MarkDirty(int x, int y, int w, int h)
@@ -183,6 +182,28 @@ public sealed class Atlas : IDisposable
         if (!TryAllocate(w, h, out var rect))
             throw new InvalidOperationException("Glyph atlas full");
         return rect;
+    }
+
+    internal void ResetStyleRegion()
+    {
+        if (_reservedBottom <= 0) return;
+        _cursorX = 0;
+        _cursorY = 0;
+        _rowHeight = 0;
+        for (int y = 0; y < _reservedBottom; y++)
+            Array.Clear(_pixels, y * _size * 4, _size * 4);
+        MarkDirty(0, 0, _size, _reservedBottom);
+    }
+
+    internal void ResetIconRegion()
+    {
+        if (_iconStart < 0) return;
+        _iconCursorX = 0;
+        _iconCursorY = _iconStart;
+        _iconRowHeight = 0;
+        for (int y = _iconStart; y < _size; y++)
+            Array.Clear(_pixels, y * _size * 4, _size * 4);
+        MarkDirty(0, _iconStart, _size, _size - _iconStart);
     }
 
     // 图标区必须在烘任何字形之前划出

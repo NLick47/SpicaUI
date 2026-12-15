@@ -13,7 +13,7 @@ public static class ListExtras
             var ctx = ui.Context;
             var t = ui.Theme;
             var m = t.Metrics;
-            var skin = ctx.Styles.List();
+            ref readonly var skin = ref ctx.Styles.List();
             float w = ctx.LayoutDepth > 0 ? ctx.LayoutStack[ctx.LayoutDepth - 1].Content.W : 240f;
             Rect outer = ctx.Allocate(w, height);
             int listId = WidgetId.Hash(id);

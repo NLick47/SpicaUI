@@ -21,7 +21,11 @@ public sealed class TextLayer
     public int Capacity => _runs.Length;
     public ReadOnlySpan<TextRun> Runs => _runs.AsSpan(0, _count);
 
-    public void Clear() => _count = 0;
+    public void Clear()
+    {
+        if (_count > 0) Array.Clear(_runs, 0, _count);
+        _count = 0;
+    }
 
     public void Add(string text, in Rect bounds, int start, int length, float lineHeight)
     {

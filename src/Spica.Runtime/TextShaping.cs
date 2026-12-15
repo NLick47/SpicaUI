@@ -38,10 +38,16 @@ public sealed class CodePointShaper : ITextShaper
 
     public float Measure(ReadOnlySpan<char> text, in TextShapeRequest request)
     {
+        if (text.IsEmpty) return 0f;
         var glyphs = Resolve(in request, out float residual);
         if (glyphs is null) return 0f;
         float spacing = residual > 0f ? request.LetterSpacing / residual : request.LetterSpacing;
-        return glyphs.Measure(text, spacing) * residual;
+        if (!_ctx.MeasureCache.TryGet(glyphs, text, spacing, out float width))
+        {
+            width = glyphs.Measure(text, spacing);
+            _ctx.MeasureCache.Store(glyphs, text, spacing, width);
+        }
+        return width * residual;
     }
 
     public int Shape(ReadOnlySpan<char> text, in TextShapeRequest request, Span<ShapedGlyph> output)

@@ -15,6 +15,7 @@ public sealed class ValueAnimator
 
     private Entry[] _entries;
     private int _count;
+    private int _tombstones;
 
     public ValueAnimator(int capacity = 128)
     {
@@ -43,14 +44,34 @@ public sealed class ValueAnimator
         return tombstone;
     }
 
+    private int InsertSlot(int key)
+    {
+        int slot = FindSlot(key);
+        if (slot < 0)
+        {
+            Rehash(_entries.Length * 2);
+            return FindSlot(key);
+        }
+        if (_entries[slot].Key == key) return slot;
+        if (_count * 2 >= _entries.Length)
+        {
+            Rehash(_entries.Length * 2);
+            return FindSlot(key);
+        }
+        if (_tombstones > 0 && _count + _tombstones >= _entries.Length * 3 / 4)
+        {
+            Rehash(_entries.Length);
+            return FindSlot(key);
+        }
+        return slot;
+    }
+
     public float Advance(UiContext ctx, int key, float target, float halfLife)
     {
         // 推进两次会让动画跑得比实际快一倍
         if (ctx.MeasureOnly) return Get(key, target);
 
-        if (_count * 2 >= _entries.Length) Grow();
-
-        int slot = FindSlot(key);
+        int slot = InsertSlot(key);
         if (slot < 0) return target;
 
         ref var e = ref _entries[slot];
@@ -59,6 +80,7 @@ public sealed class ValueAnimator
         // 墓碑槽也要初始化，否则这个 id 的动画值永远停在 0
         if (e.Key == 0 || e.Key == -1)
         {
+            if (e.Key == -1) _tombstones--;
             e.Key = key;
             e.Current = target;
             e.Target = target;
@@ -87,9 +109,7 @@ public sealed class ValueAnimator
     public float AdvanceSpring(UiContext ctx, int key, float target, float stiffness, float damping)
     {
         if (ctx.MeasureOnly) return Get(key, target);
-        if (_count * 2 >= _entries.Length) Grow();
-
-        int slot = FindSlot(key);
+        int slot = InsertSlot(key);
         if (slot < 0) return target;
 
         ref var e = ref _entries[slot];
@@ -97,6 +117,7 @@ public sealed class ValueAnimator
 
         if (e.Key == 0 || e.Key == -1)
         {
+            if (e.Key == -1) _tombstones--;
             e.Key = key;
             e.Current = target;
             e.Target = target;
@@ -140,13 +161,13 @@ public sealed class ValueAnimator
 
     public void Set(int key, float value)
     {
-        if (_count * 2 >= _entries.Length) Grow();
-        int slot = FindSlot(key);
+        int slot = InsertSlot(key);
         if (slot < 0) return;
         ref var e = ref _entries[slot];
         e.LastUsed = 0;
         if (e.Key == 0 || e.Key == -1)
         {
+            if (e.Key == -1) _tombstones--;
             e.Key = key;
             _count++;
         }
@@ -171,15 +192,17 @@ public sealed class ValueAnimator
             removed++;
         }
         _count -= removed;
+        _tombstones += removed;
         if (_count < 0) _count = 0;
         return removed;
     }
 
-    private void Grow()
+    private void Rehash(int size)
     {
         var old = _entries;
-        _entries = new Entry[old.Length * 2];
+        _entries = new Entry[size];
         _count = 0;
+        _tombstones = 0;
         for (int i = 0; i < old.Length; i++)
         {
             if (old[i].Key <= 0) continue;

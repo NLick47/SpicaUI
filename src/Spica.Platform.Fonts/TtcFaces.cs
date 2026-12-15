@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
@@ -49,8 +50,20 @@ internal static class TtcFaces
         return 0;
     }
 
+    private static readonly object PickLock = new();
+    private static readonly Dictionary<string, int> PickCache = new(StringComparer.Ordinal);
+
     public static int PickFace(string path, string? languageTag)
-        => SelectFace(ReadFamilies(path), languageTag);
+    {
+        string key = languageTag is null ? path : path + "\0" + languageTag;
+        lock (PickLock)
+        {
+            if (PickCache.TryGetValue(key, out int cached)) return cached;
+        }
+        int face = SelectFace(ReadFamilies(path), languageTag);
+        lock (PickLock) PickCache[key] = face;
+        return face;
+    }
 
     private static string[]? PreferredMarkers(string? languageTag)
     {

@@ -50,24 +50,43 @@ public static class ScrollWidgets
     {
         public ScrollState Scroll;
         public int Revision;
+        public long LastFrame;
     }
 
     private static readonly ConditionalWeakTable<UiContext, Dictionary<int, Entry>> States = new();
+    private static readonly List<int> StaleKeys = new(16);
 
     internal static void Remember(UiContext ctx, int key, in ScrollState scroll)
-        => Entries(ctx)[key].Scroll = scroll;
+    {
+        var entry = Entries(ctx)[key];
+        entry.Scroll = scroll;
+        entry.LastFrame = ctx.FrameIndex;
+    }
 
     private static Dictionary<int, Entry> Entries(UiContext ctx)
         => States.GetValue(ctx, static _ => new Dictionary<int, Entry>());
 
-    private static Entry EntryOf(UiContext ctx, int key, out Dictionary<int, Entry> table)
+    private static void Sweep(UiContext ctx, Dictionary<int, Entry> table)
     {
-        table = Entries(ctx);
+        if (table.Count == 0) return;
+        var stale = StaleKeys;
+        stale.Clear();
+        foreach (var pair in table)
+        {
+            if (ctx.FrameIndex - pair.Value.LastFrame > 600) stale.Add(pair.Key);
+        }
+        for (int i = 0; i < stale.Count; i++) table.Remove(stale[i]);
+        stale.Clear();
+    }
+
+    private static Entry EntryOf(UiContext ctx, int key, Dictionary<int, Entry> table)
+    {
         if (!table.TryGetValue(key, out var entry))
         {
             entry = new Entry();
             table[key] = entry;
         }
+        entry.LastFrame = ctx.FrameIndex;
         return entry;
     }
 
@@ -83,7 +102,9 @@ public static class ScrollWidgets
             Rect viewport = ctx.Allocate(w, viewportHeight, stretchWidth: true);
 
             int key = WidgetId.Hash(id);
-            var entry = EntryOf(ctx, key, out _);
+            var table = Entries(ctx);
+            if (table.Count >= 64 && ctx.FrameIndex % 300 == 0) Sweep(ctx, table);
+            var entry = EntryOf(ctx, key, table);
             var scroll = entry.Scroll;
 
             var cache = ctx.LayoutNodes;
@@ -103,13 +124,14 @@ public static class ScrollWidgets
             }
             else
             {
-                long started = Stopwatch.GetTimestamp();
+                long started = LayoutDebug.Enabled ? Stopwatch.GetTimestamp() : 0;
                 ctx.LayoutParentKey = nodeKey;
                 ctx.LayoutChildOrdinal = 0;
                 totalH = MeasureContent(ref ui, viewport, build);
                 ctx.LayoutParentKey = savedKey;
                 ctx.LayoutChildOrdinal = savedOrdinal;
-                measureMs = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
+                if (started != 0)
+                    measureMs = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
                 cache.Store(nodeKey, entry.Revision, viewport.W, viewportHeight, viewport.W, totalH, 0, frame);
                 dbg.Miss();
                 dbg.Measure(measureMs);

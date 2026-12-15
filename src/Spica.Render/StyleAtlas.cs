@@ -4,20 +4,9 @@ using Spica.Abstractions;
 using Spica.Runtime;
 namespace Spica.Render;
 
-internal sealed class RoundedBake
+internal static class RoundedBake
 {
-    public readonly NineSlice Fill;
-    public readonly NineSlice Border;
-    public readonly int Slice;
-
-    public RoundedBake(NineSlice fill, NineSlice border, int slice)
-    {
-        Fill = fill;
-        Border = border;
-        Slice = slice;
-    }
-
-    public static RoundedBake Create(Atlas atlas, int radius, float borderWidth, float dpi)
+    public static NineSlice Create(Atlas atlas, int radius, float borderWidth, float dpi)
     {
         int r = Math.Max(1, (int)(radius * dpi));
         int bw = Math.Max(0, (int)(borderWidth * dpi));
@@ -28,19 +17,12 @@ internal sealed class RoundedBake
         int size = slice * 2 + 8;
 
         // 风格区分配失败返回 invalid，Primitives 会降级
-        if (!atlas.TryAllocateStyle(size, size, out var fillRect))
-            return new RoundedBake(default, default, 0);
-        FillDisc(atlas, fillRect, r, 0);
-
-        if (!atlas.TryAllocateStyle(size, size, out var borderRect))
-            return new RoundedBake(new NineSlice(fillRect, slice, slice, slice, slice, dpi), default, 0);
-        FillDisc(atlas, borderRect, r, bw);
+        if (!atlas.TryAllocateStyle(size, size, out var rect))
+            return default;
+        FillDisc(atlas, rect, r, bw);
 
         int safeSlice = Math.Min(slice, (size - 2) / 2);
-        return new RoundedBake(
-            new NineSlice(fillRect, safeSlice, safeSlice, safeSlice, safeSlice, dpi),
-            new NineSlice(borderRect, safeSlice, safeSlice, safeSlice, safeSlice, dpi),
-            safeSlice);
+        return new NineSlice(rect, safeSlice, safeSlice, safeSlice, safeSlice, dpi);
     }
 
     private static void FillDisc(Atlas atlas, in AtlasRect dst, int radius, int borderWidth)
@@ -183,8 +165,8 @@ public sealed class StyleAtlas : Spica.Runtime.IStyleAtlas, IDisposable
 
     private static readonly float[] SpreadLadder = { 2f, 4f, 6f, 8f, 12f, 16f, 20f, 24f, 32f, 40f };
 
-    private readonly RoundedBake?[] _fills;
-    private readonly RoundedBake?[] _borders;
+    private readonly NineSlice?[] _fills;
+    private readonly NineSlice?[] _borders;
     private readonly ShadowBake?[] _shadows;
     private GlowBake? _glow;
     private AtlasRect _circle;
@@ -197,8 +179,8 @@ public sealed class StyleAtlas : Spica.Runtime.IStyleAtlas, IDisposable
     {
         _atlas = atlas;
         _dpi = dpi <= 0f ? 1f : dpi;
-        _fills = new RoundedBake?[RadiusLadder.Length];
-        _borders = new RoundedBake?[RadiusLadder.Length * BorderWidths.Length];
+        _fills = new NineSlice?[RadiusLadder.Length];
+        _borders = new NineSlice?[RadiusLadder.Length * BorderWidths.Length];
         _shadows = new ShadowBake?[RadiusLadder.Length * SpreadLadder.Length];
     }
 
@@ -221,8 +203,9 @@ public sealed class StyleAtlas : Spica.Runtime.IStyleAtlas, IDisposable
     public NineSlice RoundedFill(float radius, float borderWidth)
     {
         int idx = LadderIndex(radius);
-        EnsureRounded(idx);
-        return _fills[idx]!.Fill.WithCorner(CornerSize(idx, radius, 0f));
+        if (_fills[idx] is null)
+            _fills[idx] = RoundedBake.Create(_atlas, RadiusLadder[idx], 0f, _dpi);
+        return _fills[idx]!.Value.WithCorner(CornerSize(idx, radius, 0f));
     }
 
     public NineSlice RoundedBorder(float radius, float borderWidth)
@@ -231,11 +214,8 @@ public sealed class StyleAtlas : Spica.Runtime.IStyleAtlas, IDisposable
         int bw = BorderIndex(borderWidth);
         int slot = idx * BorderWidths.Length + bw;
         if (_borders[slot] is null)
-        {
-            EnsureRounded(idx);
             _borders[slot] = RoundedBake.Create(_atlas, RadiusLadder[idx], BorderWidths[bw], _dpi);
-        }
-        return _borders[slot]!.Border.WithCorner(CornerSize(idx, radius, BorderWidths[bw]));
+        return _borders[slot]!.Value.WithCorner(CornerSize(idx, radius, BorderWidths[bw]));
     }
 
     // 贴图按档位烘，角块等比缩放后弧半径正好是请求值
@@ -357,16 +337,6 @@ public sealed class StyleAtlas : Spica.Runtime.IStyleAtlas, IDisposable
 
         atlas.Blit(rect, px, size, size);
         return new GlowBake(rect);
-    }
-
-    private void EnsureRounded(int idx)
-    {
-        if (_fills[idx] is not null) return;
-        for (int i = 0; i <= idx; i++)
-        {
-            if (_fills[i] is not null) continue;
-            _fills[i] = RoundedBake.Create(_atlas, RadiusLadder[i], 0f, _dpi);
-        }
     }
 
     private static int LadderIndex(float radius)

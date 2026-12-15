@@ -81,9 +81,10 @@ public static class LayoutBox
                 var content = new Rect(area.X, area.Y, MathF.Max(1f, maxW), MathF.Max(1f, maxH));
                 int idx = ctx.PushLayout(content, t.Spacing, isRow: false, 0f, content.W, 0f, content.H);
 
-                long started = Stopwatch.GetTimestamp();
+                long started = LayoutDebug.Enabled ? Stopwatch.GetTimestamp() : 0;
                 using (ui.Measure()) build(ref ui);
-                measureMs = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
+                if (started != 0)
+                    measureMs = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
 
                 ref var f = ref ctx.LayoutStack[idx];
                 float extentW = f.MaxChildW;

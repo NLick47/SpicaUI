@@ -393,6 +393,8 @@ public static class AppHost
             backend.EndFrame();
 
             // 附属窗口在主窗口之后画：事件队列已经被主窗口抽干，这里只是把输入绑到各自的窗口上
+            for (int i = satellites.Count - 1; i >= 0; i--)
+                if (satellites[i].IsDisposed) satellites.RemoveAt(i);
             for (int i = 0; i < satellites.Count; i++) satellites[i].Frame(hostFrame, ctx.Theme);
 
             if (WheelTrace.Enabled)

@@ -38,6 +38,9 @@ public sealed class UiContext
     public int LayoutDepth;
     internal int[] FocusOrder;
     internal int FocusOrderCount;
+    internal int[] FocusHashIds;
+    internal int[] FocusHashGens;
+    internal int FocusGen = 1;
 
     internal int FocusOrderPreviousCount;
     internal Rect[] ClipStack;
@@ -57,11 +60,71 @@ public sealed class UiContext
 
     public FontSet? Fonts { get; set; }
 
+    private bool _fontCacheValid;
+    private bool _fontCacheBold;
+    private float _fontCacheSize;
+    private float _fontCacheDpi;
+    private float _fontCacheResidual;
+    private GlyphTable? _fontCacheTable;
+    private FontSet? _fontCacheFonts;
+    private GlyphTable? _fontCacheGlyphs;
+
     public GlyphTable? ResolveFont(float requestedSize, bool bold, out float residualScale)
+    {
+        float physical = requestedSize * DpiScale;
+        if (_fontCacheValid && _fontCacheBold == bold && _fontCacheSize == requestedSize
+            && _fontCacheDpi == DpiScale && ReferenceEquals(_fontCacheFonts, Fonts)
+            && ReferenceEquals(_fontCacheGlyphs, Glyphs))
+        {
+            residualScale = _fontCacheResidual;
+            return _fontCacheTable;
+        }
+
+        var table = ResolveFontCore(requestedSize, physical, bold, out residualScale);
+        if (table is not null && table.Size > 0f && MathF.Abs(table.Size - physical) <= 0.01f)
+        {
+            _fontCacheValid = true;
+            _fontCacheBold = bold;
+            _fontCacheSize = requestedSize;
+            _fontCacheDpi = DpiScale;
+            _fontCacheResidual = residualScale;
+            _fontCacheTable = table;
+            _fontCacheFonts = Fonts;
+            _fontCacheGlyphs = Glyphs;
+        }
+        return table;
+    }
+
+    public GlyphTable? ResolveFont(float requestedSize, out float residualScale)
+    {
+        float physical = requestedSize * DpiScale;
+        if (_fontCacheValid && !_fontCacheBold && _fontCacheSize == requestedSize
+            && _fontCacheDpi == DpiScale && ReferenceEquals(_fontCacheFonts, Fonts)
+            && ReferenceEquals(_fontCacheGlyphs, Glyphs))
+        {
+            residualScale = _fontCacheResidual;
+            return _fontCacheTable;
+        }
+
+        var table = ResolveFontCore(requestedSize, physical, bold: false, out residualScale);
+        if (table is not null && table.Size > 0f && MathF.Abs(table.Size - physical) <= 0.01f)
+        {
+            _fontCacheValid = true;
+            _fontCacheBold = false;
+            _fontCacheSize = requestedSize;
+            _fontCacheDpi = DpiScale;
+            _fontCacheResidual = residualScale;
+            _fontCacheTable = table;
+            _fontCacheFonts = Fonts;
+            _fontCacheGlyphs = Glyphs;
+        }
+        return table;
+    }
+
+    private GlyphTable? ResolveFontCore(float requestedSize, float physical, bool bold, out float residualScale)
     {
         if (bold && Fonts is not null)
         {
-            float physical = requestedSize * DpiScale;
             var boldTable = Fonts.ResolveBold(physical, out _);
             if (boldTable is not null && boldTable.IsBold)
             {
@@ -69,12 +132,6 @@ public sealed class UiContext
                 return boldTable;
             }
         }
-        return ResolveFont(requestedSize, out residualScale);
-    }
-
-    public GlyphTable? ResolveFont(float requestedSize, out float residualScale)
-    {
-        float physical = requestedSize * DpiScale;
         if (Fonts is not null)
         {
             var t = Fonts.Nearest(physical, out _);
@@ -121,6 +178,8 @@ public sealed class UiContext
 
     public TextLayoutCache TextCache { get; } = new();
 
+    internal TextMeasureCache MeasureCache { get; } = new();
+
     public RectRegistry Rects { get; } = new();
 
     public LayoutDebug Layout { get; } = new();
@@ -132,6 +191,8 @@ public sealed class UiContext
     {
         LayoutNodes.Clear();
         TextCache.Clear();
+        MeasureCache.Clear();
+        _fontCacheValid = false;
     }
 
     public long LayoutParentKey;
@@ -180,6 +241,10 @@ public sealed class UiContext
         TextArena = new char[textCapacity];
         LayoutStack = new LayoutFrame[layoutCapacity];
         FocusOrder = new int[focusCapacity];
+        int focusHashSize = 8;
+        while (focusHashSize < focusCapacity * 2) focusHashSize <<= 1;
+        FocusHashIds = new int[focusHashSize];
+        FocusHashGens = new int[focusHashSize];
         ClipStack = new Rect[layoutCapacity];
         ClipRadiusStack = new float[layoutCapacity];
         ClipSpans = new ClipSpan[64];
@@ -291,6 +356,11 @@ public sealed class UiContext
         _clipSpanOpen = false;
         FocusOrderPreviousCount = FocusOrderCount;
         FocusOrderCount = 0;
+        if (++FocusGen == 0)
+        {
+            Array.Clear(FocusHashGens);
+            FocusGen = 1;
+        }
         NextWake = double.PositiveInfinity;
         // 控件消失后残留 HotId 会让焦点清不掉、提示误触发
         if (!HotIdTouched) HotId = 0;

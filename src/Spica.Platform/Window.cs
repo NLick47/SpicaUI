@@ -25,6 +25,7 @@ public sealed unsafe class Window : IUiWindow
     private readonly int _minHeight;
     private int _appliedMinW;
     private int _appliedMinH;
+    private bool _disposed;
     private uint _id;
     private InputSnapshot? _input;
     private Sdl.Event[] _pending = new Sdl.Event[32];
@@ -109,30 +110,44 @@ public sealed unsafe class Window : IUiWindow
             ? Math.Max(1, (int)MathF.Round(options.Height * initialScale))
             : options.Height;
 
-        byte* titlePtr = Utf8(options.Title);
-        _window = Sdl.SDL_CreateWindow(titlePtr, createW, createH, flags);
-        Marshal.FreeHGlobal((nint)titlePtr);
-        if (_window == 0) throw new InvalidOperationException("SDL_CreateWindow failed");
-        _minWidth = Math.Max(0, options.MinWidth);
-        _minHeight = Math.Max(0, options.MinHeight);
-        if (options.X is { } x && options.Y is { } y) Sdl.SDL_SetWindowPosition(_window, x, y);
+        IWindowChrome? chrome = null;
+        try
+        {
+            byte* titlePtr = Utf8(options.Title);
+            try { _window = Sdl.SDL_CreateWindow(titlePtr, createW, createH, flags); }
+            finally { Marshal.FreeHGlobal((nint)titlePtr); }
+            if (_window == 0) throw new InvalidOperationException("SDL_CreateWindow failed");
+            _minWidth = Math.Max(0, options.MinWidth);
+            _minHeight = Math.Max(0, options.MinHeight);
+            if (options.X is { } x && options.Y is { } y) Sdl.SDL_SetWindowPosition(_window, x, y);
 
-        _renderer = Sdl.SDL_CreateRenderer(_window, null);
-        if (_renderer == 0) throw new InvalidOperationException("SDL_CreateRenderer failed");
+            _renderer = Sdl.SDL_CreateRenderer(_window, null);
+            if (_renderer == 0) throw new InvalidOperationException("SDL_CreateRenderer failed");
 
-        Chrome = _backend.CreateChrome(_window, RefreshSize,
-            () => DpiScale, () => LogicalWidth, () => LogicalHeight);
+            chrome = _backend.CreateChrome(_window, RefreshSize,
+                () => DpiScale, () => LogicalWidth, () => LogicalHeight);
+            Chrome = chrome;
 
-        _freq = Sdl.SDL_GetPerformanceFrequency();
-        _startCounter = Sdl.SDL_GetPerformanceCounter();
-        _id = Sdl.SDL_GetWindowID(_window);
-        Windows.Add(this);
+            _freq = Sdl.SDL_GetPerformanceFrequency();
+            _startCounter = Sdl.SDL_GetPerformanceCounter();
+            _id = Sdl.SDL_GetWindowID(_window);
+            Windows.Add(this);
 
-        RefreshSize();
-        if (options.MinWidth > 0 || options.MinHeight > 0)
-            Sdl.SDL_SetWindowMinimumSize(_window, Math.Max(1, options.MinWidth), Math.Max(1, options.MinHeight));
-        ApplyMinimumSize();
-        RefreshRate = QueryRefreshRate();
+            RefreshSize();
+            if (options.MinWidth > 0 || options.MinHeight > 0)
+                Sdl.SDL_SetWindowMinimumSize(_window, Math.Max(1, options.MinWidth), Math.Max(1, options.MinHeight));
+            ApplyMinimumSize();
+            RefreshRate = QueryRefreshRate();
+        }
+        catch
+        {
+            Windows.Remove(this);
+            if (chrome is IDisposable disposable) disposable.Dispose();
+            if (_renderer != 0) { Sdl.SDL_DestroyRenderer(_renderer); _renderer = 0; }
+            if (_window != 0) { Sdl.SDL_DestroyWindow(_window); _window = 0; }
+            Sdl.ReleaseVideo();
+            throw;
+        }
     }
 
     private float QueryRefreshRate()
@@ -195,8 +210,8 @@ public sealed unsafe class Window : IUiWindow
     public void SetTitle(string title)
     {
         byte* p = Utf8(title);
-        Sdl.SDL_SetWindowTitle(_window, p);
-        Marshal.FreeHGlobal((nint)p);
+        try { Sdl.SDL_SetWindowTitle(_window, p); }
+        finally { Marshal.FreeHGlobal((nint)p); }
     }
 
 
@@ -605,11 +620,13 @@ public sealed unsafe class Window : IUiWindow
     // renderer 先于 window 销毁；调用方必须先 Dispose GeometryRenderer
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         if (_hitTest.IsAllocated) _hitTest.Free();
         Windows.Remove(this);
         if (Chrome is IDisposable disposable) disposable.Dispose();
+        if (_renderer != 0) { Sdl.SDL_DestroyRenderer(_renderer); _renderer = 0; }
         if (_window != 0) { Sdl.SDL_DestroyWindow(_window); _window = 0; }
-        _renderer = 0;
         Sdl.ReleaseVideo();
     }
 }

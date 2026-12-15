@@ -34,16 +34,35 @@ internal sealed unsafe class WaylandWindowChrome : LinuxWindowChrome
     private static readonly RegistryGlobal OnGlobal = OnRegistryGlobal;
     private static readonly PointerButton OnButton = OnPointerButton;
     private static readonly nint NoopPtr = Marshal.GetFunctionPointerForDelegate(OnNoop);
+    private static readonly nint RegistryListenerPtr = AllocListener(2, 0,
+        Marshal.GetFunctionPointerForDelegate(OnGlobal));
+    private static readonly nint PointerListenerPtr = AllocListener(11, 3,
+        Marshal.GetFunctionPointerForDelegate(OnButton));
 
+    private static nint _display;
     private static nint _seat;
+    private static nint _pointer;
+    private static int _instances;
     private static uint _pressSerial;
 
     private readonly nint _toplevel;
+    private bool _disposed;
 
     private WaylandWindowChrome(nint sdlWindow, nint toplevel, Action afterApply)
         : base(sdlWindow, afterApply)
     {
         _toplevel = toplevel;
+        _instances++;
+    }
+
+    // Wayland 会一直持有监听器指针，不能用栈上的地址
+    private static nint AllocListener(int count, int slot, nint callback)
+    {
+        nint ptr = Marshal.AllocHGlobal(count * sizeof(nint));
+        var entries = (nint*)ptr;
+        for (int i = 0; i < count; i++) entries[i] = NoopPtr;
+        entries[slot] = callback;
+        return ptr;
     }
 
     public static IWindowChrome? TryCreate(nint sdlWindow, Action afterApply)
@@ -57,39 +76,59 @@ internal sealed unsafe class WaylandWindowChrome : LinuxWindowChrome
 
         try
         {
-            BindSeat(display);
+            if (!BindSeat(display)) return null;
         }
         catch (DllNotFoundException) { return null; }
         catch (EntryPointNotFoundException) { return null; }
 
-        return _seat == 0 ? null : new WaylandWindowChrome(sdlWindow, toplevel, afterApply);
+        return new WaylandWindowChrome(sdlWindow, toplevel, afterApply);
     }
 
     // move/resize 要 seat 和这次按下的 serial，SDL 不暴露
     // 自己绑 wl_seat，监听 wl_pointer 按键取 serial
-    private static void BindSeat(nint display)
+    private static bool BindSeat(nint display)
     {
+        if (_seat != 0)
+        {
+            if (_display == display) return true;
+            _seat = 0;
+            _pointer = 0;
+            _pressSerial = 0;
+        }
+
         nint* args = stackalloc nint[4];
         args[0] = 0;
         nint registry = wl_proxy_marshal_array(display, DisplayGetRegistry, args);
-        if (registry == 0) return;
+        if (registry == 0) return false;
 
-        nint* registryListener = stackalloc nint[2];
-        registryListener[0] = Marshal.GetFunctionPointerForDelegate(OnGlobal);
-        registryListener[1] = NoopPtr;
-        wl_proxy_add_listener(registry, registryListener, 0);
+        wl_proxy_add_listener(registry, (nint*)RegistryListenerPtr, 0);
         wl_display_roundtrip(display);
-        if (_seat == 0) return;
+        wl_proxy_destroy(registry);
+        if (_seat == 0) return false;
 
         args[0] = 0;
-        nint pointer = wl_proxy_marshal_array(_seat, SeatGetPointer, args);
-        if (pointer == 0) return;
+        _pointer = wl_proxy_marshal_array(_seat, SeatGetPointer, args);
+        if (_pointer == 0)
+        {
+            wl_proxy_destroy(_seat);
+            _seat = 0;
+            return false;
+        }
+        wl_proxy_add_listener(_pointer, (nint*)PointerListenerPtr, 0);
+        _display = display;
+        return true;
+    }
 
-        // button 是第 4 个监听器，其余空实现占位
-        nint* pointerListener = stackalloc nint[11];
-        for (int i = 0; i < 11; i++) pointerListener[i] = NoopPtr;
-        pointerListener[3] = Marshal.GetFunctionPointerForDelegate(OnButton);
-        wl_proxy_add_listener(pointer, pointerListener, 0);
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        if (--_instances > 0) return;
+        _instances = 0;
+        if (_pointer != 0) { wl_proxy_destroy(_pointer); _pointer = 0; }
+        if (_seat != 0) { wl_proxy_destroy(_seat); _seat = 0; }
+        _display = 0;
+        _pressSerial = 0;
     }
 
     private static void OnRegistryGlobal(nint data, nint registry, uint name, nint interfaceName, uint version)
@@ -137,4 +176,7 @@ internal sealed unsafe class WaylandWindowChrome : LinuxWindowChrome
 
     [DllImport(Wayland)]
     private static extern nint wl_proxy_add_listener(nint proxy, nint* listener, nint data);
+
+    [DllImport(Wayland)]
+    private static extern void wl_proxy_destroy(nint proxy);
 }

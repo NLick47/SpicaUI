@@ -67,7 +67,9 @@ public sealed class UiProbe
     {
         _hits?.Clear();
         _scrolls?.Clear();
-        _texts?.Clear();
+        if (_texts is null) return;
+        for (int i = 0; i < _texts.Count; i++) _texts[i] = default;
+        _texts.Clear();
     }
 
     public void Hit(int id, in Rect r)

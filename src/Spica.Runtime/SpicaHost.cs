@@ -23,11 +23,18 @@ public static class SpicaHost
 
     public static bool Draw(UiContext ctx, UiFrame draw, Action<Exception>? onError = null)
     {
-        return Guard(() =>
+        try
         {
             var ui = new Ui(ctx);
             draw(ref ui);
-        }, onError);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            try { onError?.Invoke(ex); }
+            catch { }
+            return false;
+        }
     }
 
     public static void Report(Exception ex)

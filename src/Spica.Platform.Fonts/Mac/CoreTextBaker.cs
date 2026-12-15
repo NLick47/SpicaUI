@@ -10,6 +10,9 @@ internal sealed unsafe class CoreTextBaker : IFontRasterizer
     private nint _colorSpace;
     private readonly int _ascent;
     private readonly int _lineHeight;
+    private byte[] _rgba = Array.Empty<byte>();
+    private byte[] _mask = Array.Empty<byte>();
+    private byte[] _alpha = Array.Empty<byte>();
 
     public int Ascent => _ascent;
     public int LineHeight => _lineHeight;
@@ -105,7 +108,9 @@ internal sealed unsafe class CoreTextBaker : IFontRasterizer
         int w = (int)Math.Ceiling(bb.Size.Width + phaseShift) + pad * 2;
         int h = (int)Math.Ceiling(bb.Size.Height) + pad * 2;
         int stride = (w * 4 + 15) & ~15;
-        byte[] rgba = new byte[stride * h];
+        int rgbaLen = stride * h;
+        if (_rgba.Length < rgbaLen) _rgba = new byte[rgbaLen];
+        byte[] rgba = _rgba;
         nint ctx = 0;
         try
         {
@@ -136,7 +141,9 @@ internal sealed unsafe class CoreTextBaker : IFontRasterizer
             }
 
             // CG bitmap 是 top-down，不能再翻
-            byte[] mask = new byte[w * h];
+            int maskLen = w * h;
+            if (_mask.Length < maskLen) _mask = new byte[maskLen];
+            byte[] mask = _mask;
             int minX = w, minY = h, maxX = -1, maxY = -1;
             for (int y = 0; y < h; y++)
             {
@@ -144,8 +151,8 @@ internal sealed unsafe class CoreTextBaker : IFontRasterizer
                 {
                     byte r = rgba[y * stride + x * 4];
                     byte cov = (byte)(255 - r);
+                    mask[y * w + x] = cov < 4 ? (byte)0 : cov;
                     if (cov < 4) continue;
-                    mask[y * w + x] = cov;
                     if (x < minX) minX = x;
                     if (x > maxX) maxX = x;
                     if (y < minY) minY = y;
@@ -156,7 +163,9 @@ internal sealed unsafe class CoreTextBaker : IFontRasterizer
             if (maxX < 0) return false;
             width = maxX - minX + 1;
             height = maxY - minY + 1;
-            alpha = new byte[width * height];
+            int alphaLen = width * height;
+            if (_alpha.Length < alphaLen) _alpha = new byte[alphaLen];
+            alpha = _alpha;
             for (int y = 0; y < height; y++)
                 for (int x = 0; x < width; x++)
                     alpha[y * width + x] = mask[(minY + y) * w + (minX + x)];

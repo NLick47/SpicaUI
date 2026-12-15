@@ -110,6 +110,8 @@ internal sealed unsafe class DirectWriteBaker : IFontRasterizer
     private readonly int _lineHeight;
     private readonly bool _supportsKerning;
     private readonly Dictionary<int, int>? _glyphIds;
+    private byte[] _mask = Array.Empty<byte>();
+    private byte[] _alpha = Array.Empty<byte>();
 
     public int Ascent => _ascent;
 
@@ -296,7 +298,9 @@ internal sealed unsafe class DirectWriteBaker : IFontRasterizer
             int bh = bounds.Bottom - bounds.Top;
             if (bw <= 0 || bh <= 0) return false;
 
-            byte[] mask = new byte[bw * bh];
+            int maskLen = bw * bh;
+            if (_mask.Length < maskLen) _mask = new byte[maskLen];
+            byte[] mask = _mask;
             fixed (byte* p = mask)
             {
                 var createTexture = (delegate* unmanaged[Stdcall]<nint, int, TextureRect*, byte*, uint, int>)
@@ -321,7 +325,9 @@ internal sealed unsafe class DirectWriteBaker : IFontRasterizer
 
             width = maxX - minX + 1;
             height = maxY - minY + 1;
-            alpha = new byte[width * height];
+            int alphaLen = width * height;
+            if (_alpha.Length < alphaLen) _alpha = new byte[alphaLen];
+            alpha = _alpha;
             for (int y = 0; y < height; y++)
                 Buffer.BlockCopy(mask, (minY + y) * bw + minX, alpha, y * width, width);
 

@@ -30,6 +30,7 @@ public sealed unsafe class FontBaker : IDisposable
 
     private bool _onDemandEnabled;
     private static bool _atlasFullReported;
+    private byte[] _rgba = Array.Empty<byte>();
 
     // 图集的字形区满了：宿主据此回收按需烘的字形
     private readonly List<int> _evictable = new();
@@ -77,7 +78,12 @@ public sealed unsafe class FontBaker : IDisposable
 
         var used = new List<int>();
         _table.CollectBaked(used);
+        if (used.Count == 0) return;
 
+        int keep = 0;
+        for (int i = 0; i < used.Count; i++)
+            if (MayKern(used[i])) used[keep++] = used[i];
+        used.RemoveRange(keep, used.Count - keep);
         if (used.Count == 0) return;
 
         foreach (int a in used)
@@ -89,6 +95,10 @@ public sealed unsafe class FontBaker : IDisposable
             }
         }
     }
+
+    // CJK 等大字符集不参与 kerning，全量两两查询会平方爆炸
+    private static bool MayKern(int codepoint)
+        => (uint)(codepoint - 32) < 0x2E60;
 
     public void BakeRange(int from, int to)
     {
@@ -182,8 +192,11 @@ public sealed unsafe class FontBaker : IDisposable
                 return false;
             }
 
-            var rgba = new byte[gw * gh * 4];
-            for (int i = 0; i < gw * gh; i++)
+            int pixelCount = gw * gh;
+            int rgbaLen = pixelCount * 4;
+            if (_rgba.Length < rgbaLen) _rgba = new byte[rgbaLen];
+            var rgba = _rgba.AsSpan(0, rgbaLen);
+            for (int i = 0; i < pixelCount; i++)
             {
                 rgba[i * 4 + 0] = alpha[i];
                 rgba[i * 4 + 1] = 255;

@@ -11,6 +11,7 @@ internal sealed unsafe class SdlTtfRasterizer : IFontRasterizer
     private readonly nint _font;
     private readonly int _ascent;
     private readonly int _lineHeight;
+    private byte[] _alpha = Array.Empty<byte>();
 
     public int Ascent => _ascent;
 
@@ -126,7 +127,9 @@ internal sealed unsafe class SdlTtfRasterizer : IFontRasterizer
             int gh = gy1 - gy;
             if (gw <= 0 || gh <= 0) return false;
 
-            alpha = new byte[gw * gh];
+            int alphaLen = gw * gh;
+            if (_alpha.Length < alphaLen) _alpha = new byte[alphaLen];
+            alpha = _alpha;
             for (int y = 0; y < gh; y++)
             {
                 byte* row = (byte*)surf->Pixels + (gy + y) * (surf->W * 4);

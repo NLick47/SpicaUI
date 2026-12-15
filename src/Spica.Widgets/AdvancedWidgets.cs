@@ -31,7 +31,7 @@ public static class AdvancedWidgets
             float h = m.ControlHeight;
             Rect total = ctx.Allocate(segW * n, h);
 
-            var skin = ctx.Styles.Segmented();
+            ref readonly var skin = ref ctx.Styles.Segmented();
             ui.Box(total, skin.Track.Normal);
 
             int groupId = WidgetId.Hash(id);
@@ -86,12 +86,18 @@ public static class AdvancedWidgets
             if (n == 0) return selected;
 
             float h = m.ControlHeight;
+            Span<float> widths = stackalloc float[32];
+            bool cachedWidths = n <= widths.Length;
             float totalW = 0f;
             for (int i = 0; i < n; i++)
-                totalW += ui.MeasureText(labels[i]) + m.PaddingX * 2f;
+            {
+                float lw = ui.MeasureText(labels[i]) + m.PaddingX * 2f;
+                if (cachedWidths) widths[i] = lw;
+                totalW += lw;
+            }
 
             Rect bar = ctx.Allocate(totalW, h + 2f);
-            var skin = ctx.Styles.Tabs();
+            ref readonly var skin = ref ctx.Styles.Tabs();
             ui.Hairline(bar.X, bar.Bottom, bar.W, false, skin.Divider.Normal);
 
             int groupId = WidgetId.Hash(id);
@@ -105,7 +111,7 @@ public static class AdvancedWidgets
                 float cx = bar.X;
                 for (int i = 0; i < n; i++)
                 {
-                    float w = ui.MeasureText(labels[i]) + m.PaddingX * 2f;
+                    float w = cachedWidths ? widths[i] : ui.MeasureText(labels[i]) + m.PaddingX * 2f;
                     if (i == i0) { x0 = cx; w0 = w; }
                     if (i == i1) { x1 = cx; w1 = w; }
                     cx += w;
@@ -126,7 +132,7 @@ public static class AdvancedWidgets
             float x = bar.X;
             for (int i = 0; i < n; i++)
             {
-                float w = ui.MeasureText(labels[i]) + m.PaddingX * 2f;
+                float w = cachedWidths ? widths[i] : ui.MeasureText(labels[i]) + m.PaddingX * 2f;
                 var tab = new Rect(x, bar.Y, w, h);
                 int tid = groupId ^ (i * 7919);
                 var st = Interaction.Update(ctx, tid, tab, focusable: true);
@@ -173,7 +179,7 @@ public static class AdvancedWidgets
             if (st.Hovered) Interaction.SetCursor(ctx, CursorShape.Hand);
             if (st.Clicked || st.Activated) open = !open;
 
-            var skin = ctx.Styles.Button();
+            ref readonly var skin = ref ctx.Styles.Button();
             var state = new VisualState { Hovered = st.Hovered, Pressed = st.Held, Focused = st.Focused };
             var box = Interaction.ResolveAnimated(skin.Body, state, st.HoverT, st.PressT);
             BasicWidgets.DrawButtonBody(ref ui, r, box, st.HoverT, st.PressT);
@@ -255,7 +261,7 @@ public static class AdvancedWidgets
             var outerSt = Interaction.Update(ctx, listId, outer, focusable: true);
             if (outerSt.Focused) Interaction.DrawFocusRing(ctx, ref ui, outer, m.Radius);
 
-            var listSkin = ctx.Styles.List();
+            ref readonly var listSkin = ref ctx.Styles.List();
             ui.Surface(outer, listSkin.Body.Resolve(new VisualState { Focused = outerSt.Focused }),
                 SurfaceLevel.Sunken);
 
@@ -349,7 +355,7 @@ public static class AdvancedWidgets
             var st = Interaction.Update(ctx, wid, header, focusable: false);
             if (st.Clicked) expanded = !expanded;
 
-            var buttonSkin = ctx.Styles.Button();
+            ref readonly var buttonSkin = ref ctx.Styles.Button();
             var headerState = new VisualState { Hovered = st.Hovered, Pressed = st.Held };
             ui.Surface(header, Interaction.ResolveAnimated(buttonSkin.Body, headerState, st.HoverT, st.PressT)
                 with { Radius = m.RadiusSmall }, SurfaceLevel.Base);

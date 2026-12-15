@@ -13,8 +13,10 @@ public sealed unsafe class GeometryRenderer : IDisposable
     private readonly IconAtlas _icons;
     private readonly BackdropBlur _backdrop;
     private int[] _indices = new int[1 << 16];
+    private int _indicesReady = 0;
 
     private int[] _bandIndices = new int[1 << 16];
+    private int _bandIndicesReady = 0;
     private Vertex[] _bandVertices = new Vertex[1 << 15];
 
     private static readonly bool FastClipBands =
@@ -41,7 +43,21 @@ public sealed unsafe class GeometryRenderer : IDisposable
 
     public BackendCaps Caps => _backend.Caps;
 
-    public float DpiScale { get => _styleAtlas.Dpi; set => _styleAtlas.Dpi = value; }
+    public float DpiScale
+    {
+        get => _styleAtlas.Dpi;
+        set
+        {
+            if (MathF.Abs(value - _styleAtlas.Dpi) < 0.01f) return;
+            _atlas.ResetStyleRegion();
+            var white = _atlas.AllocateStyle(4, 4);
+            _atlas.FillSolid(white, 255, 255, 255, 255);
+            _styleAtlas.Dpi = value;
+            _atlas.ResetIconRegion();
+            _icons.Clear();
+            _backdrop.Clear();
+        }
+    }
 
     [Obsolete("Use Caps.FlipU instead. Kept for existing hosts.")]
     public bool FlipGlyphU => Caps.FlipU;
@@ -118,7 +134,6 @@ public sealed unsafe class GeometryRenderer : IDisposable
         }
 
         EnsureIndices(quads);
-        FillIndices(quads);
 
 
         bool ok = _backend.DrawGeometry(
@@ -195,7 +210,6 @@ public sealed unsafe class GeometryRenderer : IDisposable
         in Rect clip, float radius)
     {
         int quads = count / 4;
-        float r2 = radius * radius;
 
         float lx = clip.X + radius, rx = clip.Right - radius;
         float ty = clip.Y + radius, by = clip.Bottom - radius;
@@ -213,10 +227,10 @@ public sealed unsafe class GeometryRenderer : IDisposable
             float qy0 = MathF.Min(MathF.Min(v0.Y, v1.Y), MathF.Min(v2.Y, v3.Y));
             float qy1 = MathF.Max(MathF.Max(v0.Y, v1.Y), MathF.Max(v2.Y, v3.Y));
 
-            if (qx0 < lx && qy0 < ty && OutsideArc(qx0, qx1, qy0, qy1, lx, ty, r2)) return true;
-            if (qx1 > rx && qy0 < ty && OutsideArc(qx0, qx1, qy0, qy1, rx, ty, r2)) return true;
-            if (qx0 < lx && qy1 > by && OutsideArc(qx0, qx1, qy0, qy1, lx, by, r2)) return true;
-            if (qx1 > rx && qy1 > by && OutsideArc(qx0, qx1, qy0, qy1, rx, by, r2)) return true;
+            if (qx0 < lx && qy0 < ty && OutsideArc(qx0, qx1, qy0, qy1, lx, ty, radius)) return true;
+            if (qx1 > rx && qy0 < ty && OutsideArc(qx0, qx1, qy0, qy1, rx, ty, radius)) return true;
+            if (qx0 < lx && qy1 > by && OutsideArc(qx0, qx1, qy0, qy1, lx, by, radius)) return true;
+            if (qx1 > rx && qy1 > by && OutsideArc(qx0, qx1, qy0, qy1, rx, by, radius)) return true;
         }
         return false;
     }
@@ -234,11 +248,12 @@ public sealed unsafe class GeometryRenderer : IDisposable
     }
 
     private static bool OutsideArc(float qx0, float qx1, float qy0, float qy1,
-        float arcX, float arcY, float r2)
+        float arcX, float arcY, float radius)
     {
-        float ox0 = MathF.Max(qx0, arcX - MathF.Sqrt(r2));
+        float r2 = radius * radius;
+        float ox0 = MathF.Max(qx0, arcX - radius);
         float ox1 = MathF.Min(qx1, arcX);
-        float oy0 = MathF.Max(qy0, arcY - MathF.Sqrt(r2));
+        float oy0 = MathF.Max(qy0, arcY - radius);
         float oy1 = MathF.Min(qy1, arcY);
         if (ox1 <= ox0 || oy1 <= oy0) return false;
 
@@ -269,8 +284,6 @@ public sealed unsafe class GeometryRenderer : IDisposable
         int quads = count / 4;
         if (quads == 0) return;
 
-        if (!BandHasContent(verts, start, quads, in band)) return;
-
         EnsureBandCapacity(quads);
 
         int used = 0;
@@ -284,13 +297,6 @@ public sealed unsafe class GeometryRenderer : IDisposable
             _bandVertices[used * 4 + 2] = verts[vi + 2];
             _bandVertices[used * 4 + 3] = verts[vi + 3];
 
-            int b = used * 4;
-            _bandIndices[used * 6 + 0] = b + 0;
-            _bandIndices[used * 6 + 1] = b + 1;
-            _bandIndices[used * 6 + 2] = b + 2;
-            _bandIndices[used * 6 + 3] = b + 0;
-            _bandIndices[used * 6 + 4] = b + 2;
-            _bandIndices[used * 6 + 5] = b + 3;
             used++;
         }
         if (used == 0) return;
@@ -315,15 +321,6 @@ public sealed unsafe class GeometryRenderer : IDisposable
         }
     }
 
-    private static bool BandHasContent(ReadOnlySpan<Vertex> verts, int start, int quads, in Rect band)
-    {
-        for (int q = 0; q < quads; q++)
-        {
-            if (QuadIntersects(verts, start + q * 4, in band)) return true;
-        }
-        return false;
-    }
-
     private static bool QuadIntersects(ReadOnlySpan<Vertex> verts, int vi, in Rect band)
     {
         ref readonly var v0 = ref verts[vi];
@@ -345,11 +342,13 @@ public sealed unsafe class GeometryRenderer : IDisposable
     private void EnsureIndices(int quads)
     {
         int needed = quads * 6;
-        if (needed <= _indices.Length) return;
-
-        int newSize = _indices.Length;
-        while (newSize < needed) newSize *= 2;
-        Array.Resize(ref _indices, newSize);
+        if (needed > _indices.Length)
+        {
+            int newSize = _indices.Length;
+            while (newSize < needed) newSize *= 2;
+            Array.Resize(ref _indices, newSize);
+        }
+        FillIndices(_indices, ref _indicesReady, quads);
     }
 
     private void EnsureBandCapacity(int quads)
@@ -369,21 +368,23 @@ public sealed unsafe class GeometryRenderer : IDisposable
             while (newSize < neededVtx) newSize *= 2;
             Array.Resize(ref _bandVertices, newSize);
         }
+        FillIndices(_bandIndices, ref _bandIndicesReady, quads);
     }
 
-    private void FillIndices(int quads)
+    private static void FillIndices(int[] indices, ref int ready, int quads)
     {
-        for (int q = 0; q < quads; q++)
+        for (int q = ready; q < quads; q++)
         {
             int b = q * 4;
             int i = q * 6;
-            _indices[i + 0] = b + 0;
-            _indices[i + 1] = b + 1;
-            _indices[i + 2] = b + 2;
-            _indices[i + 3] = b + 0;
-            _indices[i + 4] = b + 2;
-            _indices[i + 5] = b + 3;
+            indices[i + 0] = b + 0;
+            indices[i + 1] = b + 1;
+            indices[i + 2] = b + 2;
+            indices[i + 3] = b + 0;
+            indices[i + 4] = b + 2;
+            indices[i + 5] = b + 3;
         }
+        if (quads > ready) ready = quads;
     }
 
     // atlas 纹理挂在 renderer 上，销毁顺序必须 atlas -> renderer

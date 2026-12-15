@@ -55,7 +55,7 @@ public static class InputExtras
         {
             var ctx = ui.Context;
             var m = ui.Theme.Metrics;
-            var fieldSkin = ctx.Styles.Field();
+            ref readonly var fieldSkin = ref ctx.Styles.Field();
             Rect r = ctx.Allocate(width + m.ControlHeight, m.ControlHeight);
             int wid = WidgetId.Hash(id);
             bool open = ctx.ComboOpenId == wid;
@@ -79,7 +79,7 @@ public static class InputExtras
             var btn = new Rect(bx, r.Y, m.ControlHeight, r.H);
             var bst = Interaction.Update(ctx, wid ^ 0x71, btn, focusable: false);
             if (enabled && bst.Clicked) { ctx.ComboOpenId = open ? 0 : wid; open = !open; }
-            var buttonSkin = ctx.Styles.Button();
+            ref readonly var buttonSkin = ref ctx.Styles.Button();
             var buttonState = new VisualState { Hovered = bst.Hovered, Pressed = bst.Held, Disabled = !enabled };
             ui.Surface(btn, Interaction.ResolveAnimated(buttonSkin.Body, buttonState, bst.HoverT, bst.PressT),
                 SurfaceLevel.Raised, bst.HoverT, bst.PressT);
@@ -130,8 +130,8 @@ public static class InputExtras
         {
             var ctx = ui.Context;
             var m = ui.Theme.Metrics;
-            var fieldSkin = ctx.Styles.Field();
-            var buttonSkin = ctx.Styles.Button();
+            ref readonly var fieldSkin = ref ctx.Styles.Field();
+            ref readonly var buttonSkin = ref ctx.Styles.Button();
             Rect r = ctx.Allocate(width + m.ControlHeight, m.ControlHeight);
             int wid = WidgetId.Hash(id);
 
@@ -142,7 +142,7 @@ public static class InputExtras
             }
             value = Math.Clamp(value, min, max);
 
-            string text = format is null ? value.ToString("0.##") : value.ToString(format);
+            var text = FormatNumber(ctx, value, format);
             var field = new Rect(r.X, r.Y, width - 2f, r.H);
             var st = Interaction.Update(ctx, wid, field, focusable: enabled);
             var fieldState = new VisualState { Hovered = st.Hovered, Focused = st.Focused, Disabled = !enabled };
@@ -172,6 +172,15 @@ public static class InputExtras
             ui.CaretUp(up.CenterX, up.CenterY, 7f, 1.5f, upInk);
             ui.CaretDown(dn.CenterX, dn.CenterY, 7f, 1.5f, dnInk);
         }
+
+    private static ReadOnlySpan<char> FormatNumber(UiContext ctx, float value, string? format)
+    {
+        ReadOnlySpan<char> fmt = format ?? "0.##";
+        var buffer = ctx.RentText(64);
+        if (value.TryFormat(buffer, out int written, fmt, null)) return buffer[..written];
+        buffer = ctx.RentText(160);
+        return value.TryFormat(buffer, out written, fmt, null) ? buffer[..written] : default;
+    }
 
     private static int FitCount(ref Ui view, ReadOnlySpan<char> text, float maxWidth, TextStyle style)
     {

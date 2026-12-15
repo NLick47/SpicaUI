@@ -151,8 +151,8 @@ public static class Interaction
 
         // 滚动中的内容不认悬停：滑过指针底下的行不该变成悬停行
         bool hoverVisual = hovered && !hoverSuppressed;
-        ctx.Anim.Advance(ctx, id, hoverVisual, held, (float)(ctx.Now - ctx.PrevNow), ctx.Theme.Motion);
-        ctx.Anim.Get(id, out float hoverT, out float pressT);
+        ctx.Anim.Advance(ctx, id, hoverVisual, held, (float)(ctx.Now - ctx.PrevNow), ctx.Theme.Motion,
+            out float hoverT, out float pressT);
 
         bool focused = ctx.FocusedId == id;
         bool activated = focusable && focused && (input.EnterPressed || input.SpacePressed);
@@ -162,17 +162,71 @@ public static class Interaction
 
     public static void RegisterFocusOrder(UiContext ctx, int id)
     {
-        if (ctx.FocusOrderCount >= ctx.FocusOrder.Length)
+        int[] ids = ctx.FocusHashIds;
+        int[] gens = ctx.FocusHashGens;
+        int gen = ctx.FocusGen;
+        int mask = ids.Length - 1;
+        int slot = (int)((uint)id * 2654435761u) & mask;
+        for (int probe = 0; probe < ids.Length; probe++)
         {
-            Array.Resize(ref ctx.FocusOrder, ctx.FocusOrder.Length * 2);
-            ctx.Diagnostics.FocusOrderGrowths++;
+            int at = (slot + probe) & mask;
+            if (gens[at] != gen) break;
+            if (ids[at] == id) return;
         }
 
         var order = ctx.FocusOrder;
-        for (int i = 0; i < ctx.FocusOrderCount; i++)
-            if (order[i] == id) return;
+        if (ctx.FocusOrderCount >= order.Length)
+        {
+            Array.Resize(ref ctx.FocusOrder, order.Length * 2);
+            ctx.Diagnostics.FocusOrderGrowths++;
+            order = ctx.FocusOrder;
+        }
+        if (ctx.FocusOrderCount * 2 >= ids.Length)
+        {
+            GrowFocusHash(ctx);
+            ids = ctx.FocusHashIds;
+            gens = ctx.FocusHashGens;
+            mask = ids.Length - 1;
+            slot = (int)((uint)id * 2654435761u) & mask;
+            for (int probe = 0; probe < ids.Length; probe++)
+            {
+                int at = (slot + probe) & mask;
+                if (gens[at] != gen) { slot = at; break; }
+            }
+        }
+        else
+        {
+            slot = -1;
+        }
 
+        if (slot < 0)
+        {
+            slot = (int)((uint)id * 2654435761u) & mask;
+            while (gens[slot] == gen) slot = (slot + 1) & mask;
+        }
+        ids[slot] = id;
+        gens[slot] = gen;
         order[ctx.FocusOrderCount++] = id;
+    }
+
+    private static void GrowFocusHash(UiContext ctx)
+    {
+        int size = ctx.FocusHashIds.Length * 2;
+        var ids = new int[size];
+        var gens = new int[size];
+        int gen = ctx.FocusGen;
+        int mask = size - 1;
+        var order = ctx.FocusOrder;
+        for (int i = 0; i < ctx.FocusOrderCount; i++)
+        {
+            int id = order[i];
+            int slot = (int)((uint)id * 2654435761u) & mask;
+            while (gens[slot] == gen) slot = (slot + 1) & mask;
+            ids[slot] = id;
+            gens[slot] = gen;
+        }
+        ctx.FocusHashIds = ids;
+        ctx.FocusHashGens = gens;
     }
 
     // Tab 是帧首事件，控件还没注册，顺序只能取上一帧

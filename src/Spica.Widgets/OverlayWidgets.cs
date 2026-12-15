@@ -102,7 +102,7 @@ public static class OverlayWidgets
             var m = t.Metrics;
             var g = ui.Glyphs;
             float lineH = g is null ? 16f : g.LineHeight;
-            var modal = ctx.Styles.Modal();
+            ref readonly var modal = ref ctx.Styles.Modal();
 
             float appear = FrameWidgets.Appear(ctx, wid, t.Motion);
 
@@ -136,7 +136,7 @@ public static class OverlayWidgets
             var cancelRect = new Rect(panel.Right - m.Padding - btnW, btnY, btnW, m.ControlHeight);
             var cst = Interaction.Update(ctx, wid ^ 0x11, cancelRect, focusable: true);
             if (cst.Hovered) Interaction.SetCursor(ctx, CursorShape.Hand);
-            var cancelSkin = ctx.Styles.Button();
+            ref readonly var cancelSkin = ref ctx.Styles.Button();
             var cancelState = new VisualState { Hovered = cst.Hovered, Pressed = cst.Held, Focused = cst.Focused };
             ui.Surface(cancelRect,
                 FadeBox(Interaction.ResolveAnimated(cancelSkin.Body, cancelState, cst.HoverT, cst.PressT), appear),
@@ -151,7 +151,7 @@ public static class OverlayWidgets
             if (ost.Hovered) Interaction.SetCursor(ctx, CursorShape.Hand);
             using (ui.Variant(Variants.Primary))
             {
-                var okSkin = ctx.Styles.Button();
+                ref readonly var okSkin = ref ctx.Styles.Button();
                 var okState = new VisualState { Hovered = ost.Hovered, Pressed = ost.Held, Focused = ost.Focused };
                 ui.Surface(okRect,
                     FadeBox(Interaction.ResolveAnimated(okSkin.Body, okState, ost.HoverT, ost.PressT), appear),
@@ -176,7 +176,7 @@ public static class OverlayWidgets
             var m = t.Metrics;
             var g = ui.Glyphs;
             float lineH = g is null ? 16f : g.LineHeight;
-            var menu = ctx.Styles.Menu();
+            ref readonly var menu = ref ctx.Styles.Menu();
 
             float w = ctx.MenuWidth;
             Rect r = ctx.Allocate(w, m.ControlHeight * 0.9f);

@@ -26,6 +26,8 @@ public sealed class BackdropBlur : IBackdrop
         public Rect Rect;
         public Rect Area;
         public int W, H;
+        public int AllocW, AllocH;
+        public AtlasRect Alloc;
         public AtlasRect Src;
     }
 
@@ -113,17 +115,24 @@ public sealed class BackdropBlur : IBackdrop
         }
 
         ref var slot = ref _slots[index];
-        if (slot.W != sw || slot.H != sh)
+        if (slot.AllocW < sw || slot.AllocH < sh)
         {
-            // 尺寸变了重新划图集，旧的作废
-            if (!_atlas.TryAllocateIcon(sw, sh, out slot.Src))
+            int size = _atlas.Size;
+            int allocW = Math.Min(size, Math.Max((sw + 63) & ~63, slot.AllocW > 0 ? slot.AllocW * 3 / 2 : 0));
+            int allocH = Math.Min(size, Math.Max((sh + 63) & ~63, slot.AllocH > 0 ? slot.AllocH * 3 / 2 : 0));
+            if (allocW < sw) allocW = sw;
+            if (allocH < sh) allocH = sh;
+            if (!_atlas.TryAllocateIcon(allocW, allocH, out slot.Alloc))
             {
                 slot = default;
                 return;
             }
-            slot.W = sw;
-            slot.H = sh;
+            slot.AllocW = allocW;
+            slot.AllocH = allocH;
         }
+        slot.Src = new AtlasRect(slot.Alloc.X, slot.Alloc.Y, sw, sh, _atlas.Size, _atlas.Size);
+        slot.W = sw;
+        slot.H = sh;
         slot.Rect = rect;
         slot.Area = area;
 
@@ -138,6 +147,13 @@ public sealed class BackdropBlur : IBackdrop
             _out[o + 3] = _small[s];
         }
         _atlas.Blit(slot.Src, _out.AsSpan(0, outLen), sw, sh);
+    }
+
+    internal void Clear()
+    {
+        _slotCount = 0;
+        _requestedCount = 0;
+        Array.Clear(_slots);
     }
 
     private static bool Near(in Rect a, in Rect b)

@@ -55,7 +55,7 @@ public static class BasicWidgets
         {
             var m = ui.Theme.Metrics;
             if (size <= 0f) size = m.ControlHeight;
-            var style = ui.Context.Styles.Button();
+            ref readonly var style = ref ui.Context.Styles.Button();
             return ButtonCore(ref ui, id, glyph, size, size, style);
         }
 
@@ -86,7 +86,7 @@ public static class BasicWidgets
                 ? ui.AnimValue(wid ^ 0x43484B, value ? 1f : 0f, (float)t.Motion.ToggleSeconds * 0.5f)
                 : (value ? 1f : 0f);
 
-            var skin = ctx.Styles.Checkbox();
+            ref readonly var skin = ref ctx.Styles.Checkbox();
             var state = new VisualState
             {
                 Hovered = st.Hovered,
@@ -164,7 +164,7 @@ public static class BasicWidgets
             var circle = new Rect(r.X, r.Y + (r.H - size) * 0.5f, size, size);
             float dotT = ui.AnimValue(wid ^ 0x52414449, on ? 1f : 0f, (float)t.Motion.ToggleSeconds * 0.5f);
 
-            var skin = ctx.Styles.Radio();
+            ref readonly var skin = ref ctx.Styles.Radio();
             var state = new VisualState
             {
                 Hovered = st.Hovered,
@@ -215,7 +215,7 @@ public static class BasicWidgets
             var track = new Rect(r.X, r.Y + (r.H - h) * 0.5f, w, h);
 
             float onT = ui.AnimValue(wid ^ 0x5EED, value ? 1f : 0f, (float)t.Motion.ToggleSeconds * 0.5f);
-            var skin = ctx.Styles.Switch();
+            ref readonly var skin = ref ctx.Styles.Switch();
             var state = new VisualState
             {
                 Hovered = st.Hovered,
@@ -286,7 +286,7 @@ public static class BasicWidgets
                 t01 = max > min ? (value - min) / (max - min) : 0f;
             }
 
-            var skin = ctx.Styles.Slider();
+            ref readonly var skin = ref ctx.Styles.Slider();
             var state = new VisualState
             {
                 Hovered = st.Hovered,
@@ -339,7 +339,7 @@ public static class BasicWidgets
             Color? color = null, int id = 0)
         {
             var ctx = ui.Context;
-            var skin = ctx.Styles.Progress();
+            ref readonly var skin = ref ctx.Styles.Progress();
 
             Rect r = area ?? ctx.Allocate(ctx.LayoutDepth > 0
                 ? ctx.LayoutStack[ctx.LayoutDepth - 1].Content.W

@@ -53,7 +53,7 @@ public static class FrameWidgets
                 var bounds = item.Bounds.Offset(0f, (1f - appear) * 4f);
                 using (ctx.EnterVariant(item.Variant))
                 {
-                    var tip = ctx.Styles.Tooltip();
+                    ref readonly var tip = ref ctx.Styles.Tooltip();
                     var body = tip.Body.Normal;
                     ui.Surface(bounds, body with
                     {
@@ -109,7 +109,7 @@ public static class FrameWidgets
         private static void DrawPopupStatic(ref Ui view, UiContext ctx, Theme t, in OverlayItem item)
         {
             var m = t.Metrics;
-            var menu = ctx.Styles.Menu();
+            ref readonly var menu = ref ctx.Styles.Menu();
             float appear = Appear(ctx, item.Key, t.Motion);
             var bounds = item.Bounds.Offset(0f, -(1f - appear) * 6f);
             var body = menu.Body.Normal;
@@ -152,7 +152,7 @@ public static class FrameWidgets
         private static void DrawMenuStatic(ref Ui view, UiContext ctx, Theme t, in OverlayItem item)
         {
             var m = t.Metrics;
-            var menu = ctx.Styles.Menu();
+            ref readonly var menu = ref ctx.Styles.Menu();
             var span = item.Entries.Span;
             float rowH = m.ControlHeight * 0.85f;
             float pad = m.Padding * 0.5f;
@@ -211,7 +211,7 @@ public static class FrameWidgets
         {
             var p = t.Palette;
             var m = t.Metrics;
-            var skin = ctx.Styles.Toast();
+            ref readonly var skin = ref ctx.Styles.Toast();
             double lifetime = t.Motion.ToastSeconds;
             ctx.Toasts.Advance(ctx.Now, lifetime);
 
