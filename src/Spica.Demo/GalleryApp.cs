@@ -65,7 +65,9 @@ internal sealed class GalleryApp : IHostedApp
         for (int i = 1; i < chain.Length; i++)
             bakery.BakeFallback(chain[i], 14f * scale, bakeCharset: false);
 
-        var fonts = new FontSet(baker.Table);
+        // 正文交给带回退链的 14 号表，单字号 baker 只当字形底表
+        var body = bakery.Bake(14f * scale, recipe.Text) ?? baker.Table;
+        var fonts = new FontSet(body);
         fonts.SetFactory(size => bakery.Bake(size));
 
         FontBakery? bold = null;

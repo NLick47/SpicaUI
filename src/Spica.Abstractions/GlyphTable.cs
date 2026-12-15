@@ -262,6 +262,13 @@ public sealed class GlyphTable
             if (page is not null && page[codepoint & PageMask].IsBaked)
                 return page[codepoint & PageMask].Advance;
         }
+        // 整条字体链都缺这个字：按主字表的占位宽度留位置，绘制和测量才不会错位
+        if ((uint)codepoint < (uint)_capacity)
+        {
+            var page = _pages[codepoint >> PageShift];
+            if (page is not null && page[codepoint & PageMask].Missing)
+                return page[codepoint & PageMask].Advance;
+        }
         return 0f;
     }
 

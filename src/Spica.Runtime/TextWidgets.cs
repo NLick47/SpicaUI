@@ -113,7 +113,11 @@ public static class TextWidgets
                     var font = glyphs.ResolveFor(ch);
                     if (!font.Get(ch).IsBaked && !font.TryGetBaked(ch))
                     {
-                        penX += font.ResolveAdvance(ch) * gs;
+                        var miss = font.Get(ch);
+                        // 整条字体链都没有这个字，画个空心方框当占位
+                        if (miss.Missing && miss.Advance > 0f)
+                            DrawMissingBox(ref ui, penX, baseline, miss.Advance * gs, glyphs.Ascent * gs * 0.72f, dpi, style.Color);
+                        penX += (miss.Missing ? miss.Advance : font.ResolveAdvance(ch)) * gs;
                         if (hasNext) penX += style.LetterSpacing;
                         continue;
                     }
@@ -124,6 +128,9 @@ public static class TextWidgets
                     ref readonly var gl = ref hasPhase ? ref font.GetPhase(ch, phase) : ref font.Get(ch);
                     if (!gl.IsBaked)
                     {
+                        // 所有回退字体都没有这个字，画个空心方框当占位
+                        if (gl.Missing && gl.Advance > 0f)
+                            DrawMissingBox(ref ui, penX, baseline, gl.Advance * gs, glyphs.Ascent * gs * 0.72f, dpi, style.Color);
                         penX += gl.Advance * gs;
                         if (hasNext) penX += style.LetterSpacing;
                         if (hasNext) penX += font.GetKern(ch, nextCh) * gs;
@@ -303,5 +310,20 @@ public static class TextWidgets
             flipU ? gl.Atlas.U0 : gl.Atlas.U1, flipV ? gl.Atlas.V0 : gl.Atlas.V1,
             color);
         ui.Context.Diagnostics.GlyphsDrawn++;
+    }
+
+    // 缺字占位：只画四条边，别让整行字看起来被吞了
+    private static void DrawMissingBox(ref Ui ui, float x, float baseline, float w, float h, float dpi, in Color color)
+    {
+        if (w <= 0f || h <= 0f) return;
+        float left = RoundToPixel(x, dpi);
+        float top = RoundToPixel(baseline - h, dpi);
+        float right = RoundToPixel(x + w, dpi);
+        float bottom = RoundToPixel(baseline, dpi);
+        var edge = color.WithAlpha(color.A * 0.6f);
+        ui.Fill(new Rect(left, top, right - left, 1f), edge);
+        ui.Fill(new Rect(left, bottom - 1f, right - left, 1f), edge);
+        ui.Fill(new Rect(left, top, 1f, bottom - top), edge);
+        ui.Fill(new Rect(right - 1f, top, 1f, bottom - top), edge);
     }
 }

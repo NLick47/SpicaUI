@@ -183,16 +183,24 @@ public static class InputExtras
         float ellipsisW = g.Measure("…".AsSpan(), style.LetterSpacing) * scale;
         float used = 0f;
         int fit = text.Length;
-        char prev = '\0';
-        for (int i = 0; i < text.Length; i++)
+        int prev = 0;
+        for (int i = 0; i < text.Length;)
         {
-            char c = text[i];
-            float adv = g.ResolveAdvance(c) * scale;
-            if (prev != '\0') adv += g.GetKern(prev, c) * scale;
+            int cp = text[i];
+            int length = 1;
+            // 代理对不能被截断，否则省略号前面会留下半个码位
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                cp = char.ConvertToUtf32(text[i], text[i + 1]);
+                length = 2;
+            }
+            float adv = g.ResolveAdvance(cp) * scale;
+            if (prev != 0) adv += g.GetKern(prev, cp) * scale;
             if (i > 0) adv += style.LetterSpacing;
             if (used + adv > MathF.Max(0f, maxWidth - ellipsisW)) { fit = i; break; }
             used += adv;
-            prev = c;
+            prev = cp;
+            i += length;
         }
         return fit;
     }

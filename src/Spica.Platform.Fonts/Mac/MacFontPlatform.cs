@@ -28,6 +28,8 @@ internal sealed class MacFontPlatform : FontPlatform
     [
         "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
         "/System/Library/Fonts/PingFang.ttc",
+        // 扩展 A/B 只在黑体里全，别的系统字体连 𠮷 都没有
+        "/System/Library/Fonts/STHeiti Light.ttc",
         "/System/Library/Fonts/Supplemental/Songti.ttc",
         "/System/Library/Fonts/Supplemental/Arial.ttf",
     ];

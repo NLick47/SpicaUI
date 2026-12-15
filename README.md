@@ -42,6 +42,10 @@ dotnet run --project src/Spica.Demo -c Release
 
 常用文字在启动时先画成一张字形图，运行时只查位置、写四边形；顶点数据 32 字节，和 SDL 的顶点格式一致，不需要临时转换
 
+macOS 下默认由 CoreText 生成字形图，Windows 用 DirectWrite，其他平台用 SDL_ttf，加 `SPICA_RASTER=ttf` 可以强制走 SDL_ttf
+
+最后字形图作为图片交给 SDL3 画到屏幕上
+
 本机 2x 下跑 Demo 基础页（300 帧）：普通帧的绘制耗时约 0.11ms，最慢的 1% 约 0.16ms；提交给 GPU 普通帧约 0.02ms，最慢的 1% 约 0.07ms，换机器会变
 
 想自己跑一遍：
