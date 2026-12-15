@@ -102,6 +102,7 @@ F Spica.Abstractions.GlyphTable.OnDemandBaker : System.Func<System.Int32,System.
 F Spica.Abstractions.GlyphTable.PhaseCount : System.Int32
 F Spica.Abstractions.GlyphTable.PhasedCapacity : System.Int32
 F Spica.Abstractions.GlyphTable.Size : System.Single
+F Spica.Abstractions.GlyphTable.UnicodeCapacity : System.Int32
 F Spica.Abstractions.Gradient.DirX : System.Single
 F Spica.Abstractions.Gradient.DirY : System.Single
 F Spica.Abstractions.Gradient.From : Spica.Abstractions.Color
@@ -284,6 +285,11 @@ F Spica.Platform.HeadlessRendering.MeasureOnly : Spica.Platform.HeadlessRenderin
 F Spica.Platform.HeadlessRendering.Offscreen : Spica.Platform.HeadlessRendering
 F Spica.Platform.HeadlessRendering.value__ : System.Int32
 F Spica.Render.IconAtlas.MaxPixels : System.Int32
+F Spica.Runtime.CaptionButtonKind.Close : Spica.Runtime.CaptionButtonKind
+F Spica.Runtime.CaptionButtonKind.Maximize : Spica.Runtime.CaptionButtonKind
+F Spica.Runtime.CaptionButtonKind.Minimize : Spica.Runtime.CaptionButtonKind
+F Spica.Runtime.CaptionButtonKind.None : Spica.Runtime.CaptionButtonKind
+F Spica.Runtime.CaptionButtonKind.value__ : System.Int32
 F Spica.Runtime.ClipSpan.Clip : Spica.Abstractions.Rect
 F Spica.Runtime.ClipSpan.End : System.Int32
 F Spica.Runtime.ClipSpan.Radius : System.Single
@@ -723,6 +729,7 @@ M Spica.Abstractions.GlyphRecorder.Reset() -> System.Void
 M Spica.Abstractions.GlyphTable.AddFallback(Spica.Abstractions.GlyphTable) -> System.Void
 M Spica.Abstractions.GlyphTable.AddKern(System.Int32, System.Int32, System.Int32) -> System.Void
 M Spica.Abstractions.GlyphTable.Clear(System.Int32) -> System.Void
+M Spica.Abstractions.GlyphTable.CollectBaked(System.Collections.Generic.List<System.Int32>) -> System.Void
 M Spica.Abstractions.GlyphTable.Get(System.Int32) -> Spica.Abstractions.Glyph&
 M Spica.Abstractions.GlyphTable.GetFallback(System.Int32) -> Spica.Abstractions.GlyphTable
 M Spica.Abstractions.GlyphTable.GetKern(System.Int32, System.Int32) -> System.Int32
@@ -815,8 +822,6 @@ M Spica.Abstractions.Motion.GetHashCode() -> System.Int32
 M Spica.Abstractions.Motion.ToString() -> System.String
 M Spica.Abstractions.Motion.op_Equality(Spica.Abstractions.Motion, Spica.Abstractions.Motion) -> System.Boolean
 M Spica.Abstractions.Motion.op_Inequality(Spica.Abstractions.Motion, Spica.Abstractions.Motion) -> System.Boolean
-M Spica.Abstractions.NativeLoader.CandidateNames(System.String) -> System.String[]
-M Spica.Abstractions.NativeLoader.Register(System.Reflection.Assembly) -> System.Void
 M Spica.Abstractions.NavStyle.Equals(Spica.Abstractions.NavStyle) -> System.Boolean
 M Spica.Abstractions.NavStyle.Equals(System.Object) -> System.Boolean
 M Spica.Abstractions.NavStyle.GetHashCode() -> System.Int32
@@ -1152,9 +1157,12 @@ M Spica.Runtime.ITextShaper.Measure(System.ReadOnlySpan<System.Char>, in Spica.R
 M Spica.Runtime.ITextShaper.Shape(System.ReadOnlySpan<System.Char>, in Spica.Runtime.TextShapeRequest, System.Span<Spica.Runtime.ShapedGlyph>) -> System.Int32
 M Spica.Runtime.IWindowChrome.AddCaptionRegion(in Spica.Abstractions.Rect) -> System.Void
 M Spica.Runtime.IWindowChrome.AddInteractiveRegion(in Spica.Abstractions.Rect) -> System.Void
+M Spica.Runtime.IWindowChrome.AddSystemButtonRegion(Spica.Runtime.CaptionButtonKind, in Spica.Abstractions.Rect) -> System.Void
 M Spica.Runtime.IWindowChrome.Apply(in Spica.Runtime.WindowChromeOptions) -> System.Void
 M Spica.Runtime.IWindowChrome.BeginDrag(System.Single, System.Single) -> System.Void
 M Spica.Runtime.IWindowChrome.BeginFrame() -> System.Void
+M Spica.Runtime.IWindowChrome.Close() -> System.Void
+M Spica.Runtime.IWindowChrome.Minimize() -> System.Void
 M Spica.Runtime.IWindowChrome.ToggleMaximize() -> System.Void
 M Spica.Runtime.InputEvent.KeyDown(Spica.Runtime.KeyCode, Spica.Runtime.KeyModifiers, System.Boolean) -> Spica.Runtime.InputEvent
 M Spica.Runtime.InputEvent.KeyUp(Spica.Runtime.KeyCode, Spica.Runtime.KeyModifiers) -> Spica.Runtime.InputEvent
@@ -1218,9 +1226,12 @@ M Spica.Runtime.NullPlatformServices.SetCursor(Spica.Runtime.CursorShape) -> Sys
 M Spica.Runtime.NullPlatformServices.TryGetClipboardText(out System.String) -> System.Boolean
 M Spica.Runtime.NullWindowChrome.AddCaptionRegion(in Spica.Abstractions.Rect) -> System.Void
 M Spica.Runtime.NullWindowChrome.AddInteractiveRegion(in Spica.Abstractions.Rect) -> System.Void
+M Spica.Runtime.NullWindowChrome.AddSystemButtonRegion(Spica.Runtime.CaptionButtonKind, in Spica.Abstractions.Rect) -> System.Void
 M Spica.Runtime.NullWindowChrome.Apply(in Spica.Runtime.WindowChromeOptions) -> System.Void
 M Spica.Runtime.NullWindowChrome.BeginDrag(System.Single, System.Single) -> System.Void
 M Spica.Runtime.NullWindowChrome.BeginFrame() -> System.Void
+M Spica.Runtime.NullWindowChrome.Close() -> System.Void
+M Spica.Runtime.NullWindowChrome.Minimize() -> System.Void
 M Spica.Runtime.NullWindowChrome.ToggleMaximize() -> System.Void
 M Spica.Runtime.NumberWidgets.TextIndex(ref Spica.Runtime.Ui, System.Int32, in Spica.Abstractions.Rect, Spica.Abstractions.TextStyle) -> System.Void
 M Spica.Runtime.NumberWidgets.TextNumber(ref Spica.Runtime.Ui, System.Double, in Spica.Abstractions.Rect, Spica.Abstractions.TextStyle, System.String) -> System.Void
@@ -1316,7 +1327,7 @@ M Spica.Runtime.TextHandler.AppendLiteral(System.String) -> System.Void
 M Spica.Runtime.TextLayer.Add(System.String, in Spica.Abstractions.Rect, System.Int32, System.Int32, System.Single) -> System.Void
 M Spica.Runtime.TextLayer.Clear() -> System.Void
 M Spica.Runtime.TextLayer.HitTest(System.Single, System.Single, out System.Int32, out System.Int32) -> System.Boolean
-M Spica.Runtime.TextLayout.IsCjk(System.Char) -> System.Boolean
+M Spica.Runtime.TextLayout.IsCjk(System.Int32) -> System.Boolean
 M Spica.Runtime.TextLayout.Wrap(Spica.Abstractions.GlyphTable, System.ReadOnlySpan<System.Char>, System.Single, System.Single, System.Single, System.Span<Spica.Runtime.TextLayout+Line>) -> System.Int32
 M Spica.Runtime.TextLayoutCache.Clear() -> System.Void
 M Spica.Runtime.TextLayoutCache.Wrap(Spica.Abstractions.GlyphTable, System.ReadOnlySpan<System.Char>, System.Single, System.Single, System.Single, System.Span<Spica.Runtime.TextLayout+Line>) -> System.Int32
@@ -1617,6 +1628,7 @@ M Spica.Widgets.TitleBarScope.Dispose() -> System.Void
 M Spica.Widgets.TitleBarScope.LeftButton(System.Int32, System.Single) -> Spica.Abstractions.Rect
 M Spica.Widgets.TitleBarScope.RightButton(System.Int32, System.Single) -> Spica.Abstractions.Rect
 M Spica.Widgets.TitleBarWidgets.CaptionButton(ref Spica.Runtime.Ui, System.String, Spica.Abstractions.IconId, in Spica.Abstractions.Rect) -> System.Boolean
+M Spica.Widgets.TitleBarWidgets.CaptionButton(ref Spica.Runtime.Ui, System.String, Spica.Abstractions.IconId, in Spica.Abstractions.Rect, Spica.Runtime.CaptionButtonKind) -> System.Boolean
 M Spica.Widgets.TitleBarWidgets.TitleBar(ref Spica.Runtime.Ui, System.Single) -> Spica.Widgets.TitleBarScope
 M Spica.Widgets.TitleBarWidgets.TitleBar(ref Spica.Runtime.Ui, in Spica.Abstractions.Rect) -> Spica.Widgets.TitleBarScope
 M Spica.Widgets.ValueWidgets.AnimValue(ref Spica.Runtime.Ui, System.Int32, System.Single, System.Single) -> System.Single
@@ -2345,7 +2357,6 @@ T Spica.Abstractions.MenuStyle
 T Spica.Abstractions.Metrics
 T Spica.Abstractions.ModalStyle
 T Spica.Abstractions.Motion
-T Spica.Abstractions.NativeLoader
 T Spica.Abstractions.NavStyle
 T Spica.Abstractions.NavTokens
 T Spica.Abstractions.NineSlice
@@ -2407,6 +2418,7 @@ T Spica.Render.ImageAtlas
 T Spica.Render.PngImage
 T Spica.Render.Sdl.SdlRenderBackend
 T Spica.Render.StyleAtlas
+T Spica.Runtime.CaptionButtonKind
 T Spica.Runtime.ClipScope
 T Spica.Runtime.ClipSpan
 T Spica.Runtime.CodePointShaper

@@ -1,19 +1,11 @@
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Spica.Abstractions;
-using Spica.Runtime;
 
-namespace Spica.Platform;
+namespace Spica.Native.Sdl;
 
 internal static unsafe class Sdl
 {
-    // 模块初始化器保证第一次 P/Invoke 前注册解析器 CA2255
-#pragma warning disable CA2255
-    [ModuleInitializer]
-    internal static void RegisterNativeLoader() => NativeLoader.Register(typeof(Sdl).Assembly);
-#pragma warning restore CA2255
-
     internal const string Lib = "SDL3";
 
     internal const uint InitVideo = 0x00000020u;
@@ -148,6 +140,12 @@ internal static unsafe class Sdl
     }
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern uint SDL_GetPrimaryDisplay();
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern float SDL_GetDisplayContentScale(uint displayId);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern uint SDL_GetDisplayForWindow(nint window);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -250,7 +248,13 @@ internal static unsafe class Sdl
     internal static extern void SDL_MaximizeWindow(nint window);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void SDL_MinimizeWindow(nint window);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern void SDL_RestoreWindow(nint window);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern bool SDL_PushEvent(Event* ev);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern ulong SDL_GetWindowFlags(nint window);

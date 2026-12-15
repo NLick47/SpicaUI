@@ -23,6 +23,7 @@ internal static partial class Program
         ("text/handler-format", TextHandlerFormatting),
         ("text/handler-growth", TextHandlerGrowth),
         ("text/format", TextFormatChecks),
+        ("text/unicode", UnicodeTextChecks),
         ("text/api-alloc", TextApiZeroAllocation),
         ("text/handler-coverage", HandlerCoverageChecks),
         ("anim/ease", EaseSmoothing),

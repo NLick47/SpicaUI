@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Spica.Platform.Fonts</RootNamespace>
+    <AssemblyName>Spica.Platform.Fonts</AssemblyName>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Spica.Native.Sdl/Spica.Native.Sdl.csproj" />
+  </ItemGroup>
+</Project>

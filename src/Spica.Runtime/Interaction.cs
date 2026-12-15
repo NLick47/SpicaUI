@@ -83,6 +83,9 @@ public static class Interaction
         // 否则同一帧 hover/press/click 会被推进两次
         if (ctx.MeasureOnly) return default;
 
+        // 标题栏里的普通控件也算交互区，Windows 覆盖标题栏据此把 HTCAPTION 让出来
+        ctx.Chrome.AddInteractiveRegion(r);
+
         if (UiProbe.Enabled) ctx.Probe.Hit(id, in r);
 
         var input = ctx.Input;

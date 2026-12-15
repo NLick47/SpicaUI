@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using Spica.Abstractions;
 using Spica.Runtime;
+using Spica.Native.Sdl;
 
 namespace Spica.Platform;
 
@@ -81,6 +82,15 @@ internal abstract unsafe class LinuxWindowChrome : IWindowChrome
     {
         if ((Sdl.SDL_GetWindowFlags(SdlWindow) & Sdl.WindowMaximized) != 0) Sdl.SDL_RestoreWindow(SdlWindow);
         else Sdl.SDL_MaximizeWindow(SdlWindow);
+    }
+
+    public void Minimize() => Sdl.SDL_MinimizeWindow(SdlWindow);
+
+    public void Close()
+    {
+        Sdl.Event ev = default;
+        ev.Type = (uint)Sdl.EventQuit;
+        Sdl.SDL_PushEvent(&ev);
     }
 
     protected abstract void MoveResize(int direction);

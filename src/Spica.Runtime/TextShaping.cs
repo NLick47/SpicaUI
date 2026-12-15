@@ -50,13 +50,19 @@ public sealed class CodePointShaper : ITextShaper
         if (glyphs is null) return 0;
 
         int count = 0;
-        for (int i = 0; i < text.Length && count < output.Length; i++)
+        int i = 0;
+        while (i < text.Length && count < output.Length)
         {
-            int cp = text[i];
+            int start = i;
+            int cp = TextLayout.NextCodepoint(text, i, out int step);
+            i += step;
             float advance = glyphs.ResolveAdvance(cp) * residual;
-            if (i + 1 < text.Length)
-                advance += request.LetterSpacing + glyphs.GetKern(cp, text[i + 1]) * residual;
-            output[count++] = new ShapedGlyph(i, cp, advance);
+            if (i < text.Length)
+            {
+                int next = TextLayout.PeekCodepoint(text, i);
+                advance += request.LetterSpacing + glyphs.GetKern(cp, next) * residual;
+            }
+            output[count++] = new ShapedGlyph(start, cp, advance);
         }
         return count;
     }

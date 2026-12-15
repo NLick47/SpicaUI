@@ -1,18 +1,11 @@
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Spica.Abstractions;
 
-namespace Spica.Render.Sdl;
+namespace Spica.Native.Sdl;
 
 internal static unsafe class SdlTextures
 {
-    // 模块初始化器保证解析器在本程序集第一次 P/Invoke 前注册（CA2255 的豁免理由）。
-#pragma warning disable CA2255
-    [ModuleInitializer]
-    internal static void RegisterNativeLoader() => NativeLoader.Register(typeof(SdlTextures).Assembly);
-#pragma warning restore CA2255
-
     internal const string Lib = "SDL3";
 
     internal const uint PixelFormatRGBA8888 = 0x16462004u;

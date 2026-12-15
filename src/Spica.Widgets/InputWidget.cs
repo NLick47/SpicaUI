@@ -101,34 +101,63 @@ public static class InputWidget
                     if (TextEditing.HasSelection(ctx)) value = TextEditing.DeleteSelection(ctx, value);
                     else if (ctx.CaretPos > 0)
                     {
-                        value = value.Remove(ctx.CaretPos - 1, 1);
-                        ctx.CaretPos--;
-                        ctx.SelectionStart = ctx.CaretPos;
+                        int start = ctx.CaretPos - 1;
+                        if (start > 0 && char.IsLowSurrogate(value[start]) && char.IsHighSurrogate(value[start - 1]))
+                            start--;
+                        value = value.Remove(start, ctx.CaretPos - start);
+                        ctx.CaretPos = start;
+                        ctx.SelectionStart = start;
                     }
                 }
                 else if (input.DeletePressed)
                 {
                     if (TextEditing.HasSelection(ctx)) value = TextEditing.DeleteSelection(ctx, value);
-                    else if (ctx.CaretPos < value.Length) value = value.Remove(ctx.CaretPos, 1);
+                    else if (ctx.CaretPos < value.Length)
+                    {
+                        int count = char.IsHighSurrogate(value[ctx.CaretPos])
+                            && ctx.CaretPos + 1 < value.Length
+                            && char.IsLowSurrogate(value[ctx.CaretPos + 1]) ? 2 : 1;
+                        value = value.Remove(ctx.CaretPos, count);
+                    }
                 }
                 else if (input.LeftPressedKey)
                 {
                     if (input.ShiftDown)
                     {
-                        if (ctx.CaretPos > 0) ctx.CaretPos--;
+                        if (ctx.CaretPos > 0)
+                        {
+                            ctx.CaretPos--;
+                            if (ctx.CaretPos > 0 && char.IsLowSurrogate(value[ctx.CaretPos])
+                                && char.IsHighSurrogate(value[ctx.CaretPos - 1])) ctx.CaretPos--;
+                        }
                     }
                     else if (TextEditing.HasSelection(ctx)) ctx.CaretPos = TextEditing.SelStart(ctx);
-                    else if (ctx.CaretPos > 0) ctx.CaretPos--;
+                    else if (ctx.CaretPos > 0)
+                    {
+                        ctx.CaretPos--;
+                        if (ctx.CaretPos > 0 && char.IsLowSurrogate(value[ctx.CaretPos])
+                            && char.IsHighSurrogate(value[ctx.CaretPos - 1])) ctx.CaretPos--;
+                    }
                     if (!input.ShiftDown) ctx.SelectionStart = ctx.CaretPos;
                 }
                 else if (input.RightPressedKey)
                 {
                     if (input.ShiftDown)
                     {
-                        if (ctx.CaretPos < value.Length) ctx.CaretPos++;
+                        if (ctx.CaretPos < value.Length)
+                        {
+                            ctx.CaretPos++;
+                            if (ctx.CaretPos < value.Length && char.IsLowSurrogate(value[ctx.CaretPos])
+                                && char.IsHighSurrogate(value[ctx.CaretPos - 1])) ctx.CaretPos++;
+                        }
                     }
                     else if (TextEditing.HasSelection(ctx)) ctx.CaretPos = TextEditing.SelEnd(ctx);
-                    else if (ctx.CaretPos < value.Length) ctx.CaretPos++;
+                    else if (ctx.CaretPos < value.Length)
+                    {
+                        ctx.CaretPos++;
+                        if (ctx.CaretPos < value.Length && char.IsLowSurrogate(value[ctx.CaretPos])
+                            && char.IsHighSurrogate(value[ctx.CaretPos - 1])) ctx.CaretPos++;
+                    }
                     if (!input.ShiftDown) ctx.SelectionStart = ctx.CaretPos;
                 }
                 else if (input.HomePressed)

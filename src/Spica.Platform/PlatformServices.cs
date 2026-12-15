@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 
 using Spica.Runtime;
+using Spica.Native.Sdl;
 namespace Spica.Platform;
 
 public sealed unsafe class PlatformServices : IPlatformServices, IDisposable
@@ -37,7 +38,7 @@ public sealed unsafe class PlatformServices : IPlatformServices, IDisposable
         _ => ColorScheme.Unknown,
     };
 
-    public bool ReduceMotion => false;
+    public bool ReduceMotion => PlatformBackends.Current.ReduceMotion;
 
     public bool TryGetClipboardText(out string text)
     {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Spica.Platform.Fonts;
 
 namespace Spica.Text;
 
@@ -17,23 +18,7 @@ public static class FontLocator
         if (!string.IsNullOrWhiteSpace(overridePath))
             return File.Exists(overridePath) ? overridePath : null;
 
-        string[] candidates = OperatingSystem.IsMacOS() ? new[]
-        {
-            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
-            "/System/Library/Fonts/PingFang Semibold.ttc",
-            "/System/Library/Fonts/HelveticaBold.ttc",
-        } : OperatingSystem.IsWindows() ? new[]
-        {
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "msyhbd.ttc"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "arialbd.ttf"),
-        } : new[]
-        {
-            "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        };
-
-        foreach (string path in candidates)
+        foreach (string path in PlatformFonts.BoldCandidates())
             if (!string.IsNullOrEmpty(path) && File.Exists(path)) return path;
         return ScanBest(bold: true);
     }
@@ -47,36 +32,12 @@ public static class FontLocator
 
         void Add(string path)
         {
-            if (!File.Exists(path)) return;
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
             if (string.Equals(path, primary, StringComparison.Ordinal)) return;
             if (!list.Contains(path)) list.Add(path);
         }
 
-        if (OperatingSystem.IsMacOS())
-        {
-            Add("/System/Library/Fonts/Supplemental/Arial Unicode.ttf");
-            Add("/System/Library/Fonts/PingFang.ttc");
-            Add("/System/Library/Fonts/Supplemental/Songti.ttc");
-            Add("/System/Library/Fonts/Supplemental/Arial.ttf");
-        }
-        else if (OperatingSystem.IsWindows())
-        {
-            string fonts = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
-            if (!string.IsNullOrEmpty(fonts))
-            {
-                Add(Path.Combine(fonts, "msyh.ttc"));
-                Add(Path.Combine(fonts, "simhei.ttf"));
-                Add(Path.Combine(fonts, "segoeui.ttf"));
-                Add(Path.Combine(fonts, "arial.ttf"));
-            }
-        }
-        else
-        {
-            Add("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc");
-            Add("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc");
-            Add("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc");
-            Add("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
-        }
+        foreach (string path in PlatformFonts.FallbackCandidates()) Add(path);
 
         return _cachedAll = list.ToArray();
     }
@@ -93,40 +54,7 @@ public static class FontLocator
             return _cached = overridePath;
         }
 
-        var candidates = new List<string>();
-        if (OperatingSystem.IsMacOS())
-        {
-            candidates.Add("/System/Library/Fonts/Supplemental/Arial Unicode.ttf");
-            candidates.Add("/System/Library/Fonts/PingFang.ttc");
-            candidates.Add("/System/Library/Fonts/STHeiti Light.ttc");
-            candidates.Add("/System/Library/Fonts/Supplemental/Songti.ttc");
-            candidates.Add("/System/Library/Fonts/Helvetica.ttc");
-            candidates.Add("/System/Library/Fonts/Supplemental/Arial.ttf");
-        }
-        else if (OperatingSystem.IsWindows())
-        {
-            string fonts = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
-            if (!string.IsNullOrEmpty(fonts))
-            {
-                candidates.Add(Path.Combine(fonts, "msyh.ttc"));
-                candidates.Add(Path.Combine(fonts, "msyhbd.ttc"));
-                candidates.Add(Path.Combine(fonts, "simhei.ttf"));
-                candidates.Add(Path.Combine(fonts, "simsun.ttc"));
-                candidates.Add(Path.Combine(fonts, "segoeui.ttf"));
-                candidates.Add(Path.Combine(fonts, "arial.ttf"));
-            }
-        }
-        else
-        {
-            candidates.Add("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc");
-            candidates.Add("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc");
-            candidates.Add("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc");
-            candidates.Add("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc");
-            candidates.Add("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc");
-            candidates.Add("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
-            candidates.Add("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf");
-        }
-
+        string[] candidates = PlatformFonts.PrimaryCandidates();
         foreach (string path in candidates)
         {
             if (File.Exists(path)) return _cached = path;
@@ -145,7 +73,7 @@ public static class FontLocator
         string? best = null;
         int bestScore = 0;
 
-        foreach (string root in SearchRoots())
+        foreach (string root in PlatformFonts.SearchRoots())
         {
             if (!Directory.Exists(root)) continue;
             try
@@ -163,15 +91,6 @@ public static class FontLocator
             catch (UnauthorizedAccessException) { }
         }
         return best;
-    }
-
-    private static IEnumerable<string> SearchRoots()
-    {
-        yield return "/usr/share/fonts";
-        yield return "/usr/local/share/fonts";
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        yield return Path.Combine(home, ".fonts");
-        yield return Path.Combine(home, ".local", "share", "fonts");
     }
 
     private static int Score(string fileName, bool bold)

@@ -5,6 +5,7 @@
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Spica.Platform.Fonts/Spica.Platform.Fonts.csproj" />
     <ProjectReference Include="../Spica.Abstractions/Spica.Abstractions.csproj" />
     <ProjectReference Include="../Spica.Runtime/Spica.Runtime.csproj" />
     <ProjectReference Include="../Spica.Render/Spica.Render.csproj" />

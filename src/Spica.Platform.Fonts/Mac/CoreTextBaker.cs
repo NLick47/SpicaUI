@@ -1,20 +1,22 @@
 using System;
-using Spica.Abstractions;
 
-namespace Spica.Text;
+namespace Spica.Platform.Fonts;
 
 // 透明底白字会被 CG 判为浅字深底，墨量少 13.5%
 // 铺不透明白底黑字取 255-R，避开 smoothing 开关
-internal sealed unsafe class CoreTextBaker : IDisposable
+internal sealed unsafe class CoreTextBaker : IFontRasterizer
 {
     private readonly nint _font;
     private nint _colorSpace;
     private readonly int _ascent;
     private readonly int _lineHeight;
 
-    internal nint Font => _font;
-    internal int Ascent => _ascent;
-    internal int LineHeight => _lineHeight;
+    public int Ascent => _ascent;
+    public int LineHeight => _lineHeight;
+
+    public bool SupportsPhases => true;
+
+    public bool SupportsKerning => false;
 
     public CoreTextBaker(string fontPath, float size)
     {
@@ -54,27 +56,42 @@ internal sealed unsafe class CoreTextBaker : IDisposable
         _lineHeight = (int)Math.Ceiling(_ascent + descent + leading);
     }
 
-    internal bool HasGlyph(int codepoint, out ushort glyph)
+    public bool HasGlyph(int codepoint, out int glyph)
     {
         glyph = 0;
-        if (codepoint < 0 || codepoint > 0xFFFF) return false;
-        ushort ch = (ushort)codepoint;
-        ushort g = 0;
-        byte ok = CoreText.CTFontGetGlyphsForCharacters(_font, &ch, &g, 1);
-        glyph = g;
-        return ok != 0 && g != 0;
+        if (codepoint < 0 || codepoint > 0x10FFFF) return false;
+        if (codepoint <= 0xFFFF)
+        {
+            ushort ch = (ushort)codepoint;
+            ushort g = 0;
+            byte ok = CoreText.CTFontGetGlyphsForCharacters(_font, &ch, &g, 1);
+            glyph = g;
+            return ok != 0 && g != 0;
+        }
+
+        ushort* chars = stackalloc ushort[2];
+        ushort* glyphs = stackalloc ushort[2];
+        int v = codepoint - 0x10000;
+        chars[0] = (ushort)(0xD800 + (v >> 10));
+        chars[1] = (ushort)(0xDC00 + (v & 0x3FF));
+        glyphs[0] = glyphs[1] = 0;
+        byte okPair = CoreText.CTFontGetGlyphsForCharacters(_font, chars, glyphs, 2);
+        glyph = glyphs[0];
+        return okPair != 0 && glyphs[0] != 0;
     }
 
-    internal float Advance(ushort glyph)
+    public float Advance(int glyph)
     {
+        ushort g = (ushort)glyph;
         CoreText.CGSize adv = default;
-        CoreText.CTFontGetAdvancesForGlyphs(_font, CoreText.Horizontal, &glyph, &adv, 1);
+        CoreText.CTFontGetAdvancesForGlyphs(_font, CoreText.Horizontal, &g, &adv, 1);
         return (float)adv.Width;
     }
 
-    internal bool Rasterize(ushort glyph, out byte[] alpha, out int width, out int height,
+    public bool Rasterize(int glyphKey, out byte[] alpha, out int width, out int height,
         out float bearingX, out float bearingY, int phase = 0)
     {
+        ushort glyph = (ushort)glyphKey;
         alpha = Array.Empty<byte>();
         width = height = 0;
         bearingX = bearingY = 0f;
@@ -154,6 +171,14 @@ internal sealed unsafe class CoreTextBaker : IDisposable
         {
             if (ctx != 0) CoreText.ReleaseContext(ctx);
         }
+    }
+
+    public bool TryGetKerning(int leftCodepoint, int rightCodepoint, out int kerning)
+    {
+        _ = leftCodepoint;
+        _ = rightCodepoint;
+        kerning = 0;
+        return false;
     }
 
     public void Dispose()

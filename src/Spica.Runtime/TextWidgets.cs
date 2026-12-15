@@ -95,12 +95,17 @@ public static class TextWidgets
                 float baseline = firstBaseline + li * lineStep;
                 float penX = lineX;
 
-                for (int k = 0; k < span.Length; k++)
+                int k = 0;
+                while (k < span.Length)
                 {
-                    char ch = span[k];
+                    int cpStart = k;
+                    int ch = TextLayout.NextCodepoint(span, k, out int step);
+                    k += step;
                     if (ch == '\r') continue;
 
-                    int index = line.Start + k;
+                    int index = line.Start + cpStart;
+                    bool hasNext = k < span.Length;
+                    int nextCh = hasNext ? TextLayout.PeekCodepoint(span, k) : 0;
 
                     // 先烘再选字形，否则调用顺序会改变结果
                     if (!glyphs!.Get(ch).IsBaked && !glyphs.Get(ch).Missing) glyphs.TryGetBaked(ch);
@@ -109,7 +114,7 @@ public static class TextWidgets
                     if (!font.Get(ch).IsBaked && !font.TryGetBaked(ch))
                     {
                         penX += font.ResolveAdvance(ch) * gs;
-                        if (k + 1 < span.Length) penX += style.LetterSpacing;
+                        if (hasNext) penX += style.LetterSpacing;
                         continue;
                     }
                     font = font.ResolveFor(ch);
@@ -120,8 +125,8 @@ public static class TextWidgets
                     if (!gl.IsBaked)
                     {
                         penX += gl.Advance * gs;
-                        if (k + 1 < span.Length) penX += style.LetterSpacing;
-                        if (k + 1 < span.Length) penX += font.GetKern(ch, span[k + 1]) * gs;
+                        if (hasNext) penX += style.LetterSpacing;
+                        if (hasNext) penX += font.GetKern(ch, nextCh) * gs;
                         continue;
                     }
 
@@ -160,9 +165,8 @@ public static class TextWidgets
                     DrawGlyphQuad(ref ui, gl, gx, gy, gs, color);
 
                     penX += gl.Advance * gs;
-                    if (k + 1 < span.Length) penX += style.LetterSpacing;
-                    if (k + 1 < span.Length)
-                        penX += font.GetKern(ch, span[k + 1]) * gs;
+                    if (hasNext) penX += style.LetterSpacing;
+                    if (hasNext) penX += font.GetKern(ch, nextCh) * gs;
                 }
                 if (style.Underline || style.Strike)
                 {

@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using Spica.Abstractions;
 using Spica.Hosting;
 using Spica.Runtime;
@@ -45,42 +44,25 @@ internal sealed class GalleryApp : IHostedApp
 
     public bool ContentReady => true;
 
-    public void Setup(HostServices services)
-    {
-        // Arial Bold 没有中文字形，中文标题会退回常规体
-        if (OperatingSystem.IsMacOS() && Environment.GetEnvironmentVariable("SPICA_BOLD_FONT_PATH") is null)
-        {
-            string[] candidates =
-            [
-                "/System/Library/Fonts/PingFang Semibold.ttc",
-                "/System/Library/Fonts/STHeiti Medium.ttc",
-            ];
-            foreach (string path in candidates)
-            {
-                if (!File.Exists(path)) continue;
-                Environment.SetEnvironmentVariable("SPICA_BOLD_FONT_PATH", path);
-                break;
-            }
-        }
-    }
+    public void Setup(HostServices services) => _ = services;
 
     // 字体配方：按像素密度重建时烘哪些字号、哪些字符集；Dispose 与图集回收由主机负责
     public FontSession BuildFonts(in FontRecipeContext recipe)
     {
         float scale = recipe.Dpi <= 0f ? 1f : recipe.Dpi;
 
-        var baker = new FontBaker(recipe.Atlas, recipe.FontPath, 14f, 65536, recipe.PhaseCount);
+        var baker = new FontBaker(recipe.Atlas, recipe.FontPath, 14f, GlyphTable.UnicodeCapacity, recipe.PhaseCount);
         baker.BakeRange(32, 126);
         baker.BakeText(recipe.Text);
         baker.EnableOnDemand();
 
-        var bakery = new FontBakery(recipe.Atlas, recipe.FontPath, recipe.Text, 65536, recipe.PhaseCount);
+        var bakery = new FontBakery(recipe.Atlas, recipe.FontPath, recipe.Text, GlyphTable.UnicodeCapacity, recipe.PhaseCount);
         // 小字号承担列表和正文，整套烘；22/28 只画标题，只烘高频字，别把字形区挤满
         foreach (float size in GalleryTheme.Type.Sizes)
             bakery.Bake(size * scale, size < 18f ? recipe.Text : recipe.CoreText);
 
         string[] chain = FontLocator.ResolveAll();
-        for (int i = 1; i < chain.Length && i < 4; i++)
+        for (int i = 1; i < chain.Length; i++)
             bakery.BakeFallback(chain[i], 14f * scale, bakeCharset: false);
 
         var fonts = new FontSet(baker.Table);
@@ -89,7 +71,7 @@ internal sealed class GalleryApp : IHostedApp
         FontBakery? bold = null;
         if (recipe.BoldFontPath is { } boldPath)
         {
-            bold = new FontBakery(recipe.Atlas, boldPath, recipe.Text, 65536, recipe.PhaseCount, isBold: true);
+            bold = new FontBakery(recipe.Atlas, boldPath, recipe.Text, GlyphTable.UnicodeCapacity, recipe.PhaseCount, isBold: true);
             if (bold.Bake(14f * scale, bakeCharset: false) is not null)
             {
                 fonts.SetBoldFactory(size =>

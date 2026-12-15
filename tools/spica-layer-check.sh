@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# 分层门禁：约束各程序集的引用方向，防止内核与控件库重新长在一起。
+# 分层门禁：约束各程序集的引用方向与平台代码位置，防止内核和平台细节重新长在一起。
 #
 # 允许的依赖：
 #   Abstractions → （无）
+#   Native.Sdl   → （无）
 #   Runtime      → Abstractions
 #   Widgets      → Abstractions, Runtime
 #   Render       → Abstractions, Runtime
-#   Render.Sdl   → Abstractions
-#   Platform     → Abstractions, Runtime
+#   Render.Sdl   → Abstractions, Native.Sdl
+#   Platform     → Abstractions, Runtime, Native.Sdl
+#   Platform.Fonts → Native.Sdl
 #   Hosting      → Abstractions, Runtime, Render, Render.Sdl, Platform, Text
 #   Recording    → Hosting, Runtime
-#   Text         → Abstractions, Runtime, Render
+#   Text         → Abstractions, Runtime, Render, Platform.Fonts
 # 任何上层都不得引用 Widgets；内核与契约层不得反向引用。
+# 平台判断和原生绑定只允许出现在 Platform / Native.Sdl，其余项目保持 OS 无关。
 #
 # 注意：macOS 自带 bash 3.2 不支持关联数组，这里用 case 逐个判断。
 set -uo pipefail
@@ -23,19 +26,21 @@ failed=0
 allowed_refs() {
   case "$1" in
     Spica.Abstractions) echo "" ;;
+    Spica.Native.Sdl) echo "" ;;
     Spica.Runtime) echo "Spica.Abstractions" ;;
     Spica.Widgets) echo "Spica.Abstractions Spica.Runtime" ;;
     Spica.Render) echo "Spica.Abstractions Spica.Runtime" ;;
-    Spica.Render.Sdl) echo "Spica.Abstractions" ;;
-    Spica.Platform) echo "Spica.Abstractions Spica.Runtime" ;;
+    Spica.Render.Sdl) echo "Spica.Abstractions Spica.Native.Sdl" ;;
+    Spica.Platform) echo "Spica.Abstractions Spica.Runtime Spica.Native.Sdl" ;;
+    Spica.Platform.Fonts) echo "Spica.Native.Sdl" ;;
     Spica.Hosting) echo "Spica.Abstractions Spica.Runtime Spica.Render Spica.Render.Sdl Spica.Platform Spica.Text" ;;
     Spica.Recording) echo "Spica.Hosting Spica.Runtime" ;;
-    Spica.Text) echo "Spica.Abstractions Spica.Runtime Spica.Render" ;;
+    Spica.Text) echo "Spica.Abstractions Spica.Runtime Spica.Render Spica.Platform.Fonts" ;;
     *) echo "__unknown__" ;;
   esac
 }
 
-projects="Spica.Abstractions Spica.Runtime Spica.Widgets Spica.Render Spica.Render.Sdl Spica.Platform Spica.Hosting Spica.Recording Spica.Text"
+projects="Spica.Abstractions Spica.Native.Sdl Spica.Runtime Spica.Widgets Spica.Render Spica.Render.Sdl Spica.Platform Spica.Platform.Fonts Spica.Hosting Spica.Recording Spica.Text"
 
 for project in $projects; do
   csproj="src/$project/$project.csproj"
@@ -66,6 +71,28 @@ stale=$(grep -rn "Spica\.Core" src tests --include="*.cs" --include="*.csproj" 2
 if [ -n "$stale" ]; then
   echo "[layer] stale Spica.Core reference found"
   echo "$stale"
+  failed=1
+fi
+
+# 原生绑定只允许出现在 Native.Sdl 和 Platform 的平台适配层
+interop=$(grep -rnE "DllImport|LibraryImport|UnmanagedCallersOnly" src --include="*.cs" 2>/dev/null \
+          | sed 's#\\#/#g' \
+          | grep -v -E '(^|/)(bin|obj)/' \
+          | grep -v -E '^src/Spica\.(Native\.Sdl|Platform|Platform\.Fonts)/' | head -5)
+if [ -n "$interop" ]; then
+  echo "[layer] native bindings outside Spica.Native.Sdl / Spica.Platform / Spica.Platform.Fonts:"
+  echo "$interop"
+  failed=1
+fi
+
+# 操作系统判断只允许出现在 Native.Sdl 和 Platform 的平台实现里
+osleaks=$(grep -rn "OperatingSystem\.Is" src --include="*.cs" 2>/dev/null \
+          | sed 's#\\#/#g' \
+          | grep -v -E '(^|/)(bin|obj)/' \
+          | grep -v -E '^src/Spica\.(Native\.Sdl|Platform|Platform\.Fonts)/' | head -5)
+if [ -n "$osleaks" ]; then
+  echo "[layer] OS checks outside Spica.Native.Sdl / Spica.Platform / Spica.Platform.Fonts:"
+  echo "$osleaks"
   failed=1
 fi
 

@@ -1,7 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 
-namespace Spica.Text;
+namespace Spica.Platform.Fonts;
 
 internal static unsafe class CoreText
 {

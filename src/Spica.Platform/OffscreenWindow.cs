@@ -4,6 +4,7 @@ using System.Text;
 using Spica.Abstractions;
 
 using Spica.Runtime;
+using Spica.Native.Sdl;
 namespace Spica.Platform;
 
 public enum HeadlessRendering

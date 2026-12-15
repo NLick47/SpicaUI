@@ -4,15 +4,22 @@ using System.Text;
 using Spica.Abstractions;
 
 using Spica.Runtime;
+using Spica.Native.Sdl;
 namespace Spica.Platform;
 
 public sealed unsafe class Window : IUiWindow
 {
+    private readonly PlatformBackend _backend = PlatformBackends.Current;
     private nint _window;
     private nint _renderer;
     private ulong _freq;
     private ulong _startCounter;
     private bool _textInputActive;
+    private readonly bool _lowDpi;
+    private readonly int _minWidth;
+    private readonly int _minHeight;
+    private int _appliedMinW;
+    private int _appliedMinH;
 
     public nint Renderer => _renderer;
     public int LogicalWidth { get; private set; }
@@ -32,43 +39,43 @@ public sealed unsafe class Window : IUiWindow
 
     public Window(string title, int width, int height, int minWidth = 0, int minHeight = 0)
     {
-        // SDL 默认把 macOS 的惯性滚动关掉，触摸板抬手后内容会立刻停住
-        if (OperatingSystem.IsMacOS())
-        {
-            byte* hintName = Utf8("SDL_MAC_SCROLL_MOMENTUM");
-            byte* hintValue = Utf8("1");
-            Sdl.SDL_SetHint(hintName, hintValue);
-            Marshal.FreeHGlobal((nint)hintName);
-            Marshal.FreeHGlobal((nint)hintValue);
-        }
+        _backend.ConfigureHints();
 
         if (!Sdl.SDL_Init(Sdl.InitVideo))
             throw new InvalidOperationException("SDL_Init failed");
 
         // 让 macOS 直接分配 2x drawable，先画 1x 再放大会模糊
         // SPICA_LOWDPI=1 仅用于对比诊断
-        bool lowDpi = Environment.GetEnvironmentVariable("SPICA_LOWDPI") is not null;
-        uint flags = Sdl.WindowResizable | (lowDpi ? 0u : Sdl.WindowHighPixelDensity);
+        _lowDpi = Environment.GetEnvironmentVariable("SPICA_LOWDPI") is not null;
+        uint flags = Sdl.WindowResizable | (_lowDpi ? 0u : Sdl.WindowHighPixelDensity);
+
+        // Windows 的 SDL 窗口尺寸是物理像素：按显示器缩放把逻辑尺寸换成物理尺寸创建
+        float initialScale = _backend.CreateWindowScale(_lowDpi);
+        int createW = _backend.UsesPixelWindowCoordinates
+            ? Math.Max(1, (int)MathF.Round(width * initialScale))
+            : width;
+        int createH = _backend.UsesPixelWindowCoordinates
+            ? Math.Max(1, (int)MathF.Round(height * initialScale))
+            : height;
+
         byte* titlePtr = Utf8(title);
-        _window = Sdl.SDL_CreateWindow(titlePtr, width, height, flags);
+        _window = Sdl.SDL_CreateWindow(titlePtr, createW, createH, flags);
         Marshal.FreeHGlobal((nint)titlePtr);
         if (_window == 0) throw new InvalidOperationException("SDL_CreateWindow failed");
-        if (minWidth > 0 || minHeight > 0)
-            Sdl.SDL_SetWindowMinimumSize(_window, Math.Max(1, minWidth), Math.Max(1, minHeight));
+        _minWidth = Math.Max(0, minWidth);
+        _minHeight = Math.Max(0, minHeight);
 
         _renderer = Sdl.SDL_CreateRenderer(_window, null);
         if (_renderer == 0) throw new InvalidOperationException("SDL_CreateRenderer failed");
 
-        Chrome = OperatingSystem.IsMacOS()
-            ? MacWindowChrome.TryCreate(_window, RefreshSize) ?? NullWindowChrome.Instance
-            : OperatingSystem.IsLinux()
-                ? LinuxWindowChrome.Create(_window, RefreshSize)
-                : NullWindowChrome.Instance;
+        Chrome = _backend.CreateChrome(_window, RefreshSize,
+            () => DpiScale, () => LogicalWidth, () => LogicalHeight);
 
         _freq = Sdl.SDL_GetPerformanceFrequency();
         _startCounter = Sdl.SDL_GetPerformanceCounter();
 
         RefreshSize();
+        ApplyMinimumSize();
         RefreshRate = QueryRefreshRate();
     }
 
@@ -90,17 +97,43 @@ public sealed unsafe class Window : IUiWindow
         if (lw <= 0 || lh <= 0) return;
         if (pw <= 0 || ph <= 0) { pw = lw; ph = lh; }
 
-        LogicalWidth = lw;
-        LogicalHeight = lh;
-        PixelWidth = pw;
-        PixelHeight = ph;
-        DpiScale = (float)pw / lw;
-
         float displayScale = Sdl.SDL_GetWindowDisplayScale(_window);
         DisplayScale = displayScale > 0f ? displayScale : 1f;
 
+        if (_backend.UsesPixelWindowCoordinates && !_lowDpi)
+        {
+            // Windows 上 SDL 的窗口坐标是物理像素，按系统缩放折成 96dpi 逻辑坐标，
+            // 这样 125%/150% 下界面尺寸和 macOS 的点坐标一致。
+            LogicalWidth = Math.Max(1, (int)MathF.Round(pw / DisplayScale));
+            LogicalHeight = Math.Max(1, (int)MathF.Round(ph / DisplayScale));
+            PixelWidth = pw;
+            PixelHeight = ph;
+            DpiScale = (float)pw / LogicalWidth;
+            ApplyMinimumSize();
+        }
+        else
+        {
+            LogicalWidth = lw;
+            LogicalHeight = lh;
+            PixelWidth = pw;
+            PixelHeight = ph;
+            DpiScale = (float)pw / lw;
+        }
+
         Sdl.SDL_SetRenderLogicalPresentation(_renderer, LogicalWidth, LogicalHeight,
             Sdl.LogicalPresentationLetterbox);
+    }
+
+    private void ApplyMinimumSize()
+    {
+        if (_minWidth <= 0 && _minHeight <= 0) return;
+        float scale = _backend.MinimumSizeScale(DpiScale, _lowDpi);
+        int w = _minWidth > 0 ? Math.Max(1, (int)MathF.Round(_minWidth * scale)) : 1;
+        int h = _minHeight > 0 ? Math.Max(1, (int)MathF.Round(_minHeight * scale)) : 1;
+        if (w == _appliedMinW && h == _appliedMinH) return;
+        _appliedMinW = w;
+        _appliedMinH = h;
+        Sdl.SDL_SetWindowMinimumSize(_window, w, h);
     }
 
     public void SetTitle(string title)
@@ -115,6 +148,8 @@ public sealed unsafe class Window : IUiWindow
 
     public void PumpEvents(InputSnapshot input)
     {
+        // Windows 的事件坐标是物理像素，界面用的是逻辑坐标
+        float coordScale = _backend.PointerScale(DpiScale, _lowDpi);
         Sdl.Event ev;
         while (Sdl.SDL_PollEvent(&ev))
         {
@@ -141,17 +176,23 @@ public sealed unsafe class Window : IUiWindow
                     break;
 
                 case Sdl.EventMouseMotion:
-                    input.MouseX = ev.X;
-                    input.MouseY = ev.Y;
-                    input.Push(InputEvent.PointerMove(ev.X, ev.Y, input.Modifiers));
+                {
+                    float mx = ev.X * coordScale;
+                    float my = ev.Y * coordScale;
+                    input.MouseX = mx;
+                    input.MouseY = my;
+                    input.Push(InputEvent.PointerMove(mx, my, input.Modifiers));
                     break;
+                }
 
                 case Sdl.EventMouseButtonDown:
                 {
-                    input.MouseX = ev.X;
-                    input.MouseY = ev.Y;
+                    float mx = ev.X * coordScale;
+                    float my = ev.Y * coordScale;
+                    input.MouseX = mx;
+                    input.MouseY = my;
                     var button = MapButton(ev.Button);
-                    input.Push(InputEvent.PointerDown(ev.X, ev.Y, button, ev.Clicks, input.Modifiers));
+                    input.Push(InputEvent.PointerDown(mx, my, button, ev.Clicks, input.Modifiers));
                     switch (button)
                     {
                         case MouseButton.Left:
@@ -173,10 +214,12 @@ public sealed unsafe class Window : IUiWindow
 
                 case Sdl.EventMouseButtonUp:
                 {
-                    input.MouseX = ev.X;
-                    input.MouseY = ev.Y;
+                    float mx = ev.X * coordScale;
+                    float my = ev.Y * coordScale;
+                    input.MouseX = mx;
+                    input.MouseY = my;
                     var button = MapButton(ev.Button);
-                    input.Push(InputEvent.PointerUp(ev.X, ev.Y, button, input.Modifiers));
+                    input.Push(InputEvent.PointerUp(mx, my, button, input.Modifiers));
                     switch (button)
                     {
                         case MouseButton.Left:
@@ -299,7 +342,7 @@ public sealed unsafe class Window : IUiWindow
         if ((keymod & Sdl.KeymodCtrl) != 0) modifiers |= KeyModifiers.Ctrl;
         if ((keymod & Sdl.KeymodAlt) != 0) modifiers |= KeyModifiers.Alt;
         if ((keymod & Sdl.KeymodGui) != 0) modifiers |= KeyModifiers.Gui;
-        if ((keymod & (OperatingSystem.IsMacOS() ? Sdl.KeymodGui : Sdl.KeymodCtrl)) != 0)
+        if ((keymod & (PlatformBackends.Current.PrimaryModifierIsGui ? Sdl.KeymodGui : Sdl.KeymodCtrl)) != 0)
             modifiers |= KeyModifiers.Primary;
         return modifiers;
     }
@@ -387,12 +430,14 @@ public sealed unsafe class Window : IUiWindow
 
         if (_textInputActive && !input.TextInputArea.IsEmpty)
         {
+            // Windows 上 IME 候选框坐标按物理像素算
+            float areaScale = _backend.ImeAreaScale(DpiScale, _lowDpi);
             var r = new Sdl.Rect
             {
-                X = (int)input.TextInputArea.X,
-                Y = (int)input.TextInputArea.Y,
-                W = (int)input.TextInputArea.W,
-                H = (int)input.TextInputArea.H,
+                X = (int)MathF.Round(input.TextInputArea.X * areaScale),
+                Y = (int)MathF.Round(input.TextInputArea.Y * areaScale),
+                W = (int)MathF.Round(input.TextInputArea.W * areaScale),
+                H = (int)MathF.Round(input.TextInputArea.H * areaScale),
             };
             Sdl.SDL_SetTextInputArea(_window, &r, 0);
         }
@@ -410,6 +455,7 @@ public sealed unsafe class Window : IUiWindow
     // renderer 先于 window 销毁；调用方必须先 Dispose GeometryRenderer
     public void Dispose()
     {
+        if (Chrome is IDisposable disposable) disposable.Dispose();
         if (_window != 0) { Sdl.SDL_DestroyWindow(_window); _window = 0; }
         _renderer = 0;
         Sdl.SDL_Quit();

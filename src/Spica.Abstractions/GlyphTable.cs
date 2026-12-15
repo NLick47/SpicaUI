@@ -128,7 +128,14 @@ public sealed class FontSet
 
 public sealed class GlyphTable
 {
-    private readonly Glyph[] _glyphs;
+    // Unicode 标量值上限（0..0x10FFFF），字形存成 256 大小的稀疏页，非 BMP 不占稠密空间
+    public const int UnicodeCapacity = 0x110000;
+    private const int PageShift = 8;
+    private const int PageSize = 1 << PageShift;
+    private const int PageMask = PageSize - 1;
+
+    private readonly Glyph[][] _pages;
+    private readonly int _capacity;
     private static Glyph _missing;
 
     public const int PhaseCount = 4;
@@ -153,7 +160,10 @@ public sealed class GlyphTable
         int bakePhaseCount = PhaseCount, bool isBold = false)
     {
         if (codepointCapacity <= 0) throw new System.ArgumentOutOfRangeException(nameof(codepointCapacity));
-        _glyphs = new Glyph[codepointCapacity];
+        if (codepointCapacity > UnicodeCapacity)
+            throw new System.ArgumentOutOfRangeException(nameof(codepointCapacity));
+        _capacity = codepointCapacity;
+        _pages = new Glyph[(codepointCapacity + PageSize - 1) >> PageShift][];
         LineHeight = lineHeight;
         Ascent = ascent;
         Size = size;
@@ -161,12 +171,14 @@ public sealed class GlyphTable
         BakePhaseCount = System.Math.Clamp(bakePhaseCount, 1, PhaseCount);
     }
 
-    public int Capacity => _glyphs.Length;
+    public int Capacity => _capacity;
 
     public ref readonly Glyph Get(int codepoint)
     {
-        if ((uint)codepoint < (uint)_glyphs.Length) return ref _glyphs[codepoint];
-        return ref _missing;
+        if ((uint)codepoint >= (uint)_capacity) return ref _missing;
+        var page = _pages[codepoint >> PageShift];
+        if (page is null) return ref _missing;
+        return ref page[codepoint & PageMask];
     }
 
     public System.Func<int, bool>? OnDemandBaker;
@@ -192,7 +204,11 @@ public sealed class GlyphTable
     public bool TryGetBaked(int codepoint)
     {
         GlyphRecorder.Record(codepoint);
-        if ((uint)codepoint < (uint)_glyphs.Length && _glyphs[codepoint].IsBaked) return true;
+        if ((uint)codepoint < (uint)_capacity)
+        {
+            var page = _pages[codepoint >> PageShift];
+            if (page is not null && page[codepoint & PageMask].IsBaked) return true;
+        }
         var baker = OnDemandBaker;
         if (baker is not null && baker(codepoint)) return true;
 
@@ -206,50 +222,86 @@ public sealed class GlyphTable
     public GlyphTable ResolveFor(int codepoint)
     {
         GlyphRecorder.Record(codepoint);
-        if ((uint)codepoint < (uint)_glyphs.Length && _glyphs[codepoint].IsBaked) return this;
+        if ((uint)codepoint < (uint)_capacity)
+        {
+            var page = _pages[codepoint >> PageShift];
+            if (page is not null && page[codepoint & PageMask].IsBaked) return this;
+        }
         for (int i = 0; i < _fallbackCount; i++)
         {
             var f = _fallbacks![i];
-            if ((uint)codepoint < (uint)f._glyphs.Length && f._glyphs[codepoint].IsBaked) return f;
+            if ((uint)codepoint >= (uint)f._capacity) continue;
+            var page = f._pages[codepoint >> PageShift];
+            if (page is not null && page[codepoint & PageMask].IsBaked) return f;
         }
         return this;
     }
 
     public float ResolveAdvance(int codepoint)
     {
-        if ((uint)codepoint < (uint)_glyphs.Length)
+        if ((uint)codepoint < (uint)_capacity)
         {
-            ref readonly var g = ref _glyphs[codepoint];
+            var page = _pages[codepoint >> PageShift];
+            Glyph g = page is not null ? page[codepoint & PageMask] : default;
             if (g.IsBaked || (g.Advance > 0f && !g.Missing)) return g.Advance;
             // 量前先烘，否则按需字号量出 0 导致布局错位
             if (!g.Missing) TryGetBaked(codepoint);
-            if (_glyphs[codepoint].IsBaked) return _glyphs[codepoint].Advance;
+            page = _pages[codepoint >> PageShift];
+            if (page is not null && page[codepoint & PageMask].IsBaked)
+                return page[codepoint & PageMask].Advance;
         }
         for (int i = 0; i < _fallbackCount; i++)
         {
             var f = _fallbacks![i];
-            if ((uint)codepoint < (uint)f._glyphs.Length)
-            {
-                ref readonly var g = ref f._glyphs[codepoint];
-                if (g.IsBaked || (g.Advance > 0f && !g.Missing)) return g.Advance;
-                if (!g.Missing) f.TryGetBaked(codepoint);
-                if (f._glyphs[codepoint].IsBaked) return f._glyphs[codepoint].Advance;
-            }
+            if ((uint)codepoint >= (uint)f._capacity) continue;
+            var page = f._pages[codepoint >> PageShift];
+            var g = page is not null ? page[codepoint & PageMask] : default;
+            if (g.IsBaked || (g.Advance > 0f && !g.Missing)) return g.Advance;
+            if (!g.Missing) f.TryGetBaked(codepoint);
+            page = f._pages[codepoint >> PageShift];
+            if (page is not null && page[codepoint & PageMask].IsBaked)
+                return page[codepoint & PageMask].Advance;
         }
         return 0f;
     }
 
     public void Set(int codepoint, in Glyph glyph)
     {
-        if ((uint)codepoint < (uint)_glyphs.Length) _glyphs[codepoint] = glyph;
+        if ((uint)codepoint >= (uint)_capacity) return;
+        int pageIndex = codepoint >> PageShift;
+        var page = _pages[pageIndex];
+        if (page is null)
+        {
+            page = new Glyph[PageSize];
+            _pages[pageIndex] = page;
+        }
+        page[codepoint & PageMask] = glyph;
+    }
+
+    // 回收时遍历实际烘过的码位（页稀疏，避免扫完整段 Unicode）
+    public void CollectBaked(System.Collections.Generic.List<int> output)
+    {
+        for (int p = 0; p < _pages.Length; p++)
+        {
+            var page = _pages[p];
+            if (page is null) continue;
+            int baseCp = p << PageShift;
+            for (int i = 0; i < PageSize; i++)
+            {
+                int cp = baseCp + i;
+                if (cp >= _capacity) break;
+                if (page[i].IsBaked) output.Add(cp);
+            }
+        }
     }
 
     // 清掉字形，下次重新烘
     public void Clear(int codepoint)
     {
-        if ((uint)codepoint >= (uint)_glyphs.Length) return;
-        _glyphs[codepoint] = default;
-        if (_phased is null || (uint)codepoint >= PhasedCapacity) return;
+        if ((uint)codepoint >= (uint)_capacity) return;
+        var page = _pages[codepoint >> PageShift];
+        if (page is not null) page[codepoint & PageMask] = default;
+        if (_phased is null || codepoint >= PhasedCapacity) return;
         for (int phase = 0; phase < PhaseCount; phase++)
         {
             _phased[codepoint * PhaseCount + phase] = default;
@@ -261,12 +313,15 @@ public sealed class GlyphTable
     private void EnsurePhased()
     {
         if (_phased is not null) return;
-        int capacity = System.Math.Min(_glyphs.Length, PhasedCapacity);
+        int capacity = System.Math.Min(_capacity, PhasedCapacity);
         int n = capacity * PhaseCount;
         _phased = new Glyph[n];
         _phasedBaked = new bool[n];
         for (int cp = 0; cp < capacity; cp++)
-            if (_glyphs[cp].IsBaked) { _phased[cp * PhaseCount] = _glyphs[cp]; _phasedBaked[cp * PhaseCount] = true; }
+        {
+            ref readonly var g = ref Get(cp);
+            if (g.IsBaked) { _phased[cp * PhaseCount] = g; _phasedBaked[cp * PhaseCount] = true; }
+        }
     }
 
     public ref readonly Glyph GetPhase(int codepoint, int phase)
@@ -278,19 +333,19 @@ public sealed class GlyphTable
 
     public bool IsPhaseBaked(int codepoint, int phase)
     {
-        if ((uint)codepoint >= (uint)_glyphs.Length || (uint)phase >= PhaseCount) return false;
+        if ((uint)codepoint >= (uint)_capacity || (uint)phase >= PhaseCount) return false;
         if (codepoint >= PhasedCapacity || _phasedBaked is null)
-            return phase == 0 && _glyphs[codepoint].IsBaked;
+            return phase == 0 && Get(codepoint).IsBaked;
         return _phasedBaked[codepoint * PhaseCount + phase];
     }
 
     public void SetPhase(int codepoint, int phase, in Glyph glyph)
     {
-        if ((uint)codepoint >= (uint)_glyphs.Length || (uint)phase >= PhaseCount) return;
+        if ((uint)codepoint >= (uint)_capacity || (uint)phase >= PhaseCount) return;
 
         if (BakePhaseCount <= 1 || codepoint >= PhasedCapacity)
         {
-            if (phase == 0) _glyphs[codepoint] = glyph;
+            if (phase == 0) Set(codepoint, glyph);
             return;
         }
 
@@ -298,7 +353,7 @@ public sealed class GlyphTable
         int idx = codepoint * PhaseCount + phase;
         _phased![idx] = glyph;
         _phasedBaked![idx] = true;
-        if (phase == 0) _glyphs[codepoint] = glyph;
+        if (phase == 0) Set(codepoint, glyph);
     }
 
     public static int PhaseOf(float penX)
@@ -307,7 +362,7 @@ public sealed class GlyphTable
         return Math.Min(PhaseCount - 1, (int)(frac * PhaseCount + 0.5f)) & (PhaseCount - 1);
     }
 
-    private int[]? _kernKeys;
+    private long[]? _kernKeys;
     private sbyte[]? _kernValues;
     private int _kernCount;
 
@@ -321,17 +376,18 @@ public sealed class GlyphTable
 
         if (_kernKeys is null)
         {
-            _kernKeys = new int[256];
+            _kernKeys = new long[256];
             _kernValues = new sbyte[256];
         }
 
-        int key = (prev << 16) | (cur & 0xFFFF);
+        long key = ((long)(uint)prev << 32) | (uint)cur;
         if (key == 0) return;
 
         if (_kernCount * 2 >= _kernKeys.Length) GrowKern();
 
         int mask = _kernKeys.Length - 1;
-        int idx = (int)((uint)(key * 2654435761) >> 16) & mask;
+        uint hash = (uint)(key ^ (key >> 32));
+        int idx = (int)((hash * 2654435761u) >> 16) & mask;
         for (int probe = 0; probe < _kernKeys.Length; probe++)
         {
             int at = (idx + probe) & mask;
@@ -344,22 +400,23 @@ public sealed class GlyphTable
     {
         var oldKeys = _kernKeys!;
         var oldVals = _kernValues!;
-        _kernKeys = new int[oldKeys.Length * 2];
+        _kernKeys = new long[oldKeys.Length * 2];
         _kernValues = new sbyte[oldKeys.Length * 2];
         _kernCount = 0;
         for (int i = 0; i < oldKeys.Length; i++)
         {
             if (oldKeys[i] == 0) continue;
-            AddKern(oldKeys[i] >> 16, oldKeys[i] & 0xFFFF, oldVals[i]);
+            AddKern((int)(oldKeys[i] >> 32), (int)(uint)oldKeys[i], oldVals[i]);
         }
     }
 
     public int GetKern(int prev, int cur)
     {
         if (_kernKeys is null || _kernCount == 0) return 0;
-        int key = (prev << 16) | (cur & 0xFFFF);
+        long key = ((long)(uint)prev << 32) | (uint)cur;
         int mask = _kernKeys.Length - 1;
-        int idx = (int)((uint)(key * 2654435761) >> 16) & mask;
+        uint hash = (uint)(key ^ (key >> 32));
+        int idx = (int)((hash * 2654435761u) >> 16) & mask;
         for (int probe = 0; probe < _kernKeys.Length; probe++)
         {
             int at = (idx + probe) & mask;
@@ -377,19 +434,19 @@ public sealed class GlyphTable
         float w = 0f;
         int prev = 0;
         bool any = false;
-        for (int i = 0; i < text.Length; i++)
+        for (int i = 0; i < text.Length;)
         {
-            char c = text[i];
-            if (c == '\r' || c == '\n')
+            int cp = NextCodepoint(text, ref i);
+            if (cp == '\r' || cp == '\n')
             {
                 prev = 0;
                 any = false;
                 continue;
             }
-            if (prev != 0) w += GetKern(prev, c);
+            if (prev != 0) w += GetKern(prev, cp);
             if (any) w += letterSpacing;
-            w += ResolveAdvance(c);
-            prev = c;
+            w += ResolveAdvance(cp);
+            prev = cp;
             any = true;
         }
         return w;
@@ -398,18 +455,26 @@ public sealed class GlyphTable
     public float MeasureMaxLine(System.ReadOnlySpan<char> text)
     {
         float best = 0f, cur = 0f;
-        for (int i = 0; i < text.Length; i++)
+        for (int i = 0; i < text.Length;)
         {
-            char c = text[i];
-            if (c == '\n')
+            int cp = NextCodepoint(text, ref i);
+            if (cp == '\n')
             {
                 if (cur > best) best = cur;
                 cur = 0f;
                 continue;
             }
-            if (c == '\r') continue;
-            cur += ResolveAdvance(c);
+            if (cp == '\r') continue;
+            cur += ResolveAdvance(cp);
         }
         return cur > best ? cur : best;
+    }
+
+    internal static int NextCodepoint(ReadOnlySpan<char> text, ref int index)
+    {
+        char c = text[index++];
+        if (char.IsHighSurrogate(c) && index < text.Length && char.IsLowSurrogate(text[index]))
+            return char.ConvertToUtf32(c, text[index++]);
+        return c;
     }
 }

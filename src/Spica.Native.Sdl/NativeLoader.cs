@@ -4,21 +4,18 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 
-namespace Spica.Abstractions;
+namespace Spica.Native.Sdl;
 
-public static class NativeLoader
+internal static class NativeLoader
 {
-    private static readonly HashSet<Assembly> Registered = new();
     private static readonly Dictionary<string, nint> Cache = new(StringComparer.Ordinal);
 
-    public static void Register(Assembly assembly)
-    {
-        lock (Registered)
-        {
-            if (!Registered.Add(assembly)) return;
-        }
-        NativeLibrary.SetDllImportResolver(assembly, Resolve);
-    }
+    // 模块初始化器保证本程序集第一次 P/Invoke 前注册解析器 CA2255
+#pragma warning disable CA2255
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void Register()
+        => NativeLibrary.SetDllImportResolver(typeof(NativeLoader).Assembly, Resolve);
+#pragma warning restore CA2255
 
     private static nint Resolve(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
     {
@@ -62,7 +59,7 @@ public static class NativeLoader
         }
     }
 
-    public static string[] CandidateNames(string libraryName)
+    internal static string[] CandidateNames(string libraryName)
     {
         if (OperatingSystem.IsWindows()) return [libraryName + ".dll"];
         if (OperatingSystem.IsMacOS()) return [libraryName + ".dylib", "lib" + libraryName + ".dylib", libraryName];

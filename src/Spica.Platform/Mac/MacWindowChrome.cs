@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using Spica.Abstractions;
 using Spica.Runtime;
+using Spica.Native.Sdl;
 
 namespace Spica.Platform;
 
@@ -89,6 +90,8 @@ internal sealed class MacWindowChrome : IWindowChrome
     private static readonly nint SelSetTitleVisibility = Sel("setTitleVisibility:");
     private static readonly nint SelPerformWindowDragWithEvent = Sel("performWindowDragWithEvent:");
     private static readonly nint SelZoom = Sel("zoom:");
+    private static readonly nint SelMiniaturize = Sel("miniaturize:");
+    private static readonly nint SelPerformClose = Sel("performClose:");
     private static readonly nint SelFrame = Sel("frame");
     private static readonly nint SelSetFrameOrigin = Sel("setFrameOrigin:");
     private static readonly nint SelRespondsToSelector = Sel("respondsToSelector:");
@@ -214,4 +217,8 @@ internal sealed class MacWindowChrome : IWindowChrome
     }
 
     public void ToggleMaximize() => MsgVoid(_window, SelZoom, 0);
+
+    public void Minimize() => MsgVoid(_window, SelMiniaturize, 0);
+
+    public void Close() => MsgVoid(_window, SelPerformClose, 0);
 }

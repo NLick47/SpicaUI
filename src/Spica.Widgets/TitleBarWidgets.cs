@@ -97,11 +97,23 @@ public static class TitleBarWidgets
 
             Rect systemButtons = ctx.Chrome.SystemButtonRegion;
             Rect caption = bounds;
-            if (!systemButtons.IsEmpty && !Rect.Intersect(systemButtons, bounds).IsEmpty)
+            Rect overlap = Rect.Intersect(systemButtons, bounds);
+            if (!systemButtons.IsEmpty && !overlap.IsEmpty)
             {
-                float reserved = systemButtons.Right - bounds.X;
-                caption = new Rect(bounds.X + reserved, bounds.Y,
-                    MathF.Max(0f, bounds.W - reserved), bounds.H);
+                // macOS 的系统按钮在左侧，Windows 在右侧：把重叠的那一侧让出来
+                bool onLeft = (systemButtons.X - bounds.X) <= (bounds.Right - systemButtons.Right);
+                if (onLeft)
+                {
+                    float reserved = overlap.W;
+                    caption = new Rect(bounds.X + reserved, bounds.Y,
+                        MathF.Max(0f, bounds.W - reserved), bounds.H);
+                }
+                else
+                {
+                    float reserved = overlap.W;
+                    caption = new Rect(bounds.X, bounds.Y,
+                        MathF.Max(0f, bounds.W - reserved), bounds.H);
+                }
             }
 
             ui.Surface(bounds, new BoxStyle
@@ -120,6 +132,9 @@ public static class TitleBarWidgets
         }
 
         public bool CaptionButton(string id, IconId icon, in Rect r)
+            => ui.CaptionButton(id, icon, r, CaptionButtonKind.None);
+
+        public bool CaptionButton(string id, IconId icon, in Rect r, CaptionButtonKind kind)
         {
             var ctx = ui.Context;
             var chrome = ctx.Styles.Chrome();
@@ -132,7 +147,8 @@ public static class TitleBarWidgets
                 SurfaceLevel.Base, st.HoverT, st.PressT);
             ui.Icon(icon, r, Interaction.ResolveAnimated(chrome.Icon, state, st.HoverT, st.PressT), scale: 0.7f);
 
-            if (!ctx.MeasureOnly) ctx.Chrome.AddInteractiveRegion(r);
+            if (!ctx.MeasureOnly && kind != CaptionButtonKind.None)
+                ctx.Chrome.AddSystemButtonRegion(kind, r);
             return st.Clicked;
         }
     }

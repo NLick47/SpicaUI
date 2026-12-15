@@ -23,42 +23,46 @@ public static class TextLayout
         int lastBreak = -1;
         float widthAtBreak = 0f;
         int prevChar = 0;
+        int i = 0;
 
-        for (int i = 0; i < text.Length; i++)
+        while (i < text.Length)
         {
-            char c = text[i];
+            int start = i;
+            int cp = NextCodepoint(text, i, out int step);
+            int next = i + step;
 
-            if (c == '\n')
+            if (cp == '\n')
             {
                 if (lineCount < lines.Length)
-                    lines[lineCount++] = new Line { Start = lineStart, Length = i - lineStart, Width = penX };
-                lineStart = i + 1;
+                    lines[lineCount++] = new Line { Start = lineStart, Length = start - lineStart, Width = penX };
+                lineStart = next;
+                i = next;
                 penX = 0f;
                 lastBreak = -1;
                 prevChar = 0;
                 continue;
             }
 
-            var font = glyphs.ResolveFor(c);
-            float adv = font.ResolveAdvance(c) * scale;
+            var font = glyphs.ResolveFor(cp);
+            float adv = font.ResolveAdvance(cp) * scale;
             // 字距加在字形之间，加在末尾会让行宽虚胖、对齐偏左
-            if (i > lineStart) adv += letterSpacing;
-            if (prevChar != 0) adv += font.GetKern(prevChar, c) * scale;
+            if (start > lineStart) adv += letterSpacing;
+            if (prevChar != 0) adv += font.GetKern(prevChar, cp) * scale;
 
-            if (c == ' ' || c == '-' || c == '/')
+            if (cp == ' ' || cp == '-' || cp == '/')
             {
-                lastBreak = i + 1;
+                lastBreak = next;
                 widthAtBreak = penX + adv;
             }
-            else if (IsCjk(c))
+            else if (IsCjk(cp))
             {
-                lastBreak = i;
+                lastBreak = start;
                 widthAtBreak = penX;
             }
 
-            if (penX + adv > maxWidth && i > lineStart)
+            if (penX + adv > maxWidth && start > lineStart)
             {
-                int breakAt = lastBreak > lineStart ? lastBreak : i;
+                int breakAt = lastBreak > lineStart ? lastBreak : start;
                 if (lineCount < lines.Length)
                     lines[lineCount++] = new Line
                     {
@@ -69,7 +73,7 @@ public static class TextLayout
 
                 lineStart = breakAt;
                 while (lineStart < text.Length && text[lineStart] == ' ') lineStart++;
-                i = lineStart - 1;
+                i = lineStart;
                 penX = 0f;
                 lastBreak = -1;
                 prevChar = 0;
@@ -77,7 +81,8 @@ public static class TextLayout
             }
 
             penX += adv;
-            prevChar = c;
+            prevChar = cp;
+            i = next;
         }
 
         if (lineStart < text.Length || lineCount == 0)
@@ -89,6 +94,36 @@ public static class TextLayout
         return lineCount;
     }
 
-    public static bool IsCjk(char c)
-        => (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0x3000 && c <= 0x30FF) || (c >= 0xFF00 && c <= 0xFFEF);
+    public static bool IsCjk(int cp)
+        => (cp >= 0x4E00 && cp <= 0x9FFF)
+        || (cp >= 0x3400 && cp <= 0x4DBF)
+        || (cp >= 0xF900 && cp <= 0xFAFF)
+        || (cp >= 0x20000 && cp <= 0x2A6DF)
+        || (cp >= 0x2A700 && cp <= 0x2EBEF)
+        || (cp >= 0x2F800 && cp <= 0x2FA1F)
+        || (cp >= 0x30000 && cp <= 0x323AF)
+        || (cp >= 0x2E80 && cp <= 0x2EFF)
+        || (cp >= 0x3000 && cp <= 0x30FF)
+        || (cp >= 0x31F0 && cp <= 0x31FF)
+        || (cp >= 0xFF00 && cp <= 0xFFEF);
+
+    internal static int NextCodepoint(ReadOnlySpan<char> text, int index, out int step)
+    {
+        char c = text[index];
+        if (char.IsHighSurrogate(c) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
+        {
+            step = 2;
+            return char.ConvertToUtf32(c, text[index + 1]);
+        }
+        step = 1;
+        return c;
+    }
+
+    internal static int PeekCodepoint(ReadOnlySpan<char> text, int index)
+    {
+        char c = text[index];
+        if (char.IsHighSurrogate(c) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
+            return char.ConvertToUtf32(c, text[index + 1]);
+        return c;
+    }
 }

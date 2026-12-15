@@ -899,18 +899,24 @@ internal static partial class Program
 
         public WindowChromeOptions Options { get; private set; } = WindowChromeOptions.Default;
         public float TitleBarHeight => 0f;
+        public Rect SystemButtons = new(0f, 0f, 72f, 28f);
         public Rect SystemButtonRegion => Options.TitleBar == TitleBarStyle.Overlay
-            ? new Rect(0f, 0f, 72f, 28f)
+            ? SystemButtons
             : default;
 
         public int CaptionCount;
         public int InteractiveCount;
         public Rect LastCaption;
         public Rect LastInteractive;
+        public int SystemButtonCount;
+        public CaptionButtonKind LastSystemButtonKind;
+        public Rect LastSystemButton;
         public int DragCount;
         public float DragX;
         public float DragY;
         public int ZoomCount;
+        public int MinimizeCount;
+        public int CloseCount;
 
         public void Apply(in WindowChromeOptions options) => Options = options;
 
@@ -918,12 +924,21 @@ internal static partial class Program
         {
             CaptionCount = 0;
             InteractiveCount = 0;
+            SystemButtonCount = 0;
         }
 
         public void AddCaptionRegion(in Rect r) { CaptionCount++; LastCaption = r; }
         public void AddInteractiveRegion(in Rect r) { InteractiveCount++; LastInteractive = r; }
+        public void AddSystemButtonRegion(CaptionButtonKind kind, in Rect r)
+        {
+            SystemButtonCount++;
+            LastSystemButtonKind = kind;
+            LastSystemButton = r;
+        }
         public void BeginDrag(float x, float y) { DragCount++; DragX = x; DragY = y; }
         public void ToggleMaximize() => ZoomCount++;
+        public void Minimize() => MinimizeCount++;
+        public void Close() => CloseCount++;
     }
 
     private static void InputScripting()

@@ -78,6 +78,42 @@ internal static partial class Program
         using (ui.TitleBar(new Rect(0f, 0f, 800f, 34f))) { }
         ctx.MeasureOnly = false;
         Check("measure pass registers nothing", chrome.CaptionCount == 0 && chrome.DragCount == 1);
+
+        // 系统按钮在右侧（Windows）：从右边扣除按钮区
+        chrome.SystemButtons = new Rect(662f, 0f, 138f, 32f);
+        ctx.BeginFrame(0, 800f, 600f);
+        using (var bar = ui.TitleBar(new Rect(0f, 0f, 800f, 34f)))
+        {
+            caption = bar.CaptionBounds;
+            button = bar.RightButton(0);
+            ui.CaptionButton("close", IconId.Close, button);
+        }
+        Check("right-side system buttons reserve from the right",
+            caption.X == 0f && caption.W == 662f, caption.ToString());
+        Check("right-side caption button still registers",
+            chrome.InteractiveCount == 1 && chrome.LastInteractive == button, chrome.LastInteractive.ToString());
+
+        chrome.SystemButtons = default;
+        ctx.BeginFrame(0, 800f, 600f);
+        using (var bar = ui.TitleBar(new Rect(0f, 0f, 800f, 34f)))
+        {
+            button = bar.RightButton(0);
+            ui.CaptionButton("close", IconId.Close, button, CaptionButtonKind.Close);
+        }
+        Check("typed caption button registers system button region",
+            chrome.SystemButtonCount == 1 && chrome.LastSystemButtonKind == CaptionButtonKind.Close
+            && chrome.LastSystemButton == button, chrome.LastSystemButton.ToString());
+
+        // 标题栏里的普通控件也要登记交互区，否则 Windows 覆盖标题栏会把点击当 HTCAPTION
+        ctx.BeginFrame(0, 800f, 600f);
+        var barButton = new Rect(100f, 0f, 80f, 34f);
+        using (ui.TitleBar(new Rect(0f, 0f, 800f, 34f)))
+        {
+            ui.Button("titlebar-action", "动作", barButton);
+        }
+        Check("controls inside title bar register interactive region",
+            chrome.InteractiveCount == 1 && chrome.LastInteractive == barButton,
+            chrome.LastInteractive.ToString());
     }
 
     private static void PlatformAbstractionChecks()

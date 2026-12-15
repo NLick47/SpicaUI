@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Spica.Platform.Fonts;
 using Spica.Runtime;
 
 namespace Spica.Text;
@@ -16,7 +17,7 @@ public sealed class SystemFontProvider : IFontProvider
                 return FontLocator.ResolveBold();
 
             case FontRole.Monospace:
-                return FirstExisting(MonospaceCandidates()) ?? FontLocator.Resolve();
+                return FirstExisting(PlatformFonts.MonospaceCandidates()) ?? FontLocator.Resolve();
 
             default:
                 return ResolveLanguagePreferred(request.LanguageTag) ?? FontLocator.Resolve();
@@ -25,6 +26,7 @@ public sealed class SystemFontProvider : IFontProvider
 
     public int ResolveFallbacks(in FontRequest request, Span<string> output)
     {
+        _ = request;
         var all = FontLocator.ResolveAll();
         int count = 0;
         for (int i = 1; i < all.Length && count < output.Length; i++)
@@ -32,32 +34,16 @@ public sealed class SystemFontProvider : IFontProvider
         return count;
     }
 
-    private static string[] MonospaceCandidates()
-    {
-        if (OperatingSystem.IsMacOS())
-            return ["/System/Library/Fonts/Menlo.ttc"];
-        if (OperatingSystem.IsWindows())
-            return [@"C:\Windows\Fonts\consola.ttf"];
-        return ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"];
-    }
-
     private static string? ResolveLanguagePreferred(string? languageTag)
     {
-        if (string.IsNullOrEmpty(languageTag) || !OperatingSystem.IsMacOS()) return null;
-
-        if (languageTag.StartsWith("ja", StringComparison.OrdinalIgnoreCase))
-            return FirstExisting(["/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"]);
-        if (languageTag.StartsWith("ko", StringComparison.OrdinalIgnoreCase))
-            return FirstExisting(["/System/Library/Fonts/AppleSDGothicNeo.ttc"]);
-        if (languageTag.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
-            return FirstExisting(["/System/Library/Fonts/PingFang.ttc"]);
-        return null;
+        if (string.IsNullOrEmpty(languageTag)) return null;
+        return FirstExisting(PlatformFonts.LanguageCandidates(languageTag));
     }
 
     private static string? FirstExisting(string[] candidates)
     {
         for (int i = 0; i < candidates.Length; i++)
-            if (File.Exists(candidates[i])) return candidates[i];
+            if (!string.IsNullOrEmpty(candidates[i]) && File.Exists(candidates[i])) return candidates[i];
         return null;
     }
 }

@@ -1,0 +1,61 @@
+using System;
+using System.Text;
+using Spica.Native.Sdl;
+using Spica.Runtime;
+
+namespace Spica.Platform;
+
+// 平台差异集中在这里：窗口坐标/DPI、输入坐标、IME 区域、修饰键、系统外观和窗口外观实现。
+// Window 和 PlatformServices 只依赖这个抽象，不再自己判断操作系统。
+internal abstract class PlatformBackend
+{
+    public abstract string Name { get; }
+
+    public virtual bool UsesPixelWindowCoordinates => false;
+
+    public virtual bool PrimaryModifierIsGui => false;
+
+    public virtual float CreateWindowScale(bool lowDpi) => 1f;
+
+    public virtual float PointerScale(float dpiScale, bool lowDpi) => 1f;
+
+    public virtual float ImeAreaScale(float dpiScale, bool lowDpi) => 1f;
+
+    public virtual float MinimumSizeScale(float dpiScale, bool lowDpi) => 1f;
+
+    public virtual bool ReduceMotion => false;
+
+    public virtual void ConfigureHints() { }
+
+    public abstract IWindowChrome CreateChrome(nint sdlWindow, Action afterApply,
+        Func<float> getDpiScale, Func<int> getLogicalWidth, Func<int> getLogicalHeight);
+
+    protected static unsafe void SetSdlHint(string name, string value)
+    {
+        byte[] n = Encoding.UTF8.GetBytes(name + "\0");
+        byte[] v = Encoding.UTF8.GetBytes(value + "\0");
+        fixed (byte* np = n)
+        fixed (byte* vp = v)
+        {
+            Sdl.SDL_SetHint(np, vp);
+        }
+    }
+}
+
+internal static class PlatformBackends
+{
+    public static readonly PlatformBackend Current =
+        OperatingSystem.IsWindows() ? new WindowsPlatformBackend()
+        : OperatingSystem.IsMacOS() ? new MacPlatformBackend()
+        : OperatingSystem.IsLinux() ? new LinuxPlatformBackend()
+        : new NullPlatformBackend();
+}
+
+internal sealed class NullPlatformBackend : PlatformBackend
+{
+    public override string Name => "none";
+
+    public override IWindowChrome CreateChrome(nint sdlWindow, Action afterApply,
+        Func<float> getDpiScale, Func<int> getLogicalWidth, Func<int> getLogicalHeight)
+        => NullWindowChrome.Instance;
+}

@@ -422,4 +422,68 @@ internal static partial class Program
         // 字号升序排列，Get(0) 是最小字号
         Check("tables sorted ascending", set.Get(0).Size <= set.Get(set.Count - 1).Size);
     }
+
+    private static Glyph UnicodeGlyph(int advance)
+        => new()
+        {
+            Advance = advance,
+            Width = 6,
+            Height = 10,
+            BearingX = 1f,
+            BearingY = 10f,
+            Atlas = new AtlasRect(0, 0, 6, 10, 512, 512),
+        };
+
+    private static GlyphTable UnicodeTable()
+    {
+        var t = new GlyphTable(GlyphTable.UnicodeCapacity, lineHeight: 16, ascent: 12, size: 16f);
+        t.Set('A', UnicodeGlyph(8));
+        t.Set('B', UnicodeGlyph(8));
+        t.Set(0x20BB7, UnicodeGlyph(12));
+        t.Set(0x1F600, UnicodeGlyph(14));
+        return t;
+    }
+
+    private static void UnicodeTextChecks()
+    {
+        Console.WriteLine("[Text/Unicode]");
+        var table = UnicodeTable();
+        Check("sparse table stores supplementary codepoint",
+            table.Get(0x20BB7).IsBaked && table.Get(0x1F600).IsBaked && table.Capacity == GlyphTable.UnicodeCapacity);
+
+        var used = new List<int>();
+        table.CollectBaked(used);
+        Check("collect baked includes supplementary codepoints",
+            used.Contains(0x20BB7) && used.Contains(0x1F600), used.Count.ToString());
+
+        var fallback = new GlyphTable(GlyphTable.UnicodeCapacity, lineHeight: 16, ascent: 12, size: 16f);
+        fallback.Set(0x2A6DF, UnicodeGlyph(9));
+        table.AddFallback(fallback);
+        Check("fallback resolves supplementary codepoint",
+            ReferenceEquals(table.ResolveFor(0x2A6DF), fallback) && MathF.Abs(table.ResolveAdvance(0x2A6DF) - 9f) < 0.01f);
+
+        Check("supplementary text measures as one codepoint",
+            MathF.Abs(table.Measure("𠮷".AsSpan()) - 12f) < 0.01f,
+            table.Measure("𠮷".AsSpan()).ToString("F2"));
+
+        Span<TextLayout.Line> lines = stackalloc TextLayout.Line[4];
+        int lineCount = TextLayout.Wrap(table, "𠮷𠮷".AsSpan(), 10f, 1f, 0f, lines);
+        Check("wrap does not split surrogate pair",
+            lineCount == 2 && lines[0].Start == 0 && lines[0].Length == 2
+            && lines[1].Start == 2 && lines[1].Length == 2,
+            lineCount.ToString());
+
+        var ctx = new UiContext { Glyphs = table };
+        ctx.BeginFrame(0, 400f, 300f);
+        Span<ShapedGlyph> shaped = stackalloc ShapedGlyph[8];
+        int shapedCount = ctx.Shaper.Shape("A😀B".AsSpan(), new TextShapeRequest(1f, 0f, false), shaped);
+        Check("shaper decodes surrogate pairs into one glyph",
+            shapedCount == 3 && shaped[0].SourceIndex == 0 && shaped[0].Codepoint == 'A'
+            && shaped[1].SourceIndex == 1 && shaped[1].Codepoint == 0x1F600
+            && shaped[2].SourceIndex == 3 && shaped[2].Codepoint == 'B',
+            shapedCount.ToString());
+
+        int caret = TextEditing.IndexAtX(table, "A😀".AsSpan(), 9f);
+        Check("caret hit keeps surrogate boundary", caret == 1, caret.ToString());
+    }
 }

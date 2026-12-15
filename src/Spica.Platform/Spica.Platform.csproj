@@ -5,6 +5,7 @@
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Spica.Native.Sdl/Spica.Native.Sdl.csproj" />
     <ProjectReference Include="../Spica.Abstractions/Spica.Abstractions.csproj" />
     <ProjectReference Include="../Spica.Runtime/Spica.Runtime.csproj" />
   </ItemGroup>

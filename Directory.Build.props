@@ -10,6 +10,8 @@
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevel>latest</AnalysisLevel>
     <Deterministic>true</Deterministic>
+    <!-- 无第三方包依赖；关闭 NuGet 漏洞审计，避免离线环境 restore 报警 -->
+    <NuGetAudit>false</NuGetAudit>
     <!-- 分层门禁：项目只能看到直接引用，禁止借传递引用越层 -->
     <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
   </PropertyGroup>

@@ -6,9 +6,19 @@ SpicaUI 是一个用 C# 写的 immediate-mode UI 框架：每帧从状态重新�
 
 以 AI 为先、人阅读为目标：让 AI 借助离屏脚本自己操作、自己截图，API 设计会往更直白、更好读的方向演化，目前还没到理想状态
 
-目前只是雏形阶段，macOS 上正在开发一个用于验证框架的项目；其他平台还没实现，API 暂未固定
+目前只是雏形阶段，macOS 上正在开发一个用于验证框架的项目，API 暂未固定
 
 ![控件演示](docs/screenshot.png)
+
+## 开始使用
+
+需要 .NET 10 SDK。克隆仓库后直接运行 Demo：
+
+```bash
+git clone https://github.com/NLick47/SpicaUI.git
+cd SpicaUI
+dotnet run --project src/Spica.Demo -c Release
+```
 
 ## 和其他 UI 框架不一样的地方
 
@@ -65,10 +75,11 @@ dotnet run --project src/Spica.Demo -c Release
 ## 现在有什么
 
 - 常用控件：按钮、输入框、滑块、下拉选择器、列表、表格、菜单、模态框
-- 中文排版：CoreText / SDL_ttf 两套字形后端，支持换行、高 DPI 和输入法
+- 中文排版：CoreText（macOS）/ DirectWrite（Windows）/ SDL_ttf（跨平台回退）字形后端，支持换行、高 DPI、输入法，以及 UTF-16 代理对（扩展区生僻字和单码位 emoji，彩色 emoji / 组合序列暂不支持）
 - 布局：Row / Column、Flex、Grid、Dock、滚动容器，按窗口宽度响应
 - 自定义控件：框架提供命中、焦点和过渡状态，绘制自己写
 - 主题和样式变体：Dark / Light / Midnight，按变体切换整套控件样式
+- Windows：SDL3 渲染、DirectWrite 文本、系统字体、高 DPI 换算、覆盖标题栏和 Win11 贴靠布局
 
 ## 写界面
 

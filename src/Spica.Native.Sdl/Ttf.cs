@@ -1,18 +1,11 @@
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Spica.Abstractions;
 
-namespace Spica.Text;
+namespace Spica.Native.Sdl;
 
 internal static unsafe class Ttf
 {
-    // 模块初始化器保证第一次 P/Invoke 前注册解析器 CA2255
-#pragma warning disable CA2255
-    [ModuleInitializer]
-    internal static void RegisterNativeLoader() => NativeLoader.Register(typeof(Ttf).Assembly);
-#pragma warning restore CA2255
-
     internal const string Lib = "SDL3_ttf";
     internal const string SdlLib = "SDL3";
 

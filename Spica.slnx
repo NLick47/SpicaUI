@@ -1,12 +1,14 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Spica.Abstractions/Spica.Abstractions.csproj" />
+    <Project Path="src/Spica.Native.Sdl/Spica.Native.Sdl.csproj" />
     <Project Path="src/Spica.Runtime/Spica.Runtime.csproj" />
     <Project Path="src/Spica.Widgets/Spica.Widgets.csproj" />
     <Project Path="src/Spica.Text/Spica.Text.csproj" />
     <Project Path="src/Spica.Render/Spica.Render.csproj" />
     <Project Path="src/Spica.Render.Sdl/Spica.Render.Sdl.csproj" />
     <Project Path="src/Spica.Platform/Spica.Platform.csproj" />
+    <Project Path="src/Spica.Platform.Fonts/Spica.Platform.Fonts.csproj" />
     <Project Path="src/Spica.Hosting/Spica.Hosting.csproj" />
     <Project Path="src/Spica.Recording/Spica.Recording.csproj" />
     <Project Path="src/Spica.GlyphGen/Spica.GlyphGen.csproj" />

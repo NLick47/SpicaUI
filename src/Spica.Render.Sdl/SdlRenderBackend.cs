@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using Spica.Abstractions;
+using Spica.Native.Sdl;
 
 namespace Spica.Render.Sdl;
 

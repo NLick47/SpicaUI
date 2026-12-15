@@ -17,14 +17,17 @@ public sealed unsafe class FontBakery : IDisposable
     private readonly Dictionary<float, FontBaker> _bySize = new();
     private readonly HashSet<float> _failed = new();
     private readonly List<FontBaker> _fallbackBakers = new();
+    private readonly List<(string Path, bool BakeCharset)> _fallbackSpecs = new();
+    private readonly List<(GlyphTable Primary, string Path, GlyphTable Fallback)> _attachedFallbacks = new();
 
     public FontBakery(Atlas atlas, string fontPath, ReadOnlySpan<char> charset,
-        int codepointCapacity = 65536, int phaseCount = GlyphTable.PhaseCount, bool isBold = false)
+        int codepointCapacity = GlyphTable.UnicodeCapacity, int phaseCount = GlyphTable.PhaseCount, bool isBold = false)
     {
         _atlas = atlas;
         _fontPath = fontPath;
         _isBold = isBold;
-        _capacity = codepointCapacity;
+        _ = codepointCapacity;
+        _capacity = GlyphTable.UnicodeCapacity;
         _phaseCount = Math.Clamp(phaseCount, 1, GlyphTable.PhaseCount);
         _charset = charset.ToArray();
     }
@@ -33,15 +36,55 @@ public sealed unsafe class FontBakery : IDisposable
 
     public GlyphTable? BakeFallback(string fontPath, float size, bool bakeCharset = false)
     {
+        if (string.IsNullOrEmpty(fontPath)) return null;
         float key = MathF.Round(size * 4f) / 4f;
         if (!_bySize.TryGetValue(key, out var primary)) return null;
 
-        var fallback = new FontBaker(_atlas, fontPath, key, _capacity, 1);
-        if (bakeCharset) fallback.BakeText(_charset);
-        fallback.EnableOnDemand();
-        primary.Table.AddFallback(fallback.Table);
-        _fallbackBakers.Add(fallback);
-        return fallback.Table;
+        bool registered = false;
+        for (int i = 0; i < _fallbackSpecs.Count; i++)
+            if (_fallbackSpecs[i].Path == fontPath) { registered = true; break; }
+        if (!registered) _fallbackSpecs.Add((fontPath, bakeCharset));
+
+        // fallback 挂到所有已烘字号上，避免大字号缺生僻字时没有回退字体
+        foreach (var pair in _bySize)
+            AttachFallback(pair.Value.Table, fontPath, pair.Key, bakeCharset);
+
+        return FindFallback(primary.Table, fontPath);
+    }
+
+    private GlyphTable? AttachFallback(GlyphTable primary, string fontPath, float size, bool bakeCharset)
+    {
+        for (int i = 0; i < _attachedFallbacks.Count; i++)
+        {
+            var item = _attachedFallbacks[i];
+            if (ReferenceEquals(item.Primary, primary) && item.Path == fontPath) return item.Fallback;
+        }
+
+        try
+        {
+            var fallback = new FontBaker(_atlas, fontPath, size, _capacity, 1);
+            if (bakeCharset) fallback.BakeText(_charset);
+            fallback.EnableOnDemand();
+            primary.AddFallback(fallback.Table);
+            _fallbackBakers.Add(fallback);
+            _attachedFallbacks.Add((primary, fontPath, fallback.Table));
+            return fallback.Table;
+        }
+        catch (Exception)
+        {
+            // 某个系统缺字体或格式不支持时不影响主字体
+            return null;
+        }
+    }
+
+    private GlyphTable? FindFallback(GlyphTable primary, string fontPath)
+    {
+        for (int i = 0; i < _attachedFallbacks.Count; i++)
+        {
+            var item = _attachedFallbacks[i];
+            if (ReferenceEquals(item.Primary, primary) && item.Path == fontPath) return item.Fallback;
+        }
+        return null;
     }
 
     public GlyphTable? Bake(float size, bool bakeCharset = true)
@@ -74,6 +117,11 @@ public sealed unsafe class FontBakery : IDisposable
 
             _bakers.Add(baker);
             _bySize[key] = baker;
+            for (int i = 0; i < _fallbackSpecs.Count; i++)
+            {
+                var spec = _fallbackSpecs[i];
+                AttachFallback(baker.Table, spec.Path, key, spec.BakeCharset);
+            }
             return baker.Table;
         }
         catch (Exception)
@@ -87,6 +135,7 @@ public sealed unsafe class FontBakery : IDisposable
     public void MarkStartup()
     {
         for (int i = 0; i < _bakers.Count; i++) _bakers[i].MarkStartup();
+        for (int i = 0; i < _fallbackBakers.Count; i++) _fallbackBakers[i].MarkStartup();
     }
 
     // 回收后的字形由调用方回卷图集
@@ -111,5 +160,7 @@ public sealed unsafe class FontBakery : IDisposable
         _bakers.Clear();
         _fallbackBakers.Clear();
         _bySize.Clear();
+        _fallbackSpecs.Clear();
+        _attachedFallbacks.Clear();
     }
 }

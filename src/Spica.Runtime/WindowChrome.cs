@@ -10,6 +10,14 @@ public enum TitleBarStyle
     Overlay = 2,
 }
 
+public enum CaptionButtonKind
+{
+    None = 0,
+    Minimize = 1,
+    Maximize = 2,
+    Close = 3,
+}
+
 public readonly record struct WindowChromeOptions
 {
     public TitleBarStyle TitleBar { get; init; }
@@ -60,9 +68,16 @@ public interface IWindowChrome
 
     void AddInteractiveRegion(in Rect r);
 
+    // 登记成系统标题栏按钮（Windows 覆盖模式用它启用贴靠布局/原生命中）
+    void AddSystemButtonRegion(CaptionButtonKind kind, in Rect r) { }
+
     void BeginDrag(float x, float y);
 
     void ToggleMaximize();
+
+    void Minimize() { }
+
+    void Close() { }
 }
 
 public sealed class NullWindowChrome : IWindowChrome
@@ -78,6 +93,9 @@ public sealed class NullWindowChrome : IWindowChrome
     public void BeginFrame() { }
     public void AddCaptionRegion(in Rect r) { }
     public void AddInteractiveRegion(in Rect r) { }
+    public void AddSystemButtonRegion(CaptionButtonKind kind, in Rect r) { }
     public void BeginDrag(float x, float y) { }
     public void ToggleMaximize() { }
+    public void Minimize() { }
+    public void Close() { }
 }

@@ -59,11 +59,15 @@ public static class TextEditing
     {
         if (glyphs is null || px <= 0f) return 0;
         float acc = 0f;
-        for (int i = 0; i < text.Length; i++)
+        int i = 0;
+        while (i < text.Length)
         {
-            float adv = glyphs.ResolveAdvance(text[i]);
-            if (acc + adv * 0.5f >= px) return i;
+            int start = i;
+            int cp = TextLayout.NextCodepoint(text, i, out int step);
+            float adv = glyphs.ResolveAdvance(cp);
+            if (acc + adv * 0.5f >= px) return start;
             acc += adv;
+            i += step;
         }
         return text.Length;
     }
