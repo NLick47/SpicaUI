@@ -37,12 +37,14 @@ public sealed class UiContext
 
     public int LayoutDepth;
     internal int[] FocusOrder;
+    internal int[] FocusOrderLayers;
     internal int FocusOrderCount;
     internal int[] FocusHashIds;
     internal int[] FocusHashGens;
     internal int FocusGen = 1;
 
     internal int FocusOrderPreviousCount;
+    internal int FocusOrderPreviousMaxLayer;
     internal Rect[] ClipStack;
     internal float[] ClipRadiusStack;
     internal int ClipDepth;
@@ -170,6 +172,7 @@ public sealed class UiContext
     public InteractionAnimator Anim { get; } = new();
 
     public ValueAnimator Values { get; } = new();
+    public ColorAnimator Colors { get; } = new();
     private double _lastAnimatorSweep;
 
     public OverlayQueue Overlays { get; } = new();
@@ -214,6 +217,16 @@ public sealed class UiContext
     public float DragY;
     public bool Dragging;
 
+    internal int PriorityOverId;
+
+    public bool InputBlocked;
+
+    public bool InteractionDisabled;
+
+    public int FocusLayer;
+
+    internal int FocusMaxLayer;
+
     internal int LastClickId;
     internal double LastClickAt;
 
@@ -241,6 +254,7 @@ public sealed class UiContext
         TextArena = new char[textCapacity];
         LayoutStack = new LayoutFrame[layoutCapacity];
         FocusOrder = new int[focusCapacity];
+        FocusOrderLayers = new int[focusCapacity];
         int focusHashSize = 8;
         while (focusHashSize < focusCapacity * 2) focusHashSize <<= 1;
         FocusHashIds = new int[focusHashSize];
@@ -325,6 +339,7 @@ public sealed class UiContext
         {
             Anim.SweepExpired(Now, 10.0);
             Values.SweepExpired(Now, 10.0);
+            Colors.SweepExpired(Now, 10.0);
             _lastAnimatorSweep = Now;
         }
         Overlays.Clear();
@@ -355,6 +370,12 @@ public sealed class UiContext
         ClipSpanCount = 0;
         _clipSpanOpen = false;
         FocusOrderPreviousCount = FocusOrderCount;
+        FocusOrderPreviousMaxLayer = FocusMaxLayer;
+        FocusMaxLayer = 0;
+        FocusLayer = 0;
+        InputBlocked = false;
+        InteractionDisabled = false;
+        PriorityOverId = 0;
         FocusOrderCount = 0;
         if (++FocusGen == 0)
         {

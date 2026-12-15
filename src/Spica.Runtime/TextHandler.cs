@@ -125,3 +125,80 @@ public ref struct TextHandler
         return true;
     }
 }
+
+// 可分段拼接的帧内文本缓冲：给自定义控件和条件文案用，避免落到 string
+public ref struct TextBuffer
+{
+    private readonly UiContext _ctx;
+    private Span<char> _buffer;
+    private int _length;
+
+    public TextBuffer(UiContext ctx, int capacity = 64)
+    {
+        _ctx = ctx;
+        _buffer = ctx.RentText(Math.Max(0, capacity));
+        _length = 0;
+    }
+
+    public readonly int Length => _length;
+
+    public readonly ReadOnlySpan<char> Text => _buffer[.._length];
+
+    public void Clear() => _length = 0;
+
+    public void Append(ReadOnlySpan<char> value)
+    {
+        if (value.IsEmpty) return;
+        if (!Ensure(value.Length)) return;
+        value.CopyTo(_buffer[_length..]);
+        _length += value.Length;
+    }
+
+    public void Append(string? value)
+    {
+        if (!string.IsNullOrEmpty(value)) Append(value.AsSpan());
+    }
+
+    public void Append(char value)
+    {
+        if (!Ensure(1)) return;
+        _buffer[_length++] = value;
+    }
+
+    public void Append(int value) => AppendFormatted(value);
+
+    public void Append(long value) => AppendFormatted(value);
+
+    public void Append(float value) => AppendFormatted(value, "0.##");
+
+    public void Append(double value) => AppendFormatted(value, "0.##");
+
+    public void AppendFormatted<T>(T value, string? format = null) where T : System.ISpanFormattable
+    {
+        if (value.TryFormat(_buffer[_length..], out int written, format, null))
+        {
+            _length += written;
+            return;
+        }
+        for (int extra = 64; extra <= 4096; extra *= 2)
+        {
+            if (!Ensure(extra)) return;
+            if (value.TryFormat(_buffer[_length..], out written, format, null))
+            {
+                _length += written;
+                return;
+            }
+        }
+    }
+
+    private bool Ensure(int extra)
+    {
+        if (_length + extra <= _buffer.Length) return true;
+        int size = Math.Max(_length + extra, _buffer.Length * 2);
+        var next = _ctx.RentText(size);
+        if (next.Length < _length + extra) return false;
+        _buffer[.._length].CopyTo(next);
+        _buffer = next;
+        return true;
+    }
+}

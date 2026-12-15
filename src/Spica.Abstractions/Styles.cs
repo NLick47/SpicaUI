@@ -21,6 +21,8 @@ public readonly record struct TextStyle
     public Color ShadowColor { get; init; }
     public float ShadowOffsetX { get; init; }
     public float ShadowOffsetY { get; init; }
+    public Color OutlineColor { get; init; }
+    public float OutlineWidth { get; init; }
 
     public float Zoom { get; init; }
 

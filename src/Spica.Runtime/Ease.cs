@@ -2,8 +2,36 @@ using System;
 
 namespace Spica.Runtime;
 
+public enum EaseKind
+{
+    Linear,
+    InQuad,
+    OutQuad,
+    InOutQuad,
+    InCubic,
+    OutCubic,
+    InOutCubic,
+    SmoothStep,
+    OutBack,
+    OutElastic,
+}
+
 public static class Ease
 {
+    public static float Apply(EaseKind kind, float t) => kind switch
+    {
+        EaseKind.InQuad => InQuad(t),
+        EaseKind.OutQuad => OutQuad(t),
+        EaseKind.InOutQuad => InOutQuad(t),
+        EaseKind.InCubic => InCubic(t),
+        EaseKind.OutCubic => OutCubic(t),
+        EaseKind.InOutCubic => InOutCubic(t),
+        EaseKind.SmoothStep => SmoothStep(t),
+        EaseKind.OutBack => OutBack(t),
+        EaseKind.OutElastic => OutElastic(t),
+        _ => t,
+    };
+
     public static float Linear(float t) => t;
 
     public static float InQuad(float t) => t * t;

@@ -29,6 +29,12 @@ public readonly struct Color : System.IEquatable<Color>
         return new Color(R, G, B, (byte)a);
     }
 
+    public Color MultiplyAlpha(float factor)
+    {
+        if (factor < 0f) factor = 0f;
+        return WithAlpha(A / 255f * factor);
+    }
+
     public static Color Lerp(in Color a, in Color b, float t)
     {
         if (t <= 0f) return a;

@@ -311,6 +311,7 @@ public sealed class ThemeStyles
             Label = Look.Of(Text(p.TextDim),
                 hover: Text(p.Text),
                 selected: Text(p.Text)),
+            Shadow = p.Shadow.WithAlpha(0.5f),
         };
 
         styles.List = new ListStyle

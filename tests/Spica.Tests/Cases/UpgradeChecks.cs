@@ -1,0 +1,313 @@
+using System;
+using System.Collections.Generic;
+using Spica.Abstractions;
+using Spica.Runtime;
+using Spica.Widgets;
+
+namespace Spica.Tests;
+
+internal static partial class Program
+{
+    private static void TextSemanticsChecks()
+    {
+        Console.WriteLine("[Text semantics]");
+        var ctx = new UiContext();
+        ctx.Glyphs = FakeGlyphs.Create();
+        ctx.BeginFrame(0, 400f, 300f);
+        var ui = new Ui(ctx);
+        var rect = new Rect(10f, 10f, 200f, 30f);
+
+        int before = ui.VertexCount;
+        ui.Text("A", rect, new TextStyle { Color = Color.White.WithAlpha(0f) });
+        Check("transparent text still draws", ui.VertexCount > before);
+        Check("transparent stays transparent",
+            ui.Vertices[ui.VertexCount - 1].A == 0f, ui.Vertices[ui.VertexCount - 1].A.ToString());
+
+        before = ui.VertexCount;
+        ui.Text("A", rect);
+        Check("default style falls back to theme text",
+            ui.Vertices[ui.VertexCount - 1].A > 0.9f, ui.Vertices[ui.VertexCount - 1].A.ToString());
+
+        Check("MultiplyAlpha scales existing alpha",
+            new Color(100, 100, 100, 200).MultiplyAlpha(0.5f).A == 100);
+
+        float width = ui.MeasureText("AB", 1f);
+        Check("FitLength exact width keeps all chars", ui.FitLength("AB", width) == 2);
+        Check("FitLength narrower drops last char", ui.FitLength("AB", width - 0.1f) == 1);
+        Check("FitLength handler overload", ui.FitLength($"{"AB"}", width) == 2);
+
+        ctx.BeginFrame(0.1, 400f, 300f);
+        ui = new Ui(ctx);
+        ui.Text("AB", new Rect(0f, 0f, width, 20f), new TextStyle { Color = Color.White });
+        int direct = ui.VertexCount;
+
+        ctx.BeginFrame(0.2, 400f, 300f);
+        ui = new Ui(ctx);
+        ui.TextFit("AB", new Rect(0f, 0f, width, 20f), new TextStyle { Color = Color.White });
+        Check("TextFit exact width does not truncate", ui.VertexCount == direct,
+            $"direct={direct} fit={ui.VertexCount}");
+
+        ctx.BeginFrame(0.3, 400f, 300f);
+        ui = new Ui(ctx);
+        ui.Text("A", rect, new TextStyle { Color = Color.White });
+        int plain = ui.VertexCount;
+
+        ctx.BeginFrame(0.4, 400f, 300f);
+        ui = new Ui(ctx);
+        ui.Text("A", rect, new TextStyle
+        {
+            Color = Color.White,
+            OutlineColor = Color.Black,
+            OutlineWidth = 1.5f,
+        });
+        Check("outline emits eight extra passes", ui.VertexCount == plain * 9,
+            $"plain={plain} outline={ui.VertexCount}");
+
+        ctx.BeginFrame(0.5, 400f, 300f);
+        var buffer = new TextBuffer(ctx, 16);
+        buffer.Append("HP: ");
+        buffer.Append(42);
+        buffer.Append('/');
+        buffer.Append(100);
+        Check("TextBuffer builds mixed text", buffer.Text.SequenceEqual("HP: 42/100".AsSpan()));
+    }
+
+    private static void AnimationPrimitiveChecks()
+    {
+        Console.WriteLine("[Animation primitives]");
+        var ctx = new UiContext();
+        ctx.Glyphs = FakeGlyphs.Create();
+        ctx.BeginFrame(10, 400f, 300f);
+        var ui = new Ui(ctx);
+
+        Check("negative start is treated as finished", ui.Anim(-10, 1.0) == 1f);
+        Check("finished anim does not wake", !ctx.NeedsAnotherFrame);
+        Check("ease OutCubic", MathF.Abs(Ease.Apply(EaseKind.OutCubic, 0.5f) - 0.875f) < 1e-5f);
+        Check("ease InCubic", MathF.Abs(Ease.Apply(EaseKind.InCubic, 0.5f) - 0.125f) < 1e-5f);
+
+        ctx.BeginFrame(10, 400f, 300f);
+        ui = new Ui(ctx);
+        float eased = ui.Anim(9.5, 1.0, EaseKind.OutCubic);
+        Check("Anim applies easing", MathF.Abs(eased - 0.875f) < 1e-5f, eased.ToString());
+
+        var st = new TransitionState();
+        ctx.BeginFrame(0, 400f, 300f);
+        ui = new Ui(ctx);
+        var r0 = ui.Transition(ref st, true, 1f, 1f, EaseKind.OutCubic, EaseKind.InCubic);
+        Check("transition starts hidden", r0.Value == 0f && r0.Visible && r0.Animating);
+        Check("transition requests wake", ctx.NeedsAnotherFrame);
+
+        ctx.BeginFrame(0.5, 400f, 300f);
+        ui = new Ui(ctx);
+        var r1 = ui.Transition(ref st, true, 1f, 1f, EaseKind.OutCubic, EaseKind.InCubic);
+        Check("transition eases in", MathF.Abs(r1.Value - 0.875f) < 1e-5f, r1.Value.ToString());
+
+        ctx.BeginFrame(1.0, 400f, 300f);
+        ui = new Ui(ctx);
+        var r2 = ui.Transition(ref st, true, 1f, 1f, EaseKind.OutCubic, EaseKind.InCubic);
+        Check("transition finishes", r2.Value == 1f && !r2.Animating);
+
+        ctx.BeginFrame(1.25, 400f, 300f);
+        ui = new Ui(ctx);
+        var r3 = ui.Transition(ref st, false, 1f, 1f, EaseKind.OutCubic, EaseKind.InCubic);
+        Check("transition starts exit at current value", r3.Value == 1f && r3.Visible && !r3.Open);
+
+        ctx.BeginFrame(1.75, 400f, 300f);
+        ui = new Ui(ctx);
+        var r4 = ui.Transition(ref st, false, 1f, 1f, EaseKind.OutCubic, EaseKind.InCubic);
+        Check("transition eases out", MathF.Abs(r4.Value - 0.875f) < 1e-5f, r4.Value.ToString());
+
+        ctx.BeginFrame(2.25, 400f, 300f);
+        ui = new Ui(ctx);
+        var r5 = ui.Transition(ref st, false, 1f, 1f, EaseKind.OutCubic, EaseKind.InCubic);
+        Check("transition hides after exit", r5.Value == 0f && !r5.Visible && !r5.Animating);
+
+        ctx.AnimationsEnabled = false;
+        var snap = new TransitionState();
+        ctx.BeginFrame(3.0, 400f, 300f);
+        ui = new Ui(ctx);
+        var snapRes = ui.Transition(ref snap, true, 1f, 1f);
+        Check("disabled animations snap transition", snapRes.Value == 1f && !snapRes.Animating);
+
+        ctx.AnimationsEnabled = true;
+        var snapCtx = new UiContext();
+        snapCtx.Glyphs = FakeGlyphs.Create();
+        snapCtx.AnimationsEnabled = false;
+        snapCtx.BeginFrame(0, 400f, 300f);
+        ui = new Ui(snapCtx);
+        Check("disabled animations snap AnimValue", ui.AnimValue(5, 1f, 0.1f) == 1f);
+        Check("disabled animations snap SpringValue", ui.SpringValue(6, 1f) == 1f);
+        Check("disabled animations snap AnimColor",
+            ui.AnimColor(7, new Color(10, 20, 30, 255), 0.1f) == new Color(10, 20, 30, 255));
+
+        var cctx = new UiContext();
+        cctx.Glyphs = FakeGlyphs.Create();
+        cctx.BeginFrame(0, 400f, 300f);
+        ui = new Ui(cctx);
+        Color first = ui.AnimColor(1, new Color(255, 0, 0, 255), 0.1f);
+        Check("AnimColor first call snaps", first == new Color(255, 0, 0, 255));
+        for (int i = 1; i <= 12; i++)
+        {
+            cctx.BeginFrame(i * 0.1, 400f, 300f);
+            ui = new Ui(cctx);
+            ui.AnimColor(1, new Color(0, 0, 255, 255), 0.1f);
+        }
+        Color done = cctx.Colors.Get(1);
+        Check("AnimColor converges to target", done.B == 255 && done.R <= 1, done.ToString());
+
+        var vctx = new UiContext();
+        vctx.Glyphs = FakeGlyphs.Create();
+        vctx.BeginFrame(0, 400f, 300f);
+        ui = new Ui(vctx);
+        ui.SetAnimValue(77, 0f);
+        float manual = 0f, maxDiff = 0f, angleManual = 0f, angleAnim = 0f;
+        for (int i = 1; i <= 90; i++)
+        {
+            float dt = 1f / 60f;
+            vctx.BeginFrame(i * dt, 400f, 300f);
+            ui = new Ui(vctx);
+            manual += (1f - manual) * (1f - MathF.Pow(0.5f, dt / 0.3f));
+            float anim = ui.AnimValue(77, 1f, 0.3f);
+            float d = MathF.Abs(manual - anim);
+            if (d > maxDiff) maxDiff = d;
+            angleManual += manual * 0.55f * dt;
+            angleAnim += anim * 0.55f * dt;
+        }
+        Check("AnimValue matches analytic smoothing", maxDiff < 1e-4f,
+            $"maxDiff={maxDiff} angleDiff={angleManual - angleAnim}");
+    }
+
+    private static void InteractionScopeChecks()
+    {
+        Console.WriteLine("[Interaction scopes]");
+        var ctx = new UiContext();
+        ctx.Glyphs = FakeGlyphs.Create();
+        var outer = new Rect(0f, 0f, 200f, 100f);
+        var inner = new Rect(10f, 10f, 50f, 50f);
+
+        ctx.BeginFrame(0.1, 400f, 300f);
+        var ui = new Ui(ctx);
+        ctx.Input.MouseX = 20f;
+        ctx.Input.MouseY = 20f;
+        ctx.Input.LeftPressed = true;
+        ui.Action(1, outer);
+        using (ui.PriorityOver(1)) ui.Action(2, inner);
+
+        ctx.BeginFrame(0.2, 400f, 300f);
+        ui = new Ui(ctx);
+        ctx.Input.MouseX = 20f;
+        ctx.Input.MouseY = 20f;
+        ctx.Input.LeftReleased = true;
+        var parent = ui.Action(1, outer);
+        WidgetState child;
+        using (ui.PriorityOver(1)) child = ui.Action(2, inner);
+        Check("priority scope captures nested click", child.Clicked && !parent.Clicked);
+
+        ctx.BeginFrame(0.3, 400f, 300f);
+        ui = new Ui(ctx);
+        ctx.InputBlocked = true;
+        ctx.Input.MouseX = 20f;
+        ctx.Input.MouseY = 20f;
+        ctx.Input.LeftPressed = false;
+        var blocked = ui.Action(1, outer);
+        Check("InputBlocked suppresses hits", !blocked.Hovered && !blocked.Held);
+
+        var layout = PopoverLayout.Place(
+            new Rect(50f, 200f, 40f, 40f), 120f, 100f, new Rect(0f, 0f, 400f, 300f),
+            PopoverSide.Auto, PopoverAlign.Start);
+        Check("auto placement flips above", layout.Y == 94f && layout.X == 50f, layout.ToString());
+
+        var clamped = PopoverLayout.Place(
+            new Rect(380f, 10f, 10f, 20f), 120f, 50f, new Rect(0f, 0f, 400f, 300f),
+            PopoverSide.Below, PopoverAlign.Start);
+        Check("placement clamps to viewport", clamped.X == 272f, clamped.ToString());
+
+        var centered = PopoverLayout.Place(
+            new Rect(100f, 10f, 40f, 20f), 100f, 50f, new Rect(0f, 0f, 400f, 300f),
+            PopoverSide.Below, PopoverAlign.Center);
+        Check("placement centers on anchor", centered.X == 70f, centered.ToString());
+
+        FocusTrapChecks();
+        DialogChecks();
+    }
+
+    private static void FocusTrapChecks()
+    {
+        var ctx = new UiContext();
+        ctx.Glyphs = FakeGlyphs.Create();
+        DrawFocusFrame(ctx);
+        int a = WidgetId.Hash("fa");
+        int b = WidgetId.Hash("fb");
+        int c = WidgetId.Hash("fc");
+
+        ctx.BeginFrame(1.0, 400f, 300f);
+        ctx.FocusedId = a;
+        ctx.Input.TabPressed = true;
+        var ui = new Ui(ctx);
+        ui.HandleFocusNavigation();
+        Check("tab enters modal layer", ctx.FocusedId == b, ctx.FocusedId.ToString());
+        DrawFocusFrame(ctx);
+
+        ctx.BeginFrame(2.0, 400f, 300f);
+        ctx.FocusedId = b;
+        ctx.Input.TabPressed = true;
+        ui = new Ui(ctx);
+        ui.HandleFocusNavigation();
+        Check("tab stays inside modal layer", ctx.FocusedId == c, ctx.FocusedId.ToString());
+    }
+
+    private static void DrawFocusFrame(UiContext ctx)
+    {
+        ctx.BeginFrame(ctx.Now + 0.1, 400f, 300f);
+        var ui = new Ui(ctx);
+        using (ui.Column(new Rect(0f, 0f, 300f, 300f), 4f))
+        {
+            ui.Button("fa", "A");
+            ctx.FocusLayer = 1;
+            ui.Button("fb", "B");
+            ui.Button("fc", "C");
+            ctx.FocusLayer = 0;
+            ui.Button("fd", "D");
+        }
+    }
+
+    private static void DrawDialogContent(ref Ui ui, in Rect panel)
+    {
+        var r = new Rect(panel.X + 10f, panel.Y + 10f, 60f, 30f);
+        ui.Action(0x4449414C, r, focusable: true);
+    }
+
+    private static void DialogChecks()
+    {
+        var ctx = new UiContext();
+        ctx.Glyphs = FakeGlyphs.Create();
+        bool open = true;
+        var options = DialogOptions.New with { Width = 200f, Height = 100f };
+        var content = new DialogContent(DrawDialogContent);
+
+        ctx.BeginFrame(0, 400f, 300f);
+        var ui = new Ui(ctx);
+        var d0 = ui.Dialog(0x444C47, ref open, options, content);
+        Check("dialog starts entering", d0.Visible && d0.Progress == 0f);
+
+        ctx.BeginFrame(0.1, 400f, 300f);
+        ui = new Ui(ctx);
+        var d1 = ui.Dialog(0x444C47, ref open, options, content);
+        Check("dialog entered", d1.Visible && d1.Progress > 0f && d1.Progress < 1f,
+            d1.Progress.ToString());
+
+        ctx.BeginFrame(0.5, 400f, 300f);
+        ui = new Ui(ctx);
+        ui.Dialog(0x444C47, ref open, options, content);
+        ctx.BeginFrame(0.6, 400f, 300f);
+        ctx.Input.EscapePressed = true;
+        ui = new Ui(ctx);
+        var d2 = ui.Dialog(0x444C47, ref open, options, content);
+        Check("dialog closes on escape", !open && d2.Dismissed);
+
+        ctx.BeginFrame(1.0, 400f, 300f);
+        ui = new Ui(ctx);
+        var d3 = ui.Dialog(0x444C47, ref open, options, content);
+        Check("dialog hides after exit", !d3.Visible);
+    }
+}

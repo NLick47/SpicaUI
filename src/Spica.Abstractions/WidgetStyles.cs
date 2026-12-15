@@ -74,6 +74,7 @@ public readonly record struct SegmentedStyle
     public Look<BoxStyle> Thumb { get; init; }
     public Look<BoxStyle> Hover { get; init; }
     public Look<TextStyle> Label { get; init; }
+    public Color Shadow { get; init; }
 }
 
 public readonly record struct ListStyle

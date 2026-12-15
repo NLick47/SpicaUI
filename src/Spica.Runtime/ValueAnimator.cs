@@ -93,6 +93,13 @@ public sealed class ValueAnimator
             e.Target = target;
         }
 
+        if (!ctx.AnimationsEnabled)
+        {
+            e.Target = target;
+            e.Current = target;
+            return target;
+        }
+
         float dt = (float)(ctx.Now - ctx.PrevNow);
         e.Current = Ease.Exp(e.Current, e.Target, dt, halfLife);
 
@@ -126,6 +133,12 @@ public sealed class ValueAnimator
             return target;
         }
         e.Target = target;
+        if (!ctx.AnimationsEnabled)
+        {
+            e.Current = target;
+            e.Velocity = 0f;
+            return target;
+        }
 
         float dt = (float)(ctx.Now - ctx.PrevNow);
         if (dt > 0f)

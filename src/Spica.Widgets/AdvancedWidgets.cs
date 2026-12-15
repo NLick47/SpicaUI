@@ -9,44 +9,83 @@ public static class AdvancedWidgets
 {
     extension(ref Ui ui)
     {
-        public int Segmented(string id, ReadOnlySpan<string> options, int selected, float width = 0f)
+        public float SegmentedWidth(ReadOnlySpan<string> options, float inset = 2f)
+        {
+            ref readonly var skin = ref ui.Context.Styles.Segmented();
+            float pad = ui.Theme.Metrics.PaddingX * 2f;
+            float total = MathF.Max(0f, inset) * 2f;
+            for (int i = 0; i < options.Length; i++)
+                total += SegmentedLabelWidth(ref ui, options[i], skin.Label) + pad;
+            return total;
+        }
+
+        public int Segmented(string id, ReadOnlySpan<string> options, int selected,
+            float width = 0f, float height = 0f, float inset = 2f)
         {
             var ctx = ui.Context;
             var t = ui.Theme;
             var m = t.Metrics;
-            var g = ui.Glyphs;
-            float lineH = g is null ? 16f : g.LineHeight;
-
             int n = options.Length;
             if (n == 0) return selected;
 
-            float segW = 0f;
+            ref readonly var skin = ref ctx.Styles.Segmented();
+            if (inset < 0f) inset = 0f;
+            float pad = m.PaddingX * 2f;
+            float h = height > 0f ? height : m.ControlHeight;
+            float innerH = MathF.Max(0f, h - inset * 2f);
+
+            Span<float> widths = stackalloc float[Math.Min(n, 32)];
+            bool cached = n <= widths.Length;
+            float totalW = width > 0f ? width : inset * 2f;
             if (width <= 0f)
             {
                 for (int i = 0; i < n; i++)
-                    segW += ui.MeasureText(options[i]) + m.PaddingX * 2f;
+                {
+                    float w = SegmentedLabelWidth(ref ui, options[i], skin.Label) + pad;
+                    if (cached) widths[i] = w;
+                    totalW += w;
+                }
             }
-            else segW = width / n;
-
-            float h = m.ControlHeight;
-            Rect total = ctx.Allocate(segW * n, h);
-
-            ref readonly var skin = ref ctx.Styles.Segmented();
+            Rect total = ctx.Allocate(totalW, h);
             ui.Box(total, skin.Track.Normal);
 
             int groupId = WidgetId.Hash(id);
             float toggle = (float)t.Motion.ToggleSeconds * 0.5f;
             float selectedPos = ui.AnimValue(groupId ^ 0x534547, Math.Clamp(selected, 0, n - 1), toggle);
-            float thumbRadius = MathF.Max(4f, m.Radius - 2f);
-            var thumb = new Rect(total.X + 2f + segW * selectedPos, total.Y + 2f,
-                segW - 4f, h - 4f);
-            ui.Shadow(thumb, thumbRadius, t.Palette.Shadow.WithAlpha(0.5f), 2f, 1f);
-            ui.Box(thumb, skin.Thumb.Normal with { Radius = thumbRadius });
 
-            int result = selected;
+            float innerW = MathF.Max(0f, total.W - inset * 2f);
+            float uniformW = width > 0f ? innerW / n : 0f;
+            float startX = total.X + inset;
+            int i0 = Math.Clamp((int)MathF.Floor(selectedPos), 0, n - 1);
+            int i1 = Math.Min(n - 1, i0 + 1);
+            float frac = selectedPos - i0;
+            float x = startX;
+            float x0 = startX, w0 = 0f, x1 = startX, w1 = 0f;
             for (int i = 0; i < n; i++)
             {
-                var seg = new Rect(total.X + segW * i, total.Y, segW, h);
+                float w = width > 0f ? uniformW : cached ? widths[i]
+                    : SegmentedLabelWidth(ref ui, options[i], skin.Label) + pad;
+                if (i == i0) { x0 = x; w0 = w; }
+                if (i == i1) { x1 = x; w1 = w; }
+                x += w;
+            }
+
+            float thumbRadius = skin.Thumb.Normal.Radius > 0f ? skin.Thumb.Normal.Radius : innerH * 0.5f;
+            var thumb = new Rect(x0 + (x1 - x0) * frac, total.Y + inset,
+                w0 + (w1 - w0) * frac, innerH);
+            if (thumb.W > 0f && innerH > 0f)
+            {
+                if (skin.Shadow.A > 0) ui.Shadow(thumb, thumbRadius, skin.Shadow, 2f, 1f);
+                ui.Box(thumb, skin.Thumb.Normal with { Radius = thumbRadius });
+            }
+
+            int result = selected;
+            x = startX;
+            for (int i = 0; i < n; i++)
+            {
+                float w = width > 0f ? uniformW : cached ? widths[i]
+                    : SegmentedLabelWidth(ref ui, options[i], skin.Label) + pad;
+                var seg = new Rect(x, total.Y + inset, w, innerH);
                 int sid = groupId ^ (i * 397);
                 var st = Interaction.Update(ctx, sid, seg, focusable: true);
 
@@ -57,9 +96,8 @@ public static class AdvancedWidgets
                 float highlight = Math.Clamp(1f - distance, 0f, 1f);
                 if (highlight < 0.999f && st.HoverT > 0f)
                 {
-                    ui.Box(seg.Deflate(2f, 2f), skin.Hover.Normal with
+                    ui.Box(seg, skin.Hover.Normal with
                     {
-                        Radius = MathF.Max(4f, m.Radius - 2f),
                         Fill = skin.Hover.Normal.Fill.WithAlpha(st.HoverT * 0.55f * (1f - highlight)),
                     });
                 }
@@ -70,10 +108,31 @@ public static class AdvancedWidgets
                 ui.Text(options[i], seg, label with { AlignX = 0.5f, AlignY = 0.5f });
 
                 if (st.Focused)
-                    Interaction.DrawFocusRing(ctx, ref ui, seg.Deflate(3f, 3f), m.RadiusSmall);
+                    Interaction.DrawFocusRing(ctx, ref ui, seg.Deflate(inset, inset),
+                        thumbRadius > 0f ? thumbRadius : m.RadiusSmall);
+                x += w;
             }
 
             return result;
+        }
+
+        private static float SegmentedLabelWidth(ref Ui view, string label, Look<TextStyle> look)
+        {
+            float w = view.MeasureText(label, look.Normal.Scale, look.Normal.LetterSpacing, look.Normal.Bold);
+            float width = view.MeasureText(label, look.Selected.Scale, look.Selected.LetterSpacing, look.Selected.Bold);
+            if (width > w) w = width;
+            width = view.MeasureText(label, look.Hover.Scale, look.Hover.LetterSpacing, look.Hover.Bold);
+            if (width > w) w = width;
+            return w;
+        }
+
+        private static float MeasureTabWidth(ref Ui view, string label, Look<TextStyle> look, float pad)
+        {
+            var normal = look.Normal;
+            var sel = look.Selected;
+            return MathF.Max(
+                view.MeasureText(label, normal.Scale, normal.LetterSpacing, normal.Bold),
+                view.MeasureText(label, sel.Scale, sel.LetterSpacing, sel.Bold)) + pad;
         }
 
         public int Tabs(string id, ReadOnlySpan<string> labels, int selected)
@@ -85,19 +144,19 @@ public static class AdvancedWidgets
             int n = labels.Length;
             if (n == 0) return selected;
 
+            ref readonly var skin = ref ctx.Styles.Tabs();
             float h = m.ControlHeight;
             Span<float> widths = stackalloc float[32];
             bool cachedWidths = n <= widths.Length;
             float totalW = 0f;
             for (int i = 0; i < n; i++)
             {
-                float lw = ui.MeasureText(labels[i]) + m.PaddingX * 2f;
+                float lw = MeasureTabWidth(ref ui, labels[i], skin.Label, m.PaddingX * 2f);
                 if (cachedWidths) widths[i] = lw;
                 totalW += lw;
             }
 
             Rect bar = ctx.Allocate(totalW, h + 2f);
-            ref readonly var skin = ref ctx.Styles.Tabs();
             ui.Hairline(bar.X, bar.Bottom, bar.W, false, skin.Divider.Normal);
 
             int groupId = WidgetId.Hash(id);
@@ -111,7 +170,7 @@ public static class AdvancedWidgets
                 float cx = bar.X;
                 for (int i = 0; i < n; i++)
                 {
-                    float w = cachedWidths ? widths[i] : ui.MeasureText(labels[i]) + m.PaddingX * 2f;
+                    float w = cachedWidths ? widths[i] : MeasureTabWidth(ref ui, labels[i], skin.Label, m.PaddingX * 2f);
                     if (i == i0) { x0 = cx; w0 = w; }
                     if (i == i1) { x1 = cx; w1 = w; }
                     cx += w;
@@ -132,7 +191,7 @@ public static class AdvancedWidgets
             float x = bar.X;
             for (int i = 0; i < n; i++)
             {
-                float w = cachedWidths ? widths[i] : ui.MeasureText(labels[i]) + m.PaddingX * 2f;
+                float w = cachedWidths ? widths[i] : MeasureTabWidth(ref ui, labels[i], skin.Label, m.PaddingX * 2f);
                 var tab = new Rect(x, bar.Y, w, h);
                 int tid = groupId ^ (i * 7919);
                 var st = Interaction.Update(ctx, tid, tab, focusable: true);

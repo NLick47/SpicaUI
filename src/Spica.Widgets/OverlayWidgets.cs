@@ -11,6 +11,9 @@ public static class OverlayWidgets
     {
         Below,
         Right,
+        Above,
+        Left,
+        Auto,
     }
 
     extension(ref Ui ui)
@@ -70,17 +73,23 @@ public static class OverlayWidgets
             float tw = ui.MeasureText(text) + m.Padding * 1.6f;
             float th = lineH + m.Padding * 1.2f;
 
-            float tx = placement == TooltipPlacement.Right ? anchor.Right + 8f : anchor.X;
-            float ty = placement == TooltipPlacement.Right ? anchor.CenterY - th * 0.5f : anchor.Bottom + 6f;
-            if (ty + th > ctx.ViewportH) ty = ctx.ViewportH - th - 4f;
-            if (tx + tw > ctx.ViewportW) tx = ctx.ViewportW - tw - 4f;
-            if (tx < 0) tx = 4f;
-            if (ty < 0) ty = 4f;
+            var viewport = new Rect(0f, 0f, ctx.ViewportW, ctx.ViewportH);
+            PopoverSide side = placement switch
+            {
+                TooltipPlacement.Right => PopoverSide.Right,
+                TooltipPlacement.Above => PopoverSide.Above,
+                TooltipPlacement.Left => PopoverSide.Left,
+                TooltipPlacement.Auto => PopoverSide.Auto,
+                _ => PopoverSide.Below,
+            };
+            var bounds = PopoverLayout.Place(anchor, tw, th, viewport, side,
+                side is PopoverSide.Left or PopoverSide.Right ? PopoverAlign.Center : PopoverAlign.Start,
+                offset: side == PopoverSide.Right ? 8f : 6f, margin: 4f);
 
             ref var item = ref ctx.Overlays.Push();
             item.Kind = OverlayKind.Tooltip;
             item.Variant = ctx.CurrentVariant;
-            item.Bounds = new Rect(tx, ty, tw, th);
+            item.Bounds = bounds;
             item.Key = wid;
             var memory = ctx.RentTextMemory(text.Length);
             text.CopyTo(System.Runtime.InteropServices.MemoryMarshal.AsMemory(memory).Span);

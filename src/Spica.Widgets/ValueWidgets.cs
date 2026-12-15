@@ -29,6 +29,19 @@ public static class ValueWidgets
         public void SetSpringValue(int id, float value)
             => ui.Context.Values.Set(id, value);
 
+        public Color AnimColor(int id, Color target, float halfLife = 0.08f)
+            => ui.Context.Colors.Advance(ui.Context, id, target, halfLife);
+
+        public Color AnimColor(string id, Color target, float halfLife = 0.08f)
+            => ui.Context.Colors.Advance(ui.Context, WidgetId.Hash(id), target, halfLife);
+
+        public Color AnimColorNow(int id, Color fallback = default)
+            => ui.Context.Colors.Get(id, fallback);
+
+        public void SetAnimColor(int id, Color value) => ui.Context.Colors.Set(id, value);
+
+        public void SetAnimColor(string id, Color value) => ui.Context.Colors.Set(WidgetId.Hash(id), value);
+
         public OverlayScope Overlay(Rect bounds, float radius = 0f, OverlayStyle? style = null)
         {
             var t = ui.Theme;

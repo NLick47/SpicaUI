@@ -121,15 +121,18 @@ public ref struct Ui
     }
 
     public readonly float Anim(double startedAt, double duration)
+        => Anim(startedAt, duration, EaseKind.Linear);
+
+    public readonly float Anim(double startedAt, double duration, EaseKind ease)
     {
         if (!_ctx.AnimationsEnabled) return 1f;
-        if (startedAt < 0) return 0f;
+        if (startedAt < 0) return 1f;
         if (duration <= 0) return 1f;
         double t = (_ctx.Now - startedAt) / duration;
         if (t >= 1.0) return 1f;
         if (t < 0.0) t = 0.0;
         _ctx.RequestWake(startedAt + duration);
-        return (float)t;
+        return Ease.Apply(ease, (float)t);
     }
 
     public readonly void WakeAt(double when) => _ctx.RequestWake(when);

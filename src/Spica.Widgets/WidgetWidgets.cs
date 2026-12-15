@@ -20,6 +20,12 @@ public static class WidgetWidgets
             return st;
         }
 
+        public PriorityScope PriorityOver(int priorityOver)
+            => new(ui.Context, priorityOver);
+
+        public InteractionScope NoInteraction(bool disabled = true)
+            => new(ui.Context, disabled);
+
         public WidgetState Action(int id, Rect rect, bool focusable = true,
             float focusRadius = -1f, bool drawFocusRing = true, int priorityOver = 0)
         {

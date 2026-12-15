@@ -40,7 +40,7 @@ public static class TextWidgets
         public void Text(ReadOnlySpan<char> s, in Rect r, TextStyle style, float highlight, Color highlightColor, float soft = 0f)
         {
             if (s.IsEmpty) return;
-            if (style.Color.A == 0) style = style with { Color = ui.Theme.Text };
+            if (style.Color == default(Color)) style = style with { Color = ui.Theme.Text };
 
             float requested = ui.Theme.Metrics.FontSize * (style.Scale <= 0f ? 1f : style.Scale);
             var glyphs = ui.Context.ResolveFont(requested, style.Bold, out float residual);
@@ -79,109 +79,128 @@ public static class TextWidgets
 
             int runIndex = ui.Context.TextRuns.Count;
 
-            for (int li = 0; li < lineCount; li++)
+            bool outline = style.OutlineWidth > 0f && style.OutlineColor.A > 0;
+            int passes = outline ? 9 : 1;
+            float outlineScale = style.OutlineWidth * zoom;
+
+            for (int pass = 0; pass < passes; pass++)
             {
-                    float lineTop = textY + li * lineStep;
-                if (lineTop + lineStep < clip.Y || lineTop > clip.Bottom) continue;
+                bool outlinePass = outline && pass < 8;
+                float ox = outlinePass ? OutlineDirX[pass] * outlineScale : 0f;
+                float oy = outlinePass ? OutlineDirY[pass] * outlineScale : 0f;
+                Color drawColor = outlinePass ? style.OutlineColor : style.Color;
 
-                ref readonly var line = ref lines[li];
-                var span = s.Slice(line.Start, line.Length);
-                if (span.IsEmpty) continue;
-
-                float lineX = r.X;
-                if (style.AlignX > 0f)
-                    lineX = r.X + (r.W - line.Width * zoom) * style.AlignX;
-
-                float baseline = firstBaseline + li * lineStep;
-                float penX = lineX;
-
-                int k = 0;
-                while (k < span.Length)
+                for (int li = 0; li < lineCount; li++)
                 {
-                    int cpStart = k;
-                    int ch = TextLayout.NextCodepoint(span, k, out int step);
-                    k += step;
-                    if (ch == '\r') continue;
+                    float lineTop = textY + li * lineStep;
+                    if (lineTop + lineStep < clip.Y || lineTop > clip.Bottom) continue;
 
-                    int index = line.Start + cpStart;
-                    bool hasNext = k < span.Length;
-                    int nextCh = hasNext ? TextLayout.PeekCodepoint(span, k) : 0;
+                    ref readonly var line = ref lines[li];
+                    var span = s.Slice(line.Start, line.Length);
+                    if (span.IsEmpty) continue;
 
-                    // 先烘再选字形，否则调用顺序会改变结果
-                    if (!glyphs!.Get(ch).IsBaked && !glyphs.Get(ch).Missing) glyphs.TryGetBaked(ch);
+                    float lineX = r.X;
+                    if (style.AlignX > 0f)
+                        lineX = r.X + (r.W - line.Width * zoom) * style.AlignX;
 
-                    var font = glyphs.ResolveFor(ch);
-                    if (!font.Get(ch).IsBaked && !font.TryGetBaked(ch))
+                    float baseline = firstBaseline + li * lineStep;
+                    float penX = lineX;
+
+                    int k = 0;
+                    while (k < span.Length)
                     {
-                        var miss = font.Get(ch);
-                        // 整条字体链都没有这个字，画个空心方框当占位
-                        if (miss.Missing && miss.Advance > 0f)
-                            DrawMissingBox(ref ui, penX, baseline, miss.Advance * gs, glyphs.Ascent * gs * 0.72f, dpi, style.Color);
-                        penX += (miss.Missing ? miss.Advance : font.ResolveAdvance(ch)) * gs;
-                        if (hasNext) penX += style.LetterSpacing;
-                        continue;
-                    }
-                    font = font.ResolveFor(ch);
+                        int cpStart = k;
+                        int ch = TextLayout.NextCodepoint(span, k, out int step);
+                        k += step;
+                        if (ch == '\r') continue;
 
-                    int phase = GlyphTable.PhaseOf(penX * dpi);
-                    bool hasPhase = font.IsPhaseBaked(ch, phase);
-                    ref readonly var gl = ref hasPhase ? ref font.GetPhase(ch, phase) : ref font.Get(ch);
-                    if (!gl.IsBaked)
-                    {
-                        // 所有回退字体都没有这个字，画个空心方框当占位
-                        if (gl.Missing && gl.Advance > 0f)
-                            DrawMissingBox(ref ui, penX, baseline, gl.Advance * gs, glyphs.Ascent * gs * 0.72f, dpi, style.Color);
+                        int index = line.Start + cpStart;
+                        bool hasNext = k < span.Length;
+                        int nextCh = hasNext ? TextLayout.PeekCodepoint(span, k) : 0;
+
+                        // 先烘再选字形，否则调用顺序会改变结果
+                        if (!glyphs!.Get(ch).IsBaked && !glyphs.Get(ch).Missing) glyphs.TryGetBaked(ch);
+
+                        var font = glyphs.ResolveFor(ch);
+                        if (!font.Get(ch).IsBaked && !font.TryGetBaked(ch))
+                        {
+                            var miss = font.Get(ch);
+                            // 整条字体链都没有这个字，画个空心方框当占位
+                            if (miss.Missing && miss.Advance > 0f)
+                                DrawMissingBox(ref ui, penX + ox, baseline + oy, miss.Advance * gs, glyphs.Ascent * gs * 0.72f, dpi, drawColor);
+                            penX += (miss.Missing ? miss.Advance : font.ResolveAdvance(ch)) * gs;
+                            if (hasNext) penX += style.LetterSpacing;
+                            continue;
+                        }
+                        font = font.ResolveFor(ch);
+
+                        int phase = GlyphTable.PhaseOf(penX * dpi);
+                        bool hasPhase = font.IsPhaseBaked(ch, phase);
+                        ref readonly var gl = ref hasPhase ? ref font.GetPhase(ch, phase) : ref font.Get(ch);
+                        if (!gl.IsBaked)
+                        {
+                            // 所有回退字体都没有这个字，画个空心方框当占位
+                            if (gl.Missing && gl.Advance > 0f)
+                                DrawMissingBox(ref ui, penX + ox, baseline + oy, gl.Advance * gs, glyphs.Ascent * gs * 0.72f, dpi, drawColor);
+                            penX += gl.Advance * gs;
+                            if (hasNext) penX += style.LetterSpacing;
+                            if (hasNext) penX += font.GetKern(ch, nextCh) * gs;
+                            continue;
+                        }
+
+                        float gx = RoundToPixel(penX + ox + gl.BearingX * gs, dpi);
+                        float gy = RoundToPixel(baseline + oy - gl.BearingY * gs, dpi);
+
+                        if (outlinePass)
+                        {
+                            DrawGlyphQuad(ref ui, gl, gx, gy, gs, drawColor);
+                        }
+                        else
+                        {
+                            Color color = style.Color;
+                            if (highlight >= 0f)
+                            {
+                                float k2 = soft > 0f
+                                    ? Math.Clamp((highlight - index) / soft, 0f, 1f)
+                                    : (index < highlight ? 1f : 0f);
+                                if (k2 > 0f) color = Color.Lerp(style.Color, highlightColor, k2);
+                            }
+
+                            if (ui.Context.TextSel.IsSelected(runIndex, index))
+                            {
+                                ui.Fill(new Rect(gx, RoundToPixel(baseline - glyphs.Ascent * gs, dpi),
+                                        gl.Advance * gs, glyphs.LineHeight * gs),
+                                    ui.Theme.Palette.Accent.WithAlpha(0.30f));
+                            }
+
+                            if (style.ShadowColor.A > 0f)
+                            {
+                                float sx = gx + style.ShadowOffsetX;
+                                float sy = gy + style.ShadowOffsetY;
+                                DrawGlyphQuad(ref ui, gl, sx, sy, gs, style.ShadowColor);
+                            }
+                            bool syntheticBold = style.Bold && !(glyphs?.IsBold ?? false);
+                            if (syntheticBold)
+                            {
+                                float boldX = 0.5f / dpi;
+                                if (boldX < 0.5f) boldX = 0.5f;
+                                DrawGlyphQuad(ref ui, gl, gx + boldX, gy, gs, color);
+                            }
+                            DrawGlyphQuad(ref ui, gl, gx, gy, gs, color);
+                        }
+
                         penX += gl.Advance * gs;
                         if (hasNext) penX += style.LetterSpacing;
                         if (hasNext) penX += font.GetKern(ch, nextCh) * gs;
-                        continue;
                     }
-
-                    float gx = RoundToPixel(penX + gl.BearingX * gs, dpi);
-                    float gy = RoundToPixel(baseline - gl.BearingY * gs, dpi);
-
-                    Color color = style.Color;
-                    if (highlight >= 0f)
+                    if (!outlinePass && (style.Underline || style.Strike))
                     {
-                        float k2 = soft > 0f
-                            ? Math.Clamp((highlight - index) / soft, 0f, 1f)
-                            : (index < highlight ? 1f : 0f);
-                        if (k2 > 0f) color = Color.Lerp(style.Color, highlightColor, k2);
+                        float lineEnd = penX;
+                        float y = style.Underline
+                            ? baseline + 2f
+                            : baseline - (glyphs?.Ascent ?? 16) * gs * 0.32f;
+                        ui.Fill(new Rect(lineX, RoundToPixel(y, dpi), MathF.Max(0f, lineEnd - lineX), 1f), style.Color);
                     }
-
-                    if (ui.Context.TextSel.IsSelected(runIndex, index))
-                    {
-                        ui.Fill(new Rect(gx, RoundToPixel(baseline - glyphs.Ascent * gs, dpi),
-                                gl.Advance * gs, glyphs.LineHeight * gs),
-                            ui.Theme.Palette.Accent.WithAlpha(0.30f));
-                    }
-
-                    if (style.ShadowColor.A > 0f)
-                    {
-                        float sx = gx + style.ShadowOffsetX;
-                        float sy = gy + style.ShadowOffsetY;
-                        DrawGlyphQuad(ref ui, gl, sx, sy, gs, style.ShadowColor);
-                    }
-                    bool syntheticBold = style.Bold && !(glyphs?.IsBold ?? false);
-                    if (syntheticBold)
-                    {
-                        float ox = 0.5f / dpi;
-                        if (ox < 0.5f) ox = 0.5f;
-                        DrawGlyphQuad(ref ui, gl, gx + ox, gy, gs, color);
-                    }
-                    DrawGlyphQuad(ref ui, gl, gx, gy, gs, color);
-
-                    penX += gl.Advance * gs;
-                    if (hasNext) penX += style.LetterSpacing;
-                    if (hasNext) penX += font.GetKern(ch, nextCh) * gs;
-                }
-                if (style.Underline || style.Strike)
-                {
-                    float lineEnd = penX;
-                    float y = style.Underline
-                        ? baseline + 2f
-                        : baseline - (glyphs?.Ascent ?? 16) * gs * 0.32f;
-                    ui.Fill(new Rect(lineX, RoundToPixel(y, dpi), MathF.Max(0f, lineEnd - lineX), 1f), style.Color);
                 }
             }
         }
@@ -211,7 +230,7 @@ public static class TextWidgets
         public bool RichText(ReadOnlySpan<RichRun> runs, in Rect r, TextStyle baseStyle = default)
         {
             if (runs.IsEmpty) return false;
-            if (baseStyle.Color.A == 0) baseStyle = baseStyle with { Color = ui.Theme.Text };
+            if (baseStyle.Color == default(Color)) baseStyle = baseStyle with { Color = ui.Theme.Text };
 
             float penX = r.X;
             float maxH = r.H;
@@ -221,7 +240,7 @@ public static class TextWidgets
             {
                 var run = runs[i];
                 if (string.IsNullOrEmpty(run.Text)) continue;
-                var style = run.Style.Color.A == 0 ? baseStyle with { Scale = run.Style.Scale <= 0f ? baseStyle.Scale : run.Style.Scale } : run.Style;
+                var style = run.Style.Color == default(Color) ? baseStyle with { Scale = run.Style.Scale <= 0f ? baseStyle.Scale : run.Style.Scale } : run.Style;
                 float scale = style.Scale <= 0f ? 1f : style.Scale;
                 float w = ui.MeasureText(run.Text.AsSpan(), scale, style.LetterSpacing);
 
@@ -296,6 +315,9 @@ public static class TextWidgets
             ui.Text(s.AsSpan(), r, style);
         }
     }
+
+    private static readonly float[] OutlineDirX = [1f, 0.7071f, 0f, -0.7071f, -1f, -0.7071f, 0f, 0.7071f];
+    private static readonly float[] OutlineDirY = [0f, 0.7071f, 1f, 0.7071f, 0f, -0.7071f, -1f, -0.7071f];
 
     private static float RoundToPixel(float value, float dpi)
         => dpi > 0f ? MathF.Round(value * dpi) / dpi : MathF.Round(value);

@@ -256,6 +256,14 @@ public static class BasicWidgets
             return st;
         }
 
+        public WidgetState SliderInput(string id, ref float value01, Rect hit, bool focusable = true,
+            float step = 0.01f, CursorShape cursor = CursorShape.ResizeH, bool enabled = true)
+            => SliderInputCore(ref ui, WidgetId.Hash(id), ref value01, hit, focusable, step, cursor, enabled);
+
+        public WidgetState SliderInput(int id, ref float value01, Rect hit, bool focusable = true,
+            float step = 0.01f, CursorShape cursor = CursorShape.ResizeH, bool enabled = true)
+            => SliderInputCore(ref ui, id, ref value01, hit, focusable, step, cursor, enabled);
+
         public WidgetState Slider(string id, ref float value, float min, float max, float width = 180f, bool enabled = true)
         {
             var ctx = ui.Context;
@@ -263,28 +271,15 @@ public static class BasicWidgets
             var m = t.Metrics;
 
             Rect r = ctx.Allocate(width, m.ControlHeight);
-            int wid = WidgetId.Hash(id);
-            var st = Interaction.Update(ctx, wid, r, focusable: enabled);
-
-            if (enabled && (st.Hovered || st.Held)) Interaction.SetCursor(ctx, CursorShape.ResizeH);
-
             float t01 = max > min ? (value - min) / (max - min) : 0f;
-
-            if (enabled && st.Held)
+            var st = ui.SliderInput(id, ref t01, r, focusable: enabled, step: 0.01f, enabled: enabled);
+            if (enabled)
             {
-                t01 = Ease.Clamp01((ctx.Input.MouseX - r.X) / r.W);
-                value = min + (max - min) * t01;
+                if (st.Held) value = min + (max - min) * t01;
+                else if (st.Focused && (ctx.Input.LeftPressedKey || ctx.Input.RightPressedKey))
+                    value = Math.Clamp(min + (max - min) * t01, min, max);
             }
-
-            if (enabled && st.Focused)
-            {
-                float step = (max - min) / 100f;
-                if (ctx.Input.LeftPressedKey) value -= step;
-                if (ctx.Input.RightPressedKey) value += step;
-                if (value < min) value = min;
-                if (value > max) value = max;
-                t01 = max > min ? (value - min) / (max - min) : 0f;
-            }
+            if (max > min) t01 = (value - min) / (max - min);
 
             ref readonly var skin = ref ctx.Styles.Slider();
             var state = new VisualState
@@ -429,6 +424,24 @@ public static class BasicWidgets
         }
 
         public void FocusRing(in Rect r) => Interaction.DrawFocusRing(ui.Context, ref ui, r, ui.Theme.Metrics.Radius);
+    }
+
+    private static WidgetState SliderInputCore(ref Ui ui, int wid, ref float value01, Rect hit,
+        bool focusable, float step, CursorShape cursor, bool enabled)
+    {
+        if (!enabled) return default;
+        var ctx = ui.Context;
+        var st = Interaction.Update(ctx, wid, hit, focusable: focusable);
+        if (st.Hovered || st.Held) Interaction.SetCursor(ctx, cursor);
+        if (st.Held && hit.W > 0f)
+            value01 = Ease.Clamp01((ctx.Input.MouseX - hit.X) / hit.W);
+        else if (st.Focused && step > 0f)
+        {
+            if (ctx.Input.LeftPressedKey) value01 -= step;
+            if (ctx.Input.RightPressedKey) value01 += step;
+            value01 = Ease.Clamp01(value01);
+        }
+        return st;
     }
 
     private static WidgetState ButtonCore(ref Ui ui, string id, ReadOnlySpan<char> label,

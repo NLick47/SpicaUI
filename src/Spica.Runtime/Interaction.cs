@@ -36,6 +36,36 @@ public static class WidgetId
     }
 }
 
+public ref struct PriorityScope
+{
+    private readonly UiContext _ctx;
+    private readonly int _saved;
+
+    public PriorityScope(UiContext ctx, int priorityOver)
+    {
+        _ctx = ctx;
+        _saved = ctx.PriorityOverId;
+        ctx.PriorityOverId = priorityOver;
+    }
+
+    public readonly void Dispose() => _ctx.PriorityOverId = _saved;
+}
+
+public ref struct InteractionScope
+{
+    private readonly UiContext _ctx;
+    private readonly bool _saved;
+
+    public InteractionScope(UiContext ctx, bool disabled)
+    {
+        _ctx = ctx;
+        _saved = ctx.InteractionDisabled;
+        if (disabled) ctx.InteractionDisabled = true;
+    }
+
+    public readonly void Dispose() => _ctx.InteractionDisabled = _saved;
+}
+
 public readonly struct WidgetState
 {
     public readonly bool Hovered;
@@ -73,6 +103,7 @@ public static class Interaction
     {
         // 菜单开着时它是模态的：底下的控件不接收悬停和点击，关菜单的那一下也不穿透
         if (!menuExempt && ctx.Menu.OpenKey != 0) return false;
+        if (ctx.InputBlocked) return false;
         if (ctx.ClipDepth > 0 && !ctx.ClipStack[ctx.ClipDepth - 1].Contains(ctx.Input.MouseX, ctx.Input.MouseY))
             return false;
         // 内容在玻璃条下时，那一截不该接收点击
@@ -85,7 +116,8 @@ public static class Interaction
         int priorityOver = 0, bool tabStop = true, bool hoverSuppressed = false, bool menuExempt = false)
     {
         // 否则同一帧 hover/press/click 会被推进两次
-        if (ctx.MeasureOnly) return default;
+        if (ctx.MeasureOnly || ctx.InteractionDisabled) return default;
+        int over = priorityOver != 0 ? priorityOver : ctx.PriorityOverId;
 
         // 标题栏里的普通控件也算交互区，Windows 覆盖标题栏据此把 HTCAPTION 让出来
         ctx.Chrome.AddInteractiveRegion(r);
@@ -99,7 +131,7 @@ public static class Interaction
 
         if (hovered)
         {
-            if (ctx.ActiveId == 0 || ctx.ActiveId == id || priorityOver == ctx.ActiveId)
+            if (ctx.ActiveId == 0 || ctx.ActiveId == id || over == ctx.ActiveId)
             {
                 ctx.HotId = id;
                 ctx.HotIdTouched = true;
@@ -109,9 +141,8 @@ public static class Interaction
 
         bool held = ctx.ActiveId == id;
 
-        // 行先更新按钮后更新，没有这个参数按钮收不到点击
         bool canCapture = ctx.ActiveId == 0
-                          || (priorityOver != 0 && ctx.ActiveId == priorityOver);
+                          || (over != 0 && ctx.ActiveId == over);
         if (hovered && input.LeftPressed && canCapture)
         {
             ctx.ActiveId = id;
@@ -177,7 +208,9 @@ public static class Interaction
         var order = ctx.FocusOrder;
         if (ctx.FocusOrderCount >= order.Length)
         {
-            Array.Resize(ref ctx.FocusOrder, order.Length * 2);
+            int newLength = order.Length * 2;
+            Array.Resize(ref ctx.FocusOrder, newLength);
+            Array.Resize(ref ctx.FocusOrderLayers, newLength);
             ctx.Diagnostics.FocusOrderGrowths++;
             order = ctx.FocusOrder;
         }
@@ -206,7 +239,9 @@ public static class Interaction
         }
         ids[slot] = id;
         gens[slot] = gen;
+        ctx.FocusOrderLayers[ctx.FocusOrderCount] = ctx.FocusLayer;
         order[ctx.FocusOrderCount++] = id;
+        if (ctx.FocusLayer > ctx.FocusMaxLayer) ctx.FocusMaxLayer = ctx.FocusLayer;
     }
 
     private static void GrowFocusHash(UiContext ctx)
@@ -237,16 +272,35 @@ public static class Interaction
         if (ctx.Menu.OpenKey != 0) return;
         if (!ctx.Input.TabPressed || count == 0) return;
 
+        int layer = ctx.FocusOrderPreviousMaxLayer;
         int cur = -1;
         for (int i = 0; i < count; i++)
         {
+            if (ctx.FocusOrderLayers[i] != layer) continue;
             if (ctx.FocusOrder[i] == ctx.FocusedId) { cur = i; break; }
         }
 
-        int next;
-        if (cur < 0) next = reverse ? count - 1 : 0;
-        else next = reverse ? (cur - 1 + count) % count
-                            : (cur + 1) % count;
+        int next = -1;
+        if (cur >= 0)
+        {
+            for (int n = 1; n <= count; n++)
+            {
+                int idx = ((cur + (reverse ? -n : n)) % count + count) % count;
+                if (ctx.FocusOrderLayers[idx] == layer) { next = idx; break; }
+            }
+        }
+        else if (reverse)
+        {
+            for (int i = count - 1; i >= 0; i--)
+                if (ctx.FocusOrderLayers[i] == layer) { next = i; break; }
+        }
+        else
+        {
+            for (int i = 0; i < count; i++)
+                if (ctx.FocusOrderLayers[i] == layer) { next = i; break; }
+        }
+
+        if (next < 0) return;
 
         ctx.FocusedId = ctx.FocusOrder[next];
         ctx.CaretPos = 0;

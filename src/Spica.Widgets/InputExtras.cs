@@ -9,6 +9,20 @@ public static class InputExtras
 {
     extension(ref Ui ui)
     {
+        public int FitLength([InterpolatedStringHandlerArgument("ui")] TextHandler h, float maxWidth,
+            float scale = 1f, float letterSpacing = 0f, bool bold = false)
+            => ui.FitLength(h.Text, maxWidth, scale, letterSpacing, bold);
+
+        public int FitLength(ReadOnlySpan<char> text, float maxWidth,
+            float scale = 1f, float letterSpacing = 0f, bool bold = false)
+        {
+            if (text.IsEmpty) return 0;
+            float s = scale <= 0f ? 1f : scale;
+            var g = ui.Context.ResolveFont(ui.Theme.Metrics.FontSize * s, bold, out float residual);
+            if (g is null) return text.Length;
+            return FitPrefix(g, residual, text, maxWidth, letterSpacing);
+        }
+
         public void TextFit([InterpolatedStringHandlerArgument("ui")] TextHandler h, float maxWidth,
             TextStyle style = default)
             => ui.TextFit(h.Text, maxWidth, style);
@@ -189,9 +203,14 @@ public static class InputExtras
             view.Theme.Metrics.FontSize * (style.Scale <= 0f ? 1f : style.Scale), style.Bold, out float scale);
         if (g is null) return text.Length;
 
+        if (FitPrefix(g, scale, text, maxWidth, style.LetterSpacing) >= text.Length) return text.Length;
         float ellipsisW = g.Measure("…".AsSpan(), style.LetterSpacing) * scale;
+        return FitPrefix(g, scale, text, MathF.Max(0f, maxWidth - ellipsisW), style.LetterSpacing);
+    }
+
+    private static int FitPrefix(GlyphTable g, float scale, ReadOnlySpan<char> text, float maxWidth, float letterSpacing)
+    {
         float used = 0f;
-        int fit = text.Length;
         int prev = 0;
         for (int i = 0; i < text.Length;)
         {
@@ -205,13 +224,13 @@ public static class InputExtras
             }
             float adv = g.ResolveAdvance(cp) * scale;
             if (prev != 0) adv += g.GetKern(prev, cp) * scale;
-            if (i > 0) adv += style.LetterSpacing;
-            if (used + adv > MathF.Max(0f, maxWidth - ellipsisW)) { fit = i; break; }
+            if (i > 0) adv += letterSpacing;
+            if (used + adv > maxWidth) return i;
             used += adv;
             prev = cp;
             i += length;
         }
-        return fit;
+        return text.Length;
     }
     }
 }
