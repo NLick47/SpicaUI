@@ -130,13 +130,11 @@ public static class IconGeometry
                 break;
 
             case IconId.QueueAdd:
-                // 圆圈加号：和红心一样大（外径 20），加号占直径的四成半
                 Ring(shapes, ref n, 12f, 12f, 9f);
                 Line(shapes, ref n, 12f, 7.5f, 12f, 16.5f);
                 Line(shapes, ref n, 7.5f, 12f, 16.5f, 12f);
                 break;
 
-            // 循环和随机原来画满整格，和运输键并排会大一圈，缩到 3/4 后光学大小与上下首齐平
             case IconId.Repeat:
             case IconId.RepeatOne:
                 Line(shapes, ref n, 8.25f, 7.5f, 18.75f, 7.5f);
@@ -189,7 +187,6 @@ public static class IconGeometry
                 break;
 
             case IconId.Home:
-                // 简化屋子：屋顶折线压低一点，屋身直接收到底边，中间一扇小门
                 Line(shapes, ref n, 3f, 11f, 12f, 3.2f);
                 Line(shapes, ref n, 12f, 3.2f, 21f, 11f);
                 Line(shapes, ref n, 5f, 9.2f, 5f, 20f);

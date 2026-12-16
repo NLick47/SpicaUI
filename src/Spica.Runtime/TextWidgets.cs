@@ -58,10 +58,11 @@ public static class TextWidgets
                 return;
 
             var lines = ui.Context.LineBuffer;
+            float wrapW = style.NoWrap ? float.PositiveInfinity : r.W;
             // 连续缩放宽度进缓存会挤爆字符池，直接排版
             int lineCount = zoom == 1f
-                ? ui.Context.TextCache.Wrap(glyphs, s, r.W, scale, style.LetterSpacing, lines)
-                : TextLayout.Wrap(glyphs, s, r.W / zoom, scale, style.LetterSpacing, lines);
+                ? ui.Context.TextCache.Wrap(glyphs, s, wrapW, scale, style.LetterSpacing, lines)
+                : TextLayout.Wrap(glyphs, s, wrapW / zoom, scale, style.LetterSpacing, lines);
             if (lineCount <= 0) return;
             if (UiProbe.Enabled && !ui.Context.MeasureOnly)
                 ui.Context.Probe.Text(s, in r, style.Scale, style.Bold, lines, lineCount);

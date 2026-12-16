@@ -61,78 +61,7 @@ public sealed class PngImage
 
     /// <summary>按真实 R,G,B 聚类出两个主色：Top 较亮、Bottom 较暗，都已拉高饱和度</summary>
     public (Color Top, Color Bottom) DominantColors(int sampleGrid = 24, int iterations = 6)
-    {
-        int n = Math.Clamp(sampleGrid, 2, 64);
-        int count = n * n;
-        float[] px = new float[count * 3];
-        for (int y = 0; y < n; y++)
-        {
-            for (int x = 0; x < n; x++)
-            {
-                int sx = Math.Min(Width - 1, (x * 2 + 1) * Width / (n * 2));
-                int sy = Math.Min(Height - 1, (y * 2 + 1) * Height / (n * 2));
-                int o = (sy * Width + sx) * 4;
-                int d = (y * n + x) * 3;
-                px[d] = Rgba[o + 3];
-                px[d + 1] = Rgba[o + 2];
-                px[d + 2] = Rgba[o + 1];
-            }
-        }
-
-        float[] center = new float[6];
-        Array.Copy(px, center, 3);
-        int far = 0;
-        float farD = -1f;
-        for (int i = 0; i < count; i++)
-        {
-            float dr = px[i * 3] - center[0], dg = px[i * 3 + 1] - center[1], db = px[i * 3 + 2] - center[2];
-            float d = dr * dr + dg * dg + db * db;
-            if (d > farD) { farD = d; far = i; }
-        }
-        center[3] = px[far * 3];
-        center[4] = px[far * 3 + 1];
-        center[5] = px[far * 3 + 2];
-
-        float[] sum = new float[6];
-        int[] hits = new int[2];
-        for (int iter = 0; iter < iterations; iter++)
-        {
-            Array.Clear(sum);
-            Array.Clear(hits);
-            for (int i = 0; i < count; i++)
-            {
-                float dr0 = px[i * 3] - center[0], dg0 = px[i * 3 + 1] - center[1], db0 = px[i * 3 + 2] - center[2];
-                float dr1 = px[i * 3] - center[3], dg1 = px[i * 3 + 1] - center[4], db1 = px[i * 3 + 2] - center[5];
-                int k = dr0 * dr0 + dg0 * dg0 + db0 * db0 <= dr1 * dr1 + dg1 * dg1 + db1 * db1 ? 0 : 1;
-                sum[k * 3] += px[i * 3];
-                sum[k * 3 + 1] += px[i * 3 + 1];
-                sum[k * 3 + 2] += px[i * 3 + 2];
-                hits[k]++;
-            }
-            for (int k = 0; k < 2; k++)
-            {
-                if (hits[k] == 0) continue;
-                center[k * 3] = sum[k * 3] / hits[k];
-                center[k * 3 + 1] = sum[k * 3 + 1] / hits[k];
-                center[k * 3 + 2] = sum[k * 3 + 2] / hits[k];
-            }
-        }
-
-        Color a = Vivid(center[0], center[1], center[2]);
-        Color b = Vivid(center[3], center[4], center[5]);
-        return Luma(a) >= Luma(b) ? (a, b) : (b, a);
-    }
-
-    private static Color Vivid(float r, float g, float b)
-    {
-        float mean = (r + g + b) / 3f;
-        return new Color(
-            (byte)Math.Clamp(mean + (r - mean) * 1.5f, 0f, 255f),
-            (byte)Math.Clamp(mean + (g - mean) * 1.5f, 0f, 255f),
-            (byte)Math.Clamp(mean + (b - mean) * 1.5f, 0f, 255f));
-    }
-
-    private static float Luma(in Color c) => c.R * 0.299f + c.G * 0.587f + c.B * 0.114f;
+        => ImagePalette.DominantColors(Rgba, Width, Height, sampleGrid, iterations);
 
     public static PngImage Load(string path)
     {
@@ -224,24 +153,8 @@ public sealed class PngImage
     public void RoundCorners(float radius)
     {
         float r = Math.Clamp(radius, 0f, MathF.Min(Width, Height) * 0.5f);
-        if (r <= 0f) return;
-        float cx0 = r, cy0 = r, cx1 = Width - r, cy1 = Height - r;
-        for (int y = 0; y < Height; y++)
-        {
-            for (int x = 0; x < Width; x++)
-            {
-                float dx, dy;
-                if (x < cx0 && y < cy0) { dx = x - cx0; dy = y - cy0; }
-                else if (x > cx1 && y < cy0) { dx = x - cx1; dy = y - cy0; }
-                else if (x < cx0 && y > cy1) { dx = x - cx0; dy = y - cy1; }
-                else if (x > cx1 && y > cy1) { dx = x - cx1; dy = y - cy1; }
-                else continue;
-                float dist = MathF.Sqrt(dx * dx + dy * dy);
-                float cover = Math.Clamp(r - dist + 0.5f, 0f, 1f);
-                int o = (y * Width + x) * 4;
-                Rgba[o] = (byte)(Rgba[o] * cover);
-            }
-        }
+        if (r <= 0f || Width <= 0 || Height <= 0) return;
+        ImagePalette.RoundCorners(Rgba, Width, Height, r / MathF.Min(Width, Height));
     }
 
     public PngImage CropCenter(int w, int h)

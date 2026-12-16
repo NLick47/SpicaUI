@@ -75,6 +75,15 @@ public static class InputWidget
             ctx.InputCaretLine = -1;
         }
 
+        // 刚拿到焦点（点击、Tab、快捷键）：光标先收到末尾；点击定位会在下面覆盖成点击处
+        if (focused && ctx.PrevFocusedId != wid)
+        {
+            ctx.CaretPos = value.Length;
+            ctx.SelectionStart = value.Length;
+            ctx.InputGoalX = -1f;
+            ctx.InputCaretLine = -1;
+        }
+
         float padX = m.PaddingX;
         var textArea = new Rect(r.X + padX, r.Y, MathF.Max(1f, r.W - padX * 2f), r.H);
 
@@ -92,8 +101,10 @@ public static class InputWidget
         var textStyle = Interaction.ResolveAnimated(skin.Text, state, st.HoverT, st.PressT)
             with { AlignX = 0f, AlignY = singleLine ? 0.5f : 0f };
 
-        // 排版参数要和 ui.Text 完全一致，光标才会落在字上
-        float requested = m.FontSize * (textStyle.Scale <= 0f ? 1f : textStyle.Scale);
+        // 排版参数要和 ui.Text 完全一致，光标才会落在字上。
+        // styleScale 是相对字号（给 ui.MeasureText），scale 是字形表到逻辑像素的残差倍率（直接乘字形 advance）。
+        float styleScale = textStyle.Scale <= 0f ? 1f : textStyle.Scale;
+        float requested = m.FontSize * styleScale;
         var glyphs = ctx.ResolveFont(requested, textStyle.Bold, out float scale);
         float spacing = textStyle.LetterSpacing;
         float lineStep = glyphs is null
@@ -277,7 +288,7 @@ public static class InputWidget
 
         int lineCount = glyphs is null
             ? 0
-            : LayoutLines(ctx, ref ui, glyphs, shown, singleLine, textArea.W, scale, spacing, textStyle.Bold);
+            : LayoutLines(ctx, ref ui, glyphs, shown, singleLine, textArea.W, scale, styleScale, spacing, textStyle.Bold);
 
         float contentH = lineCount * lineStep;
         // 内容不满一屏时整块居中（字段样式的既有观感），超出后从顶部排并滚动
@@ -329,7 +340,7 @@ public static class InputWidget
             {
                 float goal = ctx.InputGoalX;
                 if (goal < 0f)
-                    goal = ui.MeasureText(shown.Slice(Lines[line].Start, inLine), scale, spacing, textStyle.Bold);
+                    goal = ui.MeasureText(shown.Slice(Lines[line].Start, inLine), styleScale, spacing, textStyle.Bold);
 
                 int target = input.UpPressedKey ? line - 1 : line + 1;
                 if ((uint)target < (uint)lineCount)
@@ -364,7 +375,7 @@ public static class InputWidget
         {
             CaretAt(Lines, lineCount, caretIndex, composing ? -1 : ctx.InputCaretLine,
                 out caretLine, out int caretInLine);
-            caretX = ui.MeasureText(shown.Slice(Lines[caretLine].Start, caretInLine), scale, spacing, textStyle.Bold);
+            caretX = ui.MeasureText(shown.Slice(Lines[caretLine].Start, caretInLine), styleScale, spacing, textStyle.Bold);
 
             if (focused)
             {
@@ -427,7 +438,7 @@ public static class InputWidget
                 if (focused && glyphs is not null && !composing)
                 {
                     DrawSelection(ref ui, ctx, glyphs, shown, drawArea, lineCount, lineStep, lineTop,
-                        scale, spacing, textStyle.Bold);
+                        styleScale, spacing, textStyle.Bold);
                 }
                 ui.Text(shown, drawArea, textStyle);
             }
@@ -438,7 +449,7 @@ public static class InputWidget
                 if (composing)
                 {
                     DrawComposition(ref ui, ctx, glyphs, shown, drawArea, lineTop, lineStep,
-                        scale, spacing, preeditStart, preeditLength, caretX, caretY, lineCount, textStyle.Bold);
+                        styleScale, spacing, preeditStart, preeditLength, caretX, caretY, lineCount, textStyle.Bold);
                 }
                 else
                 {
@@ -480,7 +491,7 @@ public static class InputWidget
 
     // 换行结果必须和 ui.Text 完全一致：末尾换行补空行，光标才能落到新行
     private static int LayoutLines(UiContext ctx, ref Ui ui, GlyphTable glyphs, ReadOnlySpan<char> text,
-        bool singleLine, float maxWidth, float scale, float spacing, bool bold)
+        bool singleLine, float maxWidth, float scale, float styleScale, float spacing, bool bold)
     {
         if (singleLine)
         {
@@ -488,7 +499,7 @@ public static class InputWidget
             {
                 Start = 0,
                 Length = text.Length,
-                Width = ui.MeasureText(text, scale, spacing, bold),
+                Width = ui.MeasureText(text, styleScale, spacing, bold),
             };
             return 1;
         }
@@ -589,7 +600,7 @@ public static class InputWidget
 
     private static void DrawSelection(ref Ui ui, UiContext ctx, GlyphTable glyphs,
         ReadOnlySpan<char> text, in Rect area, int lineCount, float lineStep, float lineTop,
-        float scale, float spacing, bool bold)
+        float styleScale, float spacing, bool bold)
     {
         if (!TextEditing.HasSelection(ctx)) return;
 
@@ -604,8 +615,8 @@ public static class InputWidget
             int segA = Math.Max(a, start), segB = Math.Min(b, end);
             if (segA >= segB) continue;
 
-            float x0 = area.X + ui.MeasureText(text.Slice(start, segA - start), scale, spacing, bold);
-            float x1 = area.X + ui.MeasureText(text.Slice(start, segB - start), scale, spacing, bold);
+            float x0 = area.X + ui.MeasureText(text.Slice(start, segA - start), styleScale, spacing, bold);
+            float x1 = area.X + ui.MeasureText(text.Slice(start, segB - start), styleScale, spacing, bold);
             ui.Fill(new Rect(x0, lineTop + i * lineStep, x1 - x0, lineStep), color);
         }
     }
@@ -613,7 +624,7 @@ public static class InputWidget
     // 组字文本按普通文字排好了，这里只补下划线和实心组字光标；跨行时逐行画
     private static void DrawComposition(ref Ui ui, UiContext ctx, GlyphTable glyphs,
         ReadOnlySpan<char> text, in Rect area, float lineTop, float lineStep,
-        float scale, float spacing, int start, int length, float caretX, float caretY, int lineCount, bool bold)
+        float styleScale, float spacing, int start, int length, float caretX, float caretY, int lineCount, bool bold)
     {
         var color = ctx.Styles.Field().Caret.Normal;
         int end = start + length;
@@ -625,8 +636,8 @@ public static class InputWidget
             int a = Math.Max(start, line.Start), b = Math.Min(end, lineEnd);
             if (a >= b) continue;
 
-            float x0 = area.X + ui.MeasureText(text.Slice(line.Start, a - line.Start), scale, spacing, bold);
-            float x1 = area.X + ui.MeasureText(text.Slice(line.Start, b - line.Start), scale, spacing, bold);
+            float x0 = area.X + ui.MeasureText(text.Slice(line.Start, a - line.Start), styleScale, spacing, bold);
+            float x1 = area.X + ui.MeasureText(text.Slice(line.Start, b - line.Start), styleScale, spacing, bold);
             ui.Hairline(x0, lineTop + i * lineStep + lineStep - 2f, x1 - x0, false, color);
         }
 

@@ -103,13 +103,14 @@ public sealed class HostServices
     private readonly Func<SatelliteOptions, ISatelliteApp, SatelliteWindow> _openSatellite;
 
     internal HostServices(UiContext context, IUiWindow window, GeometryRenderer renderer,
-        ImageAtlas images, PlatformServices? platform, bool headless,
+        ImageAtlas images, ImageStore imageStore, PlatformServices? platform, bool headless,
         Func<SatelliteOptions, ISatelliteApp, SatelliteWindow> openSatellite)
     {
         Context = context;
         Window = window;
         Renderer = renderer;
         Images = images;
+        ImageStore = imageStore;
         Platform = platform;
         Headless = headless;
         _openSatellite = openSatellite;
@@ -122,6 +123,8 @@ public sealed class HostServices
     public GeometryRenderer Renderer { get; }
 
     public ImageAtlas Images { get; }
+
+    public ImageStore ImageStore { get; }
 
     public PlatformServices? Platform { get; }
 
@@ -192,6 +195,7 @@ public static class AppHost
         // 封面和字形各占图集的一块行区：封面再多也挤不掉字形（反过来也一样）。
         renderer.Atlas.ReserveImages(atlasSize * 9 / 16);
         var images = new ImageAtlas(renderer.Atlas);
+        var imageStore = new ImageStore(renderer.Atlas);
         PlatformServices? platform = headless ? null : new PlatformServices();
 
         var ctx = new UiContext();
@@ -209,7 +213,7 @@ public static class AppHost
         ctx.Chrome = window.Chrome;
 
         var satellites = new List<SatelliteWindow>();
-        var services = new HostServices(ctx, window, renderer, images, platform, headless,
+        var services = new HostServices(ctx, window, renderer, images, imageStore, platform, headless,
             (satelliteOptions, satelliteApp) =>
             {
                 var satellite = new SatelliteWindow(satelliteOptions, satelliteApp, headless, scale, platform,
@@ -305,6 +309,7 @@ public static class AppHost
             if (WheelTrace.Enabled)
                 WheelTrace.Log($"[iter] frame={frame} now={frameNow:F4} period={frameWatch.Elapsed.TotalMilliseconds:F1}ms");
             ctx.BeginFrame(frameNow, window.LogicalWidth, window.LogicalHeight);
+            imageStore.BeginFrame(frame);
             ctx.Caps = renderer.Caps;
             ctx.DpiScale = window.DpiScale;
             renderer.DpiScale = window.DpiScale;
@@ -461,6 +466,7 @@ public static class AppHost
 
         for (int i = 0; i < satellites.Count; i++) satellites[i].Dispose();
         font?.Dispose();
+        imageStore.Dispose();
         renderer.Dispose();
         platform?.Dispose();
         window.Dispose();

@@ -8,6 +8,7 @@ namespace Spica.Runtime;
 public sealed class UiContext
 {
     public int FocusedId;
+    public int PrevFocusedId;
     public int HotId { get; internal set; }
 
     // 没有控件认领悬停时，残留 HotId 会让焦点清不掉
@@ -454,6 +455,7 @@ public sealed class UiContext
     {
         PrevNow = Now;
         Now = now;
+        PrevFocusedId = FocusedId;
         FrameIndex++;
         // 拥有者这一帧没画（换了页面之类）或窗口失焦，菜单不该留着
         if (Menu.OpenKey != 0 && (Menu.SeenFrame < FrameIndex - 1 || Input.FocusLost)) CloseMenu();

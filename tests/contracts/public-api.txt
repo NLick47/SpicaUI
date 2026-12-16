@@ -32,6 +32,7 @@ C Spica.Render.BackdropBlur(Spica.Render.Atlas, Spica.Abstractions.IRenderBacken
 C Spica.Render.GeometryRenderer(Spica.Abstractions.IRenderBackend, System.Int32, System.Single)
 C Spica.Render.IconAtlas(Spica.Render.Atlas)
 C Spica.Render.ImageAtlas(Spica.Render.Atlas)
+C Spica.Render.ImageStore(Spica.Render.Atlas, System.Int32, System.Boolean)
 C Spica.Render.Sdl.SdlRenderBackend(System.IntPtr, System.Boolean)
 C Spica.Render.StyleAtlas(Spica.Render.Atlas, System.Single)
 C Spica.Runtime.ClipScope(Spica.Runtime.UiContext, System.Int32)
@@ -314,6 +315,29 @@ F Spica.Platform.WindowHit.Draggable : Spica.Platform.WindowHit
 F Spica.Platform.WindowHit.Normal : Spica.Platform.WindowHit
 F Spica.Platform.WindowHit.value__ : System.Int32
 F Spica.Render.IconAtlas.MaxPixels : System.Int32
+F Spica.Render.ImageFit.Contain : Spica.Render.ImageFit
+F Spica.Render.ImageFit.Cover : Spica.Render.ImageFit
+F Spica.Render.ImageFit.Stretch : Spica.Render.ImageFit
+F Spica.Render.ImageFit.value__ : System.Int32
+F Spica.Render.ImageState.Evicted : Spica.Render.ImageState
+F Spica.Render.ImageState.Failed : Spica.Render.ImageState
+F Spica.Render.ImageState.None : Spica.Render.ImageState
+F Spica.Render.ImageState.Pending : Spica.Render.ImageState
+F Spica.Render.ImageState.Ready : Spica.Render.ImageState
+F Spica.Render.ImageState.value__ : System.Int32
+F Spica.Render.ImageStoreStats.BudgetBytes : System.Int64
+F Spica.Render.ImageStoreStats.Compactions : System.Int32
+F Spica.Render.ImageStoreStats.Decodes : System.Int64
+F Spica.Render.ImageStoreStats.Entries : System.Int32
+F Spica.Render.ImageStoreStats.Evicted : System.Int32
+F Spica.Render.ImageStoreStats.Evictions : System.Int64
+F Spica.Render.ImageStoreStats.Failed : System.Int32
+F Spica.Render.ImageStoreStats.LiveBytes : System.Int64
+F Spica.Render.ImageStoreStats.Pending : System.Int32
+F Spica.Render.ImageStoreStats.QueueDepth : System.Int32
+F Spica.Render.ImageStoreStats.Ready : System.Int32
+F Spica.Render.ImageStoreStats.UploadBytes : System.Int64
+F Spica.Render.ImageStoreStats.Uploads : System.Int64
 F Spica.Runtime.CaptionButtonKind.Close : Spica.Runtime.CaptionButtonKind
 F Spica.Runtime.CaptionButtonKind.Maximize : Spica.Runtime.CaptionButtonKind
 F Spica.Runtime.CaptionButtonKind.Minimize : Spica.Runtime.CaptionButtonKind
@@ -656,6 +680,7 @@ F Spica.Runtime.UiContext.LayoutDepth : System.Int32
 F Spica.Runtime.UiContext.LayoutParentKey : System.Int64
 F Spica.Runtime.UiContext.LayoutStack : Spica.Runtime.LayoutFrame[]
 F Spica.Runtime.UiContext.MenuWidth : System.Single
+F Spica.Runtime.UiContext.PrevFocusedId : System.Int32
 F Spica.Runtime.UiContext.ScrollActive : System.Boolean
 F Spica.Runtime.UiContext.SelectionStart : System.Int32
 F Spica.Runtime.UiContext.TraceAlloc : System.Boolean
@@ -1227,6 +1252,21 @@ M Spica.Render.ImageAtlas.LoadRounded(System.String, Spica.Render.PngImage, Syst
 M Spica.Render.ImageAtlas.LoadRounded(System.String, System.String, System.Single) -> System.Nullable<Spica.Abstractions.AtlasRect>
 M Spica.Render.ImageAtlas.Rewind() -> System.Void
 M Spica.Render.ImageAtlas.RoundedRatio(System.String) -> System.Single
+M Spica.Render.ImageHandle.Equals(Spica.Render.ImageHandle) -> System.Boolean
+M Spica.Render.ImageHandle.Equals(System.Object) -> System.Boolean
+M Spica.Render.ImageHandle.GetHashCode() -> System.Int32
+M Spica.Render.ImageHandle.op_Equality(Spica.Render.ImageHandle, Spica.Render.ImageHandle) -> System.Boolean
+M Spica.Render.ImageHandle.op_Inequality(Spica.Render.ImageHandle, Spica.Render.ImageHandle) -> System.Boolean
+M Spica.Render.ImageStore.BeginFrame(System.Int64) -> System.Void
+M Spica.Render.ImageStore.CornerRatio(Spica.Render.ImageHandle) -> System.Single
+M Spica.Render.ImageStore.Dispose() -> System.Void
+M Spica.Render.ImageStore.Pin(Spica.Render.ImageHandle) -> System.Void
+M Spica.Render.ImageStore.Release(Spica.Render.ImageHandle) -> System.Void
+M Spica.Render.ImageStore.Request(System.String, System.String, System.Int32, System.Int32, Spica.Render.ImageFit, System.Single) -> Spica.Render.ImageHandle
+M Spica.Render.ImageStore.State(Spica.Render.ImageHandle) -> Spica.Render.ImageState
+M Spica.Render.ImageStore.TryGet(Spica.Render.ImageHandle, out Spica.Abstractions.AtlasRect) -> System.Boolean
+M Spica.Render.ImageStore.TryGetPalette(Spica.Render.ImageHandle, out Spica.Abstractions.Color, out Spica.Abstractions.Color) -> System.Boolean
+M Spica.Render.ImageStore.Unpin(Spica.Render.ImageHandle) -> System.Void
 M Spica.Render.PngImage.CropCenter(System.Int32, System.Int32) -> Spica.Render.PngImage
 M Spica.Render.PngImage.DominantColors(System.Int32, System.Int32) -> System.ValueTuple<Spica.Abstractions.Color,Spica.Abstractions.Color>
 M Spica.Render.PngImage.FromRgba(System.Int32, System.Int32, System.Byte[]) -> Spica.Render.PngImage
@@ -1834,7 +1874,7 @@ M Spica.Widgets.ScrollViewScope.EnsureVisible(System.Single, System.Single) -> S
 M Spica.Widgets.ScrollWheel.Apply(ref Spica.Abstractions.ScrollState, Spica.Runtime.UiContext, Spica.Runtime.Theme) -> System.Void
 M Spica.Widgets.ScrollWheel.ForwardWheel(ref Spica.Runtime.Ui, Spica.Widgets.TableView, in Spica.Abstractions.Rect, in Spica.Abstractions.Rect) -> System.Void
 M Spica.Widgets.ScrollWheel.FrameDelta(Spica.Runtime.UiContext) -> System.Single
-M Spica.Widgets.ScrollWidgets.ScrollView(ref Spica.Runtime.Ui, System.String, System.Single, Spica.Runtime.UiFrame) -> Spica.Widgets.ScrollViewScope
+M Spica.Widgets.ScrollWidgets.ScrollView(ref Spica.Runtime.Ui, System.String, System.Single, Spica.Runtime.UiFrame, System.Single) -> Spica.Widgets.ScrollViewScope
 M Spica.Widgets.SemanticLayout.Header(ref Spica.Runtime.Ui, in Spica.Widgets.HeaderStyle) -> Spica.Runtime.LayoutScope
 M Spica.Widgets.SemanticLayout.Pill(ref Spica.Runtime.Ui, Spica.Runtime.TextHandler, in Spica.Widgets.PillStyle) -> Spica.Abstractions.Rect
 M Spica.Widgets.SemanticLayout.Pill(ref Spica.Runtime.Ui, System.ReadOnlySpan<System.Char>, in Spica.Widgets.PillStyle) -> Spica.Abstractions.Rect
@@ -2180,6 +2220,7 @@ P Spica.Abstractions.TextStyle.Color : Spica.Abstractions.Color
 P Spica.Abstractions.TextStyle.Italic : System.Boolean
 P Spica.Abstractions.TextStyle.LetterSpacing : System.Single
 P Spica.Abstractions.TextStyle.LineSpacing : System.Single
+P Spica.Abstractions.TextStyle.NoWrap : System.Boolean
 P Spica.Abstractions.TextStyle.OutlineColor : Spica.Abstractions.Color
 P Spica.Abstractions.TextStyle.OutlineWidth : System.Single
 P Spica.Abstractions.TextStyle.Scale : System.Single
@@ -2256,6 +2297,7 @@ P Spica.Hosting.HostOptions.OverlayChrome : System.Boolean
 P Spica.Hosting.HostOptions.ShotSettleFrames : System.Int32
 P Spica.Hosting.HostServices.Context : Spica.Runtime.UiContext
 P Spica.Hosting.HostServices.Headless : System.Boolean
+P Spica.Hosting.HostServices.ImageStore : Spica.Render.ImageStore
 P Spica.Hosting.HostServices.Images : Spica.Render.ImageAtlas
 P Spica.Hosting.HostServices.Platform : Spica.Platform.PlatformServices
 P Spica.Hosting.HostServices.Renderer : Spica.Render.GeometryRenderer
@@ -2378,6 +2420,11 @@ P Spica.Render.GeometryRenderer.WhiteU : System.Single
 P Spica.Render.GeometryRenderer.WhiteV : System.Single
 P Spica.Render.IconAtlas.Count : System.Int32
 P Spica.Render.ImageAtlas.UsedHeight : System.Int32
+P Spica.Render.ImageHandle.IsValid : System.Boolean
+P Spica.Render.ImageStore.BudgetBytes : System.Int32
+P Spica.Render.ImageStore.Count : System.Int32
+P Spica.Render.ImageStore.Stats : Spica.Render.ImageStoreStats
+P Spica.Render.ImageStore.UploadBudgetBytes : System.Int32
 P Spica.Render.PngImage.Height : System.Int32
 P Spica.Render.PngImage.Rgba : System.Byte[]
 P Spica.Render.PngImage.Width : System.Int32
@@ -2807,6 +2854,11 @@ T Spica.Render.BackdropBlur
 T Spica.Render.GeometryRenderer
 T Spica.Render.IconAtlas
 T Spica.Render.ImageAtlas
+T Spica.Render.ImageFit
+T Spica.Render.ImageHandle
+T Spica.Render.ImageState
+T Spica.Render.ImageStore
+T Spica.Render.ImageStoreStats
 T Spica.Render.PngImage
 T Spica.Render.Sdl.SdlRenderBackend
 T Spica.Render.StyleAtlas

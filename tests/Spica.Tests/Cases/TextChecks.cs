@@ -360,6 +360,50 @@ internal static partial class Program
 
         n = TextLayout.Wrap(t, "中文测试内容".AsSpan(), 25f, 1f, 0f, lines);
         Check("cjk wraps", n >= 2, n.ToString());
+
+        // NoWrap：窄矩形里也不自动折行（溢出交给外层 Clip），显式 \n 仍换行
+        var ctx = new UiContext();
+        ctx.Glyphs = FakeGlyphs.Create();
+        ctx.BeginFrame(0, 400f, 300f);
+        var ui = new Ui(ctx);
+        var narrow = new Rect(0f, 0f, 20f, 60f);
+        ui.Text("abcdefghij".AsSpan(), narrow, new TextStyle { Color = Color.White });
+        Bounds(ui.Vertices, out float wrapX0, out float wrapX1, out float wrapY0, out float wrapY1);
+        Check("narrow rect wraps by default", wrapY1 - wrapY0 > 20f && wrapX1 - wrapX0 < 20f,
+            $"{wrapX1 - wrapX0:F1}x{wrapY1 - wrapY0:F1}");
+
+        var ctx2 = new UiContext();
+        ctx2.Glyphs = FakeGlyphs.Create();
+        ctx2.BeginFrame(0, 400f, 300f);
+        var ui2 = new Ui(ctx2);
+        ui2.Text("abcdefghij".AsSpan(), narrow, new TextStyle { Color = Color.White, NoWrap = true });
+        Bounds(ui2.Vertices, out float nowrapX0, out float nowrapX1, out float nowrapY0, out float nowrapY1);
+        Check("NoWrap keeps text on one line",
+            nowrapY1 - nowrapY0 <= 20f && nowrapX1 - nowrapX0 > 60f,
+            $"{nowrapX1 - nowrapX0:F1}x{nowrapY1 - nowrapY0:F1}");
+
+        var ctx3 = new UiContext();
+        ctx3.Glyphs = FakeGlyphs.Create();
+        ctx3.BeginFrame(0, 400f, 300f);
+        var ui3 = new Ui(ctx3);
+        ui3.Text("ab\ncd".AsSpan(), new Rect(0f, 0f, 200f, 60f),
+            new TextStyle { Color = Color.White, NoWrap = true });
+        Bounds(ui3.Vertices, out _, out _, out float hardY0, out float hardY1);
+        Check("NoWrap still honors explicit newlines", hardY1 - hardY0 > 20f, (hardY1 - hardY0).ToString("F1"));
+    }
+
+    private static void Bounds(ReadOnlySpan<Vertex> verts, out float x0, out float x1, out float y0, out float y1)
+    {
+        x0 = y0 = float.MaxValue;
+        x1 = y1 = float.MinValue;
+        for (int i = 0; i < verts.Length; i++)
+        {
+            var v = verts[i];
+            if (v.X < x0) x0 = v.X;
+            if (v.X > x1) x1 = v.X;
+            if (v.Y < y0) y0 = v.Y;
+            if (v.Y > y1) y1 = v.Y;
+        }
     }
 
     private static void GlyphRecorderChecks()

@@ -53,6 +53,7 @@ internal static partial class Program
         ("infra/transitions", TransitionChecks),
         ("infra/graphics-extras", GraphicsExtrasChecks),
         ("infra/image-palette", ImagePaletteChecks),
+        ("infra/image-store", ImageStoreChecks),
         ("ui/capabilities", ModernUiCapabilitiesChecks),
         ("widgets/container", ContainerChecks),
         ("layout/measure-scope", MeasureScopeChecks),

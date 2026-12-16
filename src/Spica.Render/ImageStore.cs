@@ -1,0 +1,657 @@
+using System;
+using System.Buffers;
+using System.Collections.Generic;
+using System.Threading;
+using Spica.Abstractions;
+
+namespace Spica.Render;
+
+public enum ImageFit
+{
+    Cover,
+    Contain,
+    Stretch,
+}
+
+public enum ImageState
+{
+    None,
+    Pending,
+    Ready,
+    Evicted,
+    Failed,
+}
+
+public readonly struct ImageHandle : IEquatable<ImageHandle>
+{
+    internal readonly int Value;
+
+    internal ImageHandle(int value) => Value = value;
+
+    public bool IsValid => Value != 0;
+
+    public bool Equals(ImageHandle other) => Value == other.Value;
+
+    public override bool Equals(object? obj) => obj is ImageHandle h && h.Value == Value;
+
+    public override int GetHashCode() => Value;
+
+    public static bool operator ==(ImageHandle a, ImageHandle b) => a.Value == b.Value;
+
+    public static bool operator !=(ImageHandle a, ImageHandle b) => a.Value != b.Value;
+}
+
+public readonly struct ImageStoreStats
+{
+    public readonly int Entries;
+    public readonly int Ready;
+    public readonly int Pending;
+    public readonly int Evicted;
+    public readonly int Failed;
+    public readonly long LiveBytes;
+    public readonly long BudgetBytes;
+    public readonly long Evictions;
+    public readonly long Uploads;
+    public readonly long UploadBytes;
+    public readonly long Decodes;
+    public readonly int Compactions;
+    public readonly int QueueDepth;
+
+    internal ImageStoreStats(int entries, int ready, int pending, int evicted, int failed,
+        long liveBytes, long budgetBytes, long evictions, long uploads, long uploadBytes,
+        long decodes, int compactions, int queueDepth)
+    {
+        Entries = entries;
+        Ready = ready;
+        Pending = pending;
+        Evicted = evicted;
+        Failed = failed;
+        LiveBytes = liveBytes;
+        BudgetBytes = budgetBytes;
+        Evictions = evictions;
+        Uploads = uploads;
+        UploadBytes = uploadBytes;
+        Decodes = decodes;
+        Compactions = compactions;
+        QueueDepth = queueDepth;
+    }
+}
+
+public sealed class ImageStore : IDisposable
+{
+    private const int SlotBits = 20;
+    private const int SlotMask = (1 << SlotBits) - 1;
+    private const int MaxGen = 4095;
+
+    private sealed class Entry
+    {
+        public string Key = string.Empty;
+        public string Path = string.Empty;
+        public int W;
+        public int H;
+        public ImageFit Fit;
+        public float CornerRatio;
+        public DecodeToken Token = new();
+        public ImageState State;
+        public int BlockId = -1;
+        public AtlasRect Rect;
+        public long LastUsedFrame;
+        public int PinCount;
+        public int Bytes;
+        public int Gen;
+        public Color Top;
+        public Color Bottom;
+        public bool HasPalette;
+        public bool Logged;
+    }
+
+    private struct DecodeJob
+    {
+        public int Slot;
+        public int Gen;
+        public string Path;
+        public DecodeSpec Spec;
+        public DecodeToken Token;
+    }
+
+    private struct DecodeResult
+    {
+        public int Slot;
+        public int Gen;
+        public byte[]? Buffer;
+        public int Width;
+        public int Height;
+        public Color Top;
+        public Color Bottom;
+        public bool HasPalette;
+        public bool Failed;
+        public bool Cancelled;
+        public string? Error;
+    }
+
+    private readonly Atlas _atlas;
+    private readonly bool _synchronous;
+    private readonly object _gate = new();
+    private readonly Queue<DecodeJob> _jobs = new();
+    private readonly Queue<DecodeResult> _results = new();
+    private readonly Thread? _worker;
+    private volatile bool _shutdown;
+    private bool _disposed;
+
+    private Entry?[] _entries = new Entry?[64];
+    private int[] _slotGen = new int[64];
+    private int[] _freeSlots = new int[64];
+    private int _freeSlotCount;
+    private int _entryCount;
+    private readonly Dictionary<string, int> _byKey = new(StringComparer.Ordinal);
+
+    private int _budgetBytes;
+    private long _frameIndex;
+    private long _liveBytes;
+    private int _regionEpoch;
+    private int _compactionCount;
+    private long _evictions;
+    private long _uploads;
+    private long _uploadBytes;
+    private long _decodes;
+
+    public ImageStore(Atlas atlas, int budgetBytes = 0, bool synchronousDecode = false)
+    {
+        _atlas = atlas ?? throw new ArgumentNullException(nameof(atlas));
+        long capacity = atlas.ImageRegionCapacityBytes;
+        if (capacity <= 0)
+            throw new InvalidOperationException("Atlas image region is not reserved; call ReserveImages first");
+        _synchronous = synchronousDecode;
+        _budgetBytes = budgetBytes > 0
+            ? budgetBytes
+            : (int)Math.Min(int.MaxValue, capacity * 9 / 10);
+        _regionEpoch = atlas.ImageRegionEpoch;
+        _compactionCount = atlas.ImageCompactionCount;
+
+        if (!synchronousDecode)
+        {
+            _worker = new Thread(WorkerLoop) { IsBackground = true, Name = "Spica.ImageDecode" };
+            _worker.Start();
+        }
+    }
+
+    public int BudgetBytes
+    {
+        get => _budgetBytes;
+        set => _budgetBytes = Math.Max(0, value);
+    }
+
+    public int UploadBudgetBytes { get; set; } = 2 * 1024 * 1024;
+
+    public int Count => _entryCount;
+
+    public ImageHandle Request(string key, string path, int width, int height,
+        ImageFit fit = ImageFit.Cover, float cornerRatio = 0f)
+    {
+        if (_disposed || string.IsNullOrEmpty(key) || string.IsNullOrEmpty(path) || width <= 0 || height <= 0)
+            return default;
+
+        if (_byKey.TryGetValue(key, out int existing))
+        {
+            var old = _entries[existing];
+            if (old is not null) return new ImageHandle(Pack(existing, old.Gen));
+            _byKey.Remove(key);
+        }
+
+        int slot = RentSlot();
+        if (slot < 0) return default;
+        int gen = _slotGen[slot] % MaxGen + 1;
+        _slotGen[slot] = gen;
+        var entry = new Entry
+        {
+            Key = key,
+            Path = path,
+            W = width,
+            H = height,
+            Fit = fit,
+            CornerRatio = cornerRatio,
+            State = ImageState.Pending,
+            LastUsedFrame = _frameIndex,
+            Gen = gen,
+        };
+        _entries[slot] = entry;
+        _byKey[key] = slot;
+        _entryCount++;
+        EnqueueJob(new DecodeJob
+        {
+            Slot = slot,
+            Gen = gen,
+            Path = path,
+            Spec = new DecodeSpec(width, height, fit, cornerRatio),
+            Token = entry.Token,
+        });
+        return new ImageHandle(Pack(slot, gen));
+    }
+
+    public bool TryGet(ImageHandle handle, out AtlasRect rect)
+    {
+        rect = default;
+        if (!Resolve(handle, out int slot, out var entry)) return false;
+        if (entry.State == ImageState.Ready)
+        {
+            entry.LastUsedFrame = _frameIndex;
+            rect = entry.Rect;
+            return true;
+        }
+        if (entry.State == ImageState.Evicted)
+        {
+            entry.Token.Cancelled = false;
+            entry.State = ImageState.Pending;
+            entry.LastUsedFrame = _frameIndex;
+            EnqueueJob(new DecodeJob
+            {
+                Slot = slot,
+                Gen = entry.Gen,
+                Path = entry.Path,
+                Spec = new DecodeSpec(entry.W, entry.H, entry.Fit, entry.CornerRatio),
+                Token = entry.Token,
+            });
+        }
+        return false;
+    }
+
+    public ImageState State(ImageHandle handle)
+        => Resolve(handle, out _, out var entry) ? entry.State : ImageState.None;
+
+    public bool TryGetPalette(ImageHandle handle, out Color top, out Color bottom)
+    {
+        top = default;
+        bottom = default;
+        if (!Resolve(handle, out _, out var entry) || !entry.HasPalette) return false;
+        top = entry.Top;
+        bottom = entry.Bottom;
+        return true;
+    }
+
+    public float CornerRatio(ImageHandle handle)
+        => Resolve(handle, out _, out var entry) ? entry.CornerRatio : 0f;
+
+    public void Pin(ImageHandle handle)
+    {
+        if (Resolve(handle, out _, out var entry)) entry.PinCount++;
+    }
+
+    public void Unpin(ImageHandle handle)
+    {
+        if (Resolve(handle, out _, out var entry) && entry.PinCount > 0) entry.PinCount--;
+    }
+
+    public void Release(ImageHandle handle)
+    {
+        if (!Resolve(handle, out int slot, out var entry)) return;
+        entry.Token.Cancelled = true;
+        if (entry.BlockId >= 0)
+        {
+            _atlas.FreeImageBlock(entry.BlockId);
+            _liveBytes -= entry.Bytes;
+            entry.BlockId = -1;
+        }
+        entry.State = ImageState.None;
+        _byKey.Remove(entry.Key);
+        _entries[slot] = null;
+        _entryCount--;
+        if (_freeSlotCount >= _freeSlots.Length) Array.Resize(ref _freeSlots, _freeSlots.Length * 2);
+        _freeSlots[_freeSlotCount++] = slot;
+    }
+
+    public void BeginFrame(long frameIndex)
+    {
+        if (_disposed) return;
+        _frameIndex = frameIndex;
+        SyncRegion();
+        if (_synchronous) DrainJobsInline();
+        SyncCompaction();
+        PumpResults();
+        SyncCompaction();
+    }
+
+    public ImageStoreStats Stats
+    {
+        get
+        {
+            int ready = 0, pending = 0, evicted = 0, failed = 0;
+            for (int i = 0; i < _entries.Length; i++)
+            {
+                var e = _entries[i];
+                if (e is null) continue;
+                switch (e.State)
+                {
+                    case ImageState.Ready: ready++; break;
+                    case ImageState.Pending: pending++; break;
+                    case ImageState.Evicted: evicted++; break;
+                    case ImageState.Failed: failed++; break;
+                }
+            }
+            int depth;
+            lock (_gate) depth = _jobs.Count + _results.Count;
+            return new ImageStoreStats(_entryCount, ready, pending, evicted, failed, _liveBytes, _budgetBytes,
+                _evictions, _uploads, _uploadBytes, _decodes, _compactionCount, depth);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        for (int i = 0; i < _entries.Length; i++)
+        {
+            var e = _entries[i];
+            if (e is not null) e.Token.Cancelled = true;
+        }
+        lock (_gate)
+        {
+            _shutdown = true;
+            Monitor.PulseAll(_gate);
+        }
+        if (_worker is not null && _worker != Thread.CurrentThread) _worker.Join(2000);
+
+        lock (_gate)
+        {
+            while (_results.Count > 0)
+            {
+                var res = _results.Dequeue();
+                if (res.Buffer is not null) ArrayPool<byte>.Shared.Return(res.Buffer);
+            }
+            _jobs.Clear();
+        }
+
+        for (int i = 0; i < _entries.Length; i++)
+        {
+            var e = _entries[i];
+            if (e is null) continue;
+            if (e.BlockId >= 0)
+            {
+                _atlas.FreeImageBlock(e.BlockId);
+                e.BlockId = -1;
+            }
+            _entries[i] = null;
+        }
+        _byKey.Clear();
+        _entryCount = 0;
+        _liveBytes = 0;
+    }
+
+    private int Pack(int slot, int gen) => ((gen & MaxGen) << SlotBits) | (slot + 1);
+
+    private bool Resolve(ImageHandle handle, out int slot, out Entry entry)
+    {
+        slot = (handle.Value & SlotMask) - 1;
+        entry = null!;
+        if (!handle.IsValid || (uint)slot >= (uint)_entries.Length) return false;
+        var e = _entries[slot];
+        if (e is null) return false;
+        int gen = (handle.Value >> SlotBits) & MaxGen;
+        if (e.Gen != gen || _slotGen[slot] != gen) return false;
+        entry = e;
+        return true;
+    }
+
+    private int RentSlot()
+    {
+        if (_freeSlotCount > 0) return _freeSlots[--_freeSlotCount];
+        for (int i = 0; i < _entries.Length; i++)
+            if (_entries[i] is null) return i;
+        if (_entries.Length > SlotMask) return -1;
+        int old = _entries.Length;
+        int size = Math.Min(SlotMask + 1, old * 2);
+        Array.Resize(ref _entries, size);
+        Array.Resize(ref _slotGen, size);
+        return old;
+    }
+
+    private void EnqueueJob(DecodeJob job)
+    {
+        lock (_gate)
+        {
+            if (_shutdown) return;
+            _jobs.Enqueue(job);
+            if (_worker is not null) Monitor.Pulse(_gate);
+        }
+    }
+
+    private void WorkerLoop()
+    {
+        for (;;)
+        {
+            DecodeJob job;
+            lock (_gate)
+            {
+                while (_jobs.Count == 0 && !_shutdown) Monitor.Wait(_gate);
+                if (_shutdown) return;
+                job = _jobs.Dequeue();
+            }
+            var res = RunJob(in job);
+            lock (_gate)
+            {
+                if (_shutdown)
+                {
+                    if (res.Buffer is not null) ArrayPool<byte>.Shared.Return(res.Buffer);
+                    return;
+                }
+                _results.Enqueue(res);
+            }
+        }
+    }
+
+    private void DrainJobsInline()
+    {
+        for (;;)
+        {
+            DecodeJob job;
+            lock (_gate)
+            {
+                if (_jobs.Count == 0) break;
+                job = _jobs.Dequeue();
+            }
+            var res = RunJob(in job);
+            _results.Enqueue(res);
+        }
+    }
+
+    private static DecodeResult RunJob(in DecodeJob job)
+    {
+        if (job.Token.Cancelled)
+            return new DecodeResult { Slot = job.Slot, Gen = job.Gen, Cancelled = true };
+        try
+        {
+            if (PngDecoder.TryDecode(job.Path, in job.Spec, job.Token, out var img))
+            {
+                return new DecodeResult
+                {
+                    Slot = job.Slot,
+                    Gen = job.Gen,
+                    Buffer = img.Buffer,
+                    Width = img.Width,
+                    Height = img.Height,
+                    Top = img.Top,
+                    Bottom = img.Bottom,
+                    HasPalette = img.HasPalette,
+                };
+            }
+            return new DecodeResult { Slot = job.Slot, Gen = job.Gen, Cancelled = true };
+        }
+        catch (Exception ex)
+        {
+            return new DecodeResult { Slot = job.Slot, Gen = job.Gen, Failed = true, Error = ex.Message };
+        }
+    }
+
+    private void SyncRegion()
+    {
+        int epoch = _atlas.ImageRegionEpoch;
+        if (epoch == _regionEpoch) return;
+        _regionEpoch = epoch;
+        for (int i = 0; i < _entries.Length; i++)
+        {
+            var e = _entries[i];
+            if (e is null) continue;
+            if (e.State == ImageState.Pending) e.Token.Cancelled = true;
+            if (e.State == ImageState.Pending || e.State == ImageState.Ready)
+            {
+                e.State = ImageState.Evicted;
+                e.BlockId = -1;
+                e.Bytes = 0;
+            }
+        }
+        _liveBytes = 0;
+        _compactionCount = _atlas.ImageCompactionCount;
+    }
+
+    private void SyncCompaction()
+    {
+        int count = _atlas.ImageCompactionCount;
+        if (count == _compactionCount) return;
+        _compactionCount = count;
+        for (int i = 0; i < _entries.Length; i++)
+        {
+            var e = _entries[i];
+            if (e is null || e.State != ImageState.Ready || e.BlockId < 0) continue;
+            if (_atlas.TryGetImageBlockRect(e.BlockId, out var rect)) e.Rect = rect;
+        }
+    }
+
+    private void PumpResults()
+    {
+        long uploaded = 0;
+        for (;;)
+        {
+            DecodeResult peek;
+            lock (_gate)
+            {
+                if (_results.Count == 0) break;
+                peek = _results.Peek();
+            }
+
+            int bytes = peek.Failed || peek.Cancelled || peek.Buffer is null ? 0 : peek.Width * peek.Height * 4;
+            if (uploaded > 0 && uploaded + bytes > UploadBudgetBytes) break;
+
+            DecodeResult res;
+            lock (_gate) res = _results.Dequeue();
+            ProcessResult(in res, ref uploaded);
+        }
+    }
+
+    private void ProcessResult(in DecodeResult res, ref long uploaded)
+    {
+        if ((uint)res.Slot >= (uint)_entries.Length)
+        {
+            if (res.Buffer is not null) ArrayPool<byte>.Shared.Return(res.Buffer);
+            return;
+        }
+        var entry = _entries[res.Slot];
+        if (entry is null || entry.Gen != res.Gen || entry.State != ImageState.Pending)
+        {
+            if (res.Buffer is not null) ArrayPool<byte>.Shared.Return(res.Buffer);
+            return;
+        }
+        if (res.Cancelled)
+        {
+            entry.State = ImageState.Evicted;
+            return;
+        }
+        if (res.Failed || res.Buffer is null)
+        {
+            FailEntry(entry, res.Error ?? "decode failed");
+            if (res.Buffer is not null) ArrayPool<byte>.Shared.Return(res.Buffer);
+            return;
+        }
+
+        int bytes = res.Width * res.Height * 4;
+        if (bytes > _budgetBytes)
+        {
+            FailEntry(entry, "image exceeds image budget");
+            ArrayPool<byte>.Shared.Return(res.Buffer);
+            return;
+        }
+        if (!MakeRoom(entry, bytes))
+        {
+            FailEntry(entry, "image budget exceeded");
+            ArrayPool<byte>.Shared.Return(res.Buffer);
+            return;
+        }
+
+        int block;
+        AtlasRect rect;
+        for (;;)
+        {
+            block = _atlas.AllocateImageBlock(res.Width, res.Height, movable: true, out rect);
+            if (block >= 0) break;
+            if (!EvictOne(entry))
+            {
+                FailEntry(entry, "image region full");
+                ArrayPool<byte>.Shared.Return(res.Buffer);
+                return;
+            }
+        }
+        SyncCompaction();
+
+        _atlas.Blit(rect, res.Buffer.AsSpan(0, bytes), res.Width, res.Height);
+        ArrayPool<byte>.Shared.Return(res.Buffer);
+
+        entry.State = ImageState.Ready;
+        entry.BlockId = block;
+        entry.Rect = rect;
+        entry.Bytes = bytes;
+        entry.LastUsedFrame = _frameIndex;
+        entry.Top = res.Top;
+        entry.Bottom = res.Bottom;
+        entry.HasPalette = res.HasPalette;
+        entry.Token.Cancelled = false;
+        _liveBytes += bytes;
+        _uploads++;
+        _uploadBytes += bytes;
+        _decodes++;
+        uploaded += bytes;
+    }
+
+    private bool MakeRoom(Entry except, int bytes)
+    {
+        while (_liveBytes + bytes > _budgetBytes)
+        {
+            if (!EvictOne(except)) return false;
+        }
+        return true;
+    }
+
+    private bool EvictOne(Entry? except)
+    {
+        int bestSlot = -1;
+        long bestFrame = long.MaxValue;
+        for (int i = 0; i < _entries.Length; i++)
+        {
+            var e = _entries[i];
+            if (e is null || ReferenceEquals(e, except)) continue;
+            if (e.State != ImageState.Ready || e.PinCount > 0 || e.LastUsedFrame >= _frameIndex) continue;
+            if (e.LastUsedFrame < bestFrame)
+            {
+                bestFrame = e.LastUsedFrame;
+                bestSlot = i;
+            }
+        }
+        if (bestSlot < 0) return false;
+        var victim = _entries[bestSlot]!;
+        if (victim.BlockId >= 0)
+        {
+            _atlas.FreeImageBlock(victim.BlockId);
+            victim.BlockId = -1;
+        }
+        _liveBytes -= victim.Bytes;
+        victim.Bytes = 0;
+        victim.State = ImageState.Evicted;
+        _evictions++;
+        return true;
+    }
+
+    private void FailEntry(Entry entry, string error)
+    {
+        entry.State = ImageState.Failed;
+        if (entry.Logged) return;
+        entry.Logged = true;
+        Console.WriteLine($"[ImageStore] {entry.Path}: {error}");
+    }
+}

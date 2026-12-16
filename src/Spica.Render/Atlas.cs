@@ -20,9 +20,35 @@ public sealed class Atlas : IDisposable
     private int _glyphRowHeight;
 
     private int _imageEnd;
-    private int _imageCursorX;
-    private int _imageCursorY;
-    private int _imageRowHeight;
+
+    private struct ImageBlock
+    {
+        public int X, Y, W, H;
+        public int RectW, RectH;
+        public bool Alive;
+        public bool Movable;
+    }
+
+    private struct FreeRect
+    {
+        public int X, Y, W, H;
+    }
+
+    private const int BlockSlotBits = 20;
+    private const int BlockSlotMask = (1 << BlockSlotBits) - 1;
+    private const int BlockGenMask = 0x7FF;
+
+    private ImageBlock[] _blocks = new ImageBlock[16];
+    private int[] _blockGens = new int[16];
+    private int[] _freeBlockSlots = new int[16];
+    private int _freeBlockSlotCount;
+    private int _blockHighWater;
+    private int _blockCount;
+    private FreeRect[] _freeRects = new FreeRect[16];
+    private int _freeRectCount;
+    private long _imageAllocatedBytes;
+    private int _imageEpoch;
+    private int _imageCompactionCount;
 
     private int _iconStart = -1;
     private int _iconCursorX;
@@ -149,10 +175,36 @@ public sealed class Atlas : IDisposable
     // 图片区回卷后调用方必须清掉自己的缓存
     public void RewindImages()
     {
-        _imageCursorX = 0;
-        _imageCursorY = _reservedBottom;
-        _imageRowHeight = 0;
+        for (int i = 0; i < _blocks.Length; i++) _blocks[i].Alive = false;
+        _blockCount = 0;
+        _freeBlockSlotCount = 0;
+        _blockHighWater = 0;
+        _imageAllocatedBytes = 0;
+        _freeRectCount = 0;
+        int regionHeight = ImageRegionHeight;
+        if (regionHeight > 0)
+        {
+            _freeRects[0] = new FreeRect { X = 0, Y = _reservedBottom, W = _size, H = regionHeight };
+            _freeRectCount = 1;
+        }
+        _imageEpoch++;
     }
+
+    internal int ImageRegionEpoch => _imageEpoch;
+
+    internal int ImageCompactionCount => _imageCompactionCount;
+
+    internal long ImageRegionCapacityBytes => (long)_size * ImageRegionHeight * 4;
+
+    internal long ImageRegionUsedBytes => _imageAllocatedBytes;
+
+    internal int ImageBlockCount => _blockCount;
+
+    internal int BlockSlotCapacity => _blocks.Length;
+
+    internal ReadOnlySpan<byte> Pixels => _pixels;
+
+    private int ImageRegionHeight => _imageEnd > _reservedBottom ? _imageEnd - _reservedBottom : 0;
 
     // 图片区满了返回 false，调用方可回卷或放弃
     public bool TryAllocateImage(int w, int h, out AtlasRect rect)
@@ -161,20 +213,244 @@ public sealed class Atlas : IDisposable
 
         rect = default;
         if (w <= 0 || h <= 0) return false;
+        return AllocateImageBlock(w, h, movable: false, out rect) >= 0;
+    }
+
+    internal int AllocateImageBlock(int w, int h, bool movable, out AtlasRect rect)
+    {
+        rect = default;
+        int regionHeight = ImageRegionHeight;
+        if (regionHeight <= 0 || w <= 0 || h <= 0) return -1;
         if (w > _size) w = _size;
+        if (h > regionHeight) return -1;
 
-        if (_imageCursorX + w > _size)
+        int padW = w < _size ? w + 1 : w;
+        int padH = h < regionHeight ? h + 1 : h;
+
+        int freeIndex = FindFreeRect(padW, padH);
+        if (freeIndex < 0 && CompactImageBlocks())
+            freeIndex = FindFreeRect(padW, padH);
+        if (freeIndex < 0) return -1;
+
+        int slot;
+        if (_freeBlockSlotCount > 0)
         {
-            _imageCursorX = 0;
-            _imageCursorY += _imageRowHeight + 1;
-            _imageRowHeight = 0;
+            slot = _freeBlockSlots[--_freeBlockSlotCount];
         }
-        if (_imageCursorY + h > _imageEnd) return false;
+        else
+        {
+            if (_blockHighWater >= (1 << BlockSlotBits) - 1) return -1;
+            if (_blockHighWater >= _blocks.Length)
+            {
+                int size = _blocks.Length * 2;
+                Array.Resize(ref _blocks, size);
+                Array.Resize(ref _blockGens, size);
+            }
+            slot = _blockHighWater++;
+        }
+        int gen = _blockGens[slot] % BlockGenMask + 1;
+        _blockGens[slot] = gen;
 
-        rect = new AtlasRect(_imageCursorX, _imageCursorY, w, h, _size, _size);
-        _imageCursorX += w + 1;
-        if (h > _imageRowHeight) _imageRowHeight = h;
+        var free = _freeRects[freeIndex];
+        RemoveFreeRect(freeIndex);
+        SplitFreeRect(in free, padW, padH);
+
+        _blocks[slot] = new ImageBlock
+        {
+            X = free.X,
+            Y = free.Y,
+            W = padW,
+            H = padH,
+            RectW = w,
+            RectH = h,
+            Alive = true,
+            Movable = movable,
+        };
+        _blockCount++;
+        _imageAllocatedBytes += (long)padW * padH;
+        rect = new AtlasRect(free.X, free.Y, w, h, _size, _size);
+        return ((gen & BlockGenMask) << BlockSlotBits) | (slot + 1);
+    }
+
+    internal void FreeImageBlock(int blockId)
+    {
+        if (!TryResolveBlock(blockId, out int slot)) return;
+        ref var block = ref _blocks[slot];
+        int x = block.X, y = block.Y, w = block.W, h = block.H;
+        block.Alive = false;
+        if (_freeBlockSlotCount >= _freeBlockSlots.Length)
+            Array.Resize(ref _freeBlockSlots, _freeBlockSlots.Length * 2);
+        _freeBlockSlots[_freeBlockSlotCount++] = slot;
+        _blockCount--;
+        _imageAllocatedBytes -= (long)w * h;
+        AddFreeRect(x, y, w, h);
+    }
+
+    internal bool TryGetImageBlockRect(int blockId, out AtlasRect rect)
+    {
+        rect = default;
+        if (!TryResolveBlock(blockId, out int slot)) return false;
+        ref readonly var block = ref _blocks[slot];
+        rect = new AtlasRect(block.X, block.Y, block.RectW, block.RectH, _size, _size);
         return true;
+    }
+
+    private bool TryResolveBlock(int blockId, out int slot)
+    {
+        slot = (blockId & BlockSlotMask) - 1;
+        if (blockId <= 0 || (uint)slot >= (uint)_blocks.Length) return false;
+        int gen = (blockId >> BlockSlotBits) & BlockGenMask;
+        return _blockGens[slot] == gen && _blocks[slot].Alive;
+    }
+
+    private void SplitFreeRect(in FreeRect free, int usedW, int usedH)
+    {
+        int remW = free.W - usedW;
+        int remH = free.H - usedH;
+        if (remW <= 0 && remH <= 0) return;
+        if (remW >= remH)
+        {
+            AddFreeRect(free.X + usedW, free.Y, remW, usedH);
+            AddFreeRect(free.X, free.Y + usedH, free.W, remH);
+        }
+        else
+        {
+            AddFreeRect(free.X + usedW, free.Y, remW, free.H);
+            AddFreeRect(free.X, free.Y + usedH, usedW, remH);
+        }
+    }
+
+    private int FindFreeRect(int w, int h)
+    {
+        int best = -1;
+        long bestArea = long.MaxValue;
+        for (int i = 0; i < _freeRectCount; i++)
+        {
+            ref readonly var r = ref _freeRects[i];
+            if (r.W < w || r.H < h) continue;
+            long area = (long)r.W * r.H;
+            if (area < bestArea
+                || (area == bestArea && best >= 0
+                    && (r.Y < _freeRects[best].Y || (r.Y == _freeRects[best].Y && r.X < _freeRects[best].X))))
+            {
+                best = i;
+                bestArea = area;
+            }
+        }
+        return best;
+    }
+
+    private void RemoveFreeRect(int index)
+    {
+        _freeRectCount--;
+        if (index != _freeRectCount) _freeRects[index] = _freeRects[_freeRectCount];
+    }
+
+    private void AddFreeRect(int x, int y, int w, int h)
+    {
+        if (w <= 0 || h <= 0) return;
+        if (_freeRectCount >= _freeRects.Length)
+            Array.Resize(ref _freeRects, _freeRects.Length * 2);
+        _freeRects[_freeRectCount++] = new FreeRect { X = x, Y = y, W = w, H = h };
+        MergeFreeRects();
+    }
+
+    private void MergeFreeRects()
+    {
+        bool merged = true;
+        while (merged)
+        {
+            merged = false;
+            for (int i = 0; i < _freeRectCount && !merged; i++)
+            {
+                for (int j = i + 1; j < _freeRectCount; j++)
+                {
+                    var a = _freeRects[i];
+                    var b = _freeRects[j];
+                    if (a.X == b.X && a.W == b.W && (a.Y + a.H == b.Y || b.Y + b.H == a.Y))
+                    {
+                        int top = a.Y < b.Y ? a.Y : b.Y;
+                        int bottom = a.Y + a.H > b.Y + b.H ? a.Y + a.H : b.Y + b.H;
+                        _freeRects[i] = new FreeRect { X = a.X, Y = top, W = a.W, H = bottom - top };
+                        RemoveFreeRect(j);
+                        merged = true;
+                        break;
+                    }
+                    if (a.Y == b.Y && a.H == b.H && (a.X + a.W == b.X || b.X + b.W == a.X))
+                    {
+                        int left = a.X < b.X ? a.X : b.X;
+                        int right = a.X + a.W > b.X + b.W ? a.X + a.W : b.X + b.W;
+                        _freeRects[i] = new FreeRect { X = left, Y = a.Y, W = right - left, H = a.H };
+                        RemoveFreeRect(j);
+                        merged = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // 只把可移动块往更靠前的空洞里搬，目标区域本来就空闲，原地拷贝不会覆盖存活像素
+    internal bool CompactImageBlocks()
+    {
+        bool anyMoved = false;
+        for (int pass = 0; pass < 8; pass++)
+        {
+            bool moved = false;
+            long lastKey = long.MinValue;
+            for (;;)
+            {
+                int slot = -1;
+                long nextKey = long.MaxValue;
+                for (int i = 0; i < _blocks.Length; i++)
+                {
+                    ref readonly var b = ref _blocks[i];
+                    if (!b.Alive || !b.Movable) continue;
+                    long key = ((long)b.Y << 32) | (uint)b.X;
+                    if (key > lastKey && key < nextKey) { nextKey = key; slot = i; }
+                }
+                if (slot < 0) break;
+                lastKey = nextKey;
+
+                ref var block = ref _blocks[slot];
+                int best = -1;
+                for (int i = 0; i < _freeRectCount; i++)
+                {
+                    ref readonly var r = ref _freeRects[i];
+                    if (r.W < block.W || r.H < block.H) continue;
+                    if (r.Y > block.Y || (r.Y == block.Y && r.X >= block.X)) continue;
+                    if (best < 0
+                        || r.Y < _freeRects[best].Y
+                        || (r.Y == _freeRects[best].Y && r.X < _freeRects[best].X))
+                        best = i;
+                }
+                if (best < 0) continue;
+
+                var target = _freeRects[best];
+                RemoveFreeRect(best);
+                SplitFreeRect(in target, block.W, block.H);
+
+                int srcX = block.X, srcY = block.Y;
+                for (int y = 0; y < block.RectH; y++)
+                {
+                    int src = ((srcY + y) * _size + srcX) * 4;
+                    int dst = ((target.Y + y) * _size + target.X) * 4;
+                    Buffer.BlockCopy(_pixels, src, _pixels, dst, block.RectW * 4);
+                }
+                AddFreeRect(srcX, srcY, block.W, block.H);
+                block.X = target.X;
+                block.Y = target.Y;
+                moved = true;
+                anyMoved = true;
+            }
+            if (!moved) break;
+        }
+        if (anyMoved)
+        {
+            _imageCompactionCount++;
+            MarkDirty(0, _reservedBottom, _size, ImageRegionHeight);
+        }
+        return anyMoved;
     }
 
     public AtlasRect Allocate(int w, int h)
@@ -283,7 +559,20 @@ public sealed class Atlas : IDisposable
 
     public int GlyphRegionUsedHeight => _glyphCursorY + _glyphRowHeight - (_imageEnd > 0 ? _imageEnd : _reservedBottom);
 
-    public int ImageRegionUsedHeight => _imageEnd > 0 ? _imageCursorY + _imageRowHeight - _reservedBottom : 0;
+    public int ImageRegionUsedHeight
+    {
+        get
+        {
+            if (_imageEnd <= _reservedBottom) return 0;
+            int bottom = _reservedBottom;
+            for (int i = 0; i < _blocks.Length; i++)
+            {
+                ref readonly var b = ref _blocks[i];
+                if (b.Alive && b.Y + b.RectH > bottom) bottom = b.Y + b.RectH;
+            }
+            return bottom - _reservedBottom;
+        }
+    }
 
     // 图集满时降级为缺失，不抛异常拖垮宿主
     public bool TryAllocate(int w, int h, out AtlasRect rect)

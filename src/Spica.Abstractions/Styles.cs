@@ -8,6 +8,9 @@ public readonly record struct TextStyle
 
     public float LineSpacing { get; init; }
 
+    // 关闭按矩形宽度自动折行（显式 \n 仍换行）；溢出交给外层 Clip，跑马灯/单行裁切不必再塞超宽矩形。
+    public bool NoWrap { get; init; }
+
     public float LetterSpacing { get; init; }
 
     public float AlignY { get; init; }

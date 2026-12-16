@@ -465,6 +465,12 @@ public sealed unsafe class Window : IUiWindow
                     MapKey(input, ev->Scancode, (modifiers & KeyModifiers.Primary) != 0);
                     input.AnyKeyPressed = true;
                 }
+                else
+                {
+                    // 长按只重复编辑与导航键；回车、空格、快捷键这些一次性动作不跟着连发。
+                    MapRepeatKey(input, ev->Scancode);
+                    input.AnyKeyPressed = true;
+                }
                 break;
             }
 
@@ -543,6 +549,21 @@ public sealed unsafe class Window : IUiWindow
         if (scancode == 39) return KeyCode.D0;
         if (scancode >= 58 && scancode <= 69) return KeyCode.F1 + (scancode - 58);
         return KeyCode.None;
+    }
+
+    private static void MapRepeatKey(InputSnapshot input, int scancode)
+    {
+        switch (scancode)
+        {
+            case Sdl.ScancodeBackspace: input.BackspacePressed = true; break;
+            case Sdl.ScancodeDelete: input.DeletePressed = true; break;
+            case Sdl.ScancodeLeft: input.LeftPressedKey = true; break;
+            case Sdl.ScancodeRight: input.RightPressedKey = true; break;
+            case Sdl.ScancodeHome: input.HomePressed = true; break;
+            case Sdl.ScancodeEnd: input.EndPressed = true; break;
+            case Sdl.ScancodeUp: input.UpPressedKey = true; break;
+            case Sdl.ScancodeDown: input.DownPressedKey = true; break;
+        }
     }
 
     private static void MapKey(InputSnapshot input, int scancode, bool primary)

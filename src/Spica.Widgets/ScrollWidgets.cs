@@ -92,7 +92,7 @@ public static class ScrollWidgets
 
     extension(ref Ui ui)
     {
-        public ScrollViewScope ScrollView(string id, float viewportHeight, UiFrame build)
+        public ScrollViewScope ScrollView(string id, float viewportHeight, UiFrame build, float scrollBarOutset = 0f)
         {
             var ctx = ui.Context;
             var t = ui.Theme;
@@ -146,14 +146,19 @@ public static class ScrollWidgets
             if (MathF.Abs(scroll.Y - scrollBefore) > 0.01f) ctx.ScrollActive = true;
             if (UiProbe.Enabled) ctx.Probe.Scroll(key, scroll.Y, maxScroll, viewportHeight, totalH);
 
+            // 滚动条先于内容更新与绘制：外探到右侧留白时不落在内容区的裁剪里，
+            // 命中也不会被视口裁剪挡住；更新提前后拖动滚动条当帧就能同步内容位移。
+            var barArea = scrollBarOutset > 0f
+                ? new Rect(viewport.X, viewport.Y, viewport.W + scrollBarOutset, viewport.H)
+                : viewport;
+            var bar = ScrollBar.Update(ref ui, key, barArea, ref scroll, maxScroll,
+                viewportHeight, totalH, pointerInside, ctx.Now);
+            ScrollBar.Draw(ref ui, in bar);
+
             int clipSaved = ctx.PushClip(viewport);
 
             var content = new Rect(viewport.X, viewport.Y - scroll.Y, viewport.W, totalH);
             int idx = ctx.PushLayout(content, 0f, isRow: false);
-
-            var bar = ScrollBar.Update(ref ui, key, viewport, ref scroll, maxScroll,
-                viewportHeight, totalH, pointerInside, ctx.Now);
-            ScrollBar.Draw(ref ui, in bar);
 
             ctx.LayoutParentKey = nodeKey;
             ctx.LayoutChildOrdinal = 0;
