@@ -101,6 +101,7 @@ public static class Interaction
 
     public static bool HitTest(UiContext ctx, in Rect r, bool menuExempt)
     {
+        if (ctx.MeasureOnly) return false;
         // 菜单开着时它是模态的：底下的控件不接收悬停和点击，关菜单的那一下也不穿透
         if (!menuExempt && ctx.Menu.OpenKey != 0) return false;
         if (ctx.InputBlocked) return false;
@@ -110,7 +111,30 @@ public static class Interaction
         // 内容在玻璃条下时，那一截不该接收点击
         if (ctx.HitClip is { } hit && !hit.Contains(ctx.Input.MouseX, ctx.Input.MouseY))
             return false;
-        return r.Contains(ctx.Input.MouseX, ctx.Input.MouseY);
+        return ctx.ToScreen(r).Contains(ctx.Input.MouseX, ctx.Input.MouseY);
+    }
+
+    private static bool HitTestScreen(UiContext ctx, in Rect screenRect, bool menuExempt)
+    {
+        if (!menuExempt && ctx.Menu.OpenKey != 0) return false;
+        if (ctx.InputBlocked) return false;
+        if (ctx.InputOccluded) return false;
+        if (ctx.ClipDepth > 0 && !ctx.ClipStack[ctx.ClipDepth - 1].Contains(ctx.Input.MouseX, ctx.Input.MouseY))
+            return false;
+        if (ctx.HitClip is { } hit && !hit.Contains(ctx.Input.MouseX, ctx.Input.MouseY))
+            return false;
+        return screenRect.Contains(ctx.Input.MouseX, ctx.Input.MouseY);
+    }
+
+    /// <summary>只出悬停动画值，不参与点击、焦点和捕获；滚动中自动不认悬停</summary>
+    public static WidgetState Hover(UiContext ctx, int id, in Rect r, bool hoverSuppressed = false)
+    {
+        if (ctx.MeasureOnly || ctx.InteractionDisabled) return default;
+        bool hovered = !ctx.InputOccluded && HitTest(ctx, r, menuExempt: false);
+        bool hoverVisual = hovered && !hoverSuppressed && !ctx.ScrollActive;
+        ctx.Anim.Advance(ctx, id, hoverVisual, false, (float)(ctx.Now - ctx.PrevNow), ctx.Theme.Motion,
+            out float hoverT, out _);
+        return new WidgetState(hoverVisual, false, false, false, false, hoverT, 0f, false);
     }
 
     public static WidgetState Update(UiContext ctx, int id, in Rect r, bool focusable = false,
@@ -119,15 +143,16 @@ public static class Interaction
         // 否则同一帧 hover/press/click 会被推进两次
         if (ctx.MeasureOnly || ctx.InteractionDisabled) return default;
         int over = priorityOver != 0 ? priorityOver : ctx.PriorityOverId;
+        var screenRect = ctx.ToScreen(r);
 
         // 标题栏里的普通控件也算交互区，Windows 覆盖标题栏据此把 HTCAPTION 让出来
-        ctx.Chrome.AddInteractiveRegion(r);
+        ctx.Chrome.AddInteractiveRegion(screenRect);
 
         if (UiProbe.Enabled) ctx.Probe.Hit(id, in r);
 
         var input = ctx.Input;
         bool layerBlocked = ctx.InputOccluded;
-        bool hovered = !layerBlocked && HitTest(ctx, r, menuExempt);
+        bool hovered = !layerBlocked && HitTestScreen(ctx, screenRect, menuExempt);
 
         if (input.LeftPressed) ctx.KeyboardNavActive = false;
 
@@ -184,7 +209,7 @@ public static class Interaction
         if (focusable && tabStop) RegisterFocusOrder(ctx, id);
 
         // 滚动中的内容不认悬停：滑过指针底下的行不该变成悬停行
-        bool hoverVisual = hovered && !hoverSuppressed;
+        bool hoverVisual = hovered && !hoverSuppressed && !ctx.ScrollActive;
         ctx.Anim.Advance(ctx, id, hoverVisual, held, (float)(ctx.Now - ctx.PrevNow), ctx.Theme.Motion,
             out float hoverT, out float pressT);
 

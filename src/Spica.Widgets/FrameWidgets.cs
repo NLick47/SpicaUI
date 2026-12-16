@@ -91,6 +91,7 @@ public static class FrameWidgets
             ctx.Layout.EndFrame();
 
             FrameAllocWatch.Sample();
+            ctx.FlushDeferred();
         }
 
         private static void FillAroundModal(ref Ui view, in Rect panel, in Color color)

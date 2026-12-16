@@ -101,3 +101,36 @@ public readonly struct Gradient
         a.DirX + (b.DirX - a.DirX) * t,
         a.DirY + (b.DirY - a.DirY) * t);
 }
+
+public readonly struct GradientStop
+{
+    public readonly float Position;
+    public readonly Color Color;
+
+    public GradientStop(float position, in Color color)
+    {
+        Position = position;
+        Color = color;
+    }
+}
+
+public static class GradientStops
+{
+    /// <summary>按位置升序采样多段渐变；t 超出两端取端点色</summary>
+    public static Color Sample(System.ReadOnlySpan<GradientStop> stops, float t)
+    {
+        if (stops.IsEmpty) return Color.Transparent;
+        if (stops.Length == 1) return stops[0].Color;
+        if (t <= stops[0].Position) return stops[0].Color;
+        int last = stops.Length - 1;
+        if (t >= stops[last].Position) return stops[last].Color;
+        for (int i = 1; i <= last; i++)
+        {
+            if (t > stops[i].Position) continue;
+            float span = stops[i].Position - stops[i - 1].Position;
+            float k = span > 1e-5f ? (t - stops[i - 1].Position) / span : 1f;
+            return Color.Lerp(stops[i - 1].Color, stops[i].Color, k);
+        }
+        return stops[last].Color;
+    }
+}

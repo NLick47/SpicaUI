@@ -54,6 +54,92 @@ public static class Primitives
             ui.PushQuadGradient(r, u, v, u, v, tl, tr, br, bl);
         }
 
+        /// <summary>多段线性渐变：横向/纵向按段切条，斜向用网格近似</summary>
+        public void GradientRect(in Rect r, ReadOnlySpan<GradientStop> stops, float dirX = 1f, float dirY = 0f)
+        {
+            if (r.IsEmpty || stops.IsEmpty) return;
+            float norm = MathF.Abs(dirX) + MathF.Abs(dirY);
+            if (norm < 1e-6f)
+            {
+                ui.Fill(r, stops[0].Color);
+                return;
+            }
+            float u = ui.Context.WhiteU, v = ui.Context.WhiteV;
+            if (MathF.Abs(dirY) < 1e-5f)
+            {
+                int n = Math.Clamp(stops.Length - 1, 1, 8);
+                for (int i = 0; i < n; i++)
+                {
+                    float xa = (float)i / n, xb = (float)(i + 1) / n;
+                    var ca = SampleStops(stops, xa, 0.5f, dirX, dirY, norm);
+                    var cb = SampleStops(stops, xb, 0.5f, dirX, dirY, norm);
+                    ui.PushQuadGradient(new Rect(r.X + r.W * xa, r.Y, r.W * (xb - xa), r.H),
+                        u, v, u, v, ca, cb, cb, ca);
+                }
+                return;
+            }
+            if (MathF.Abs(dirX) < 1e-5f)
+            {
+                int n = Math.Clamp(stops.Length - 1, 1, 8);
+                for (int i = 0; i < n; i++)
+                {
+                    float ya = (float)i / n, yb = (float)(i + 1) / n;
+                    var ca = SampleStops(stops, 0.5f, ya, dirX, dirY, norm);
+                    var cb = SampleStops(stops, 0.5f, yb, dirX, dirY, norm);
+                    ui.PushQuadGradient(new Rect(r.X, r.Y + r.H * ya, r.W, r.H * (yb - ya)),
+                        u, v, u, v, ca, ca, cb, cb);
+                }
+                return;
+            }
+            int nx = Math.Clamp(stops.Length * 2, 2, 8);
+            int ny = Math.Clamp(nx / 2, 2, 4);
+            for (int iy = 0; iy < ny; iy++)
+            {
+                float ya = (float)iy / ny, yb = (float)(iy + 1) / ny;
+                for (int ix = 0; ix < nx; ix++)
+                {
+                    float xa = (float)ix / nx, xb = (float)(ix + 1) / nx;
+                    ui.PushQuadGradient(
+                        new Rect(r.X + r.W * xa, r.Y + r.H * ya, r.W * (xb - xa), r.H * (yb - ya)),
+                        u, v, u, v,
+                        SampleStops(stops, xa, ya, dirX, dirY, norm),
+                        SampleStops(stops, xb, ya, dirX, dirY, norm),
+                        SampleStops(stops, xb, yb, dirX, dirY, norm),
+                        SampleStops(stops, xa, yb, dirX, dirY, norm));
+                }
+            }
+        }
+
+        /// <summary>椭圆径向渐变：中心与半径都是相对 r 的 0..1 比例</summary>
+        public void RadialGradient(in Rect r, in Color inner, in Color outer,
+            float centerU = 0.5f, float centerV = 0.5f, float radiusU = 0.5f, float radiusV = 0.5f,
+            float falloff = 1f)
+        {
+            if (r.IsEmpty) return;
+            if (radiusU <= 1e-5f || radiusV <= 1e-5f)
+            {
+                ui.Fill(r, inner);
+                return;
+            }
+            float u = ui.Context.WhiteU, v = ui.Context.WhiteV;
+            const int Nx = 8, Ny = 6;
+            for (int iy = 0; iy < Ny; iy++)
+            {
+                float ya = (float)iy / Ny, yb = (float)(iy + 1) / Ny;
+                for (int ix = 0; ix < Nx; ix++)
+                {
+                    float xa = (float)ix / Nx, xb = (float)(ix + 1) / Nx;
+                    ui.PushQuadGradient(
+                        new Rect(r.X + r.W * xa, r.Y + r.H * ya, r.W * (xb - xa), r.H * (yb - ya)),
+                        u, v, u, v,
+                        SampleRadial(xa, ya, inner, outer, centerU, centerV, radiusU, radiusV, falloff),
+                        SampleRadial(xb, ya, inner, outer, centerU, centerV, radiusU, radiusV, falloff),
+                        SampleRadial(xb, yb, inner, outer, centerU, centerV, radiusU, radiusV, falloff),
+                        SampleRadial(xa, yb, inner, outer, centerU, centerV, radiusU, radiusV, falloff));
+                }
+            }
+        }
+
         public void Box(in Rect r, in BoxStyle s)
         {
             if (r.IsEmpty) return;
@@ -104,6 +190,9 @@ public static class Primitives
         }
 
         public void Shadow(in Rect r, float radius, in Color color, float spread, float offsetY)
+            => ui.Shadow(r, radius, color, spread, 0f, offsetY);
+
+        public void Shadow(in Rect r, float radius, in Color color, float spread, float offsetX, float offsetY)
         {
             var atlas = ui.Context.StyleAtlas;
             if (atlas is null || r.IsEmpty || color.A == 0) return;
@@ -112,7 +201,7 @@ public static class Primitives
             // 目标矩形按 spread 外扩，形状才落在 r 上
             float s = atlas.ShadowSpread(spread);
             if (s <= 0f) return;
-            var sr = new Rect(r.X - s, r.Y - s + offsetY, r.W + s * 2f, r.H + s * 2f);
+            var sr = new Rect(r.X - s + offsetX, r.Y - s + offsetY, r.W + s * 2f, r.H + s * 2f);
             ui.NineSliceRect(sr, atlas.Shadow(radius, spread), color);
         }
 
@@ -123,6 +212,13 @@ public static class Primitives
             var src = atlas.Glow();
             if (!src.IsValid) return;
             ui.PushTexture(src, r, color);
+        }
+
+        /// <summary>椭圆光晕：中心与半径直接给像素坐标</summary>
+        public void GlowEllipse(float centerX, float centerY, float radiusX, float radiusY, in Color color)
+        {
+            if (radiusX <= 0f || radiusY <= 0f || color.A == 0) return;
+            ui.Glow(new Rect(centerX - radiusX, centerY - radiusY, radiusX * 2f, radiusY * 2f), color);
         }
 
         public void NineSliceRect(in Rect dst, in NineSlice ns, in Color tint)
@@ -227,6 +323,20 @@ public static class Primitives
                     grad.At((L.X2 - dst.X) * iw, (L.Y2 - dst.Y) * ih),
                     grad.At((L.X1 - dst.X) * iw, (L.Y2 - dst.Y) * ih));
         }
+    }
+
+    private static Color SampleStops(ReadOnlySpan<GradientStop> stops, float u, float v,
+        float dirX, float dirY, float norm)
+        => GradientStops.Sample(stops, ((u - 0.5f) * dirX + (v - 0.5f) * dirY) / norm + 0.5f);
+
+    private static Color SampleRadial(float u, float v, in Color inner, in Color outer,
+        float centerU, float centerV, float radiusU, float radiusV, float falloff)
+    {
+        float dx = (u - centerU) / radiusU;
+        float dy = (v - centerV) / radiusV;
+        float t = Math.Clamp(MathF.Sqrt(dx * dx + dy * dy), 0f, 1f);
+        if (falloff != 1f) t = MathF.Pow(t, MathF.Max(0.05f, falloff));
+        return Color.Lerp(inner, outer, t);
     }
 
     private struct NineSliceLayout

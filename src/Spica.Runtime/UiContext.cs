@@ -225,6 +225,52 @@ public sealed class UiContext
 
     public bool InteractionDisabled;
 
+    public bool ScrollActive;
+
+    internal float LayerAlpha = 1f;
+    internal float LayerScale = 1f;
+    internal float LayerOffsetX;
+    internal float LayerOffsetY;
+
+    private Action[] _deferred = Array.Empty<Action>();
+    private int _deferredCount;
+
+    public void Post(Action command)
+    {
+        if (command is null || MeasureOnly) return;
+        if (_deferredCount >= _deferred.Length)
+            Array.Resize(ref _deferred, Math.Max(4, _deferred.Length * 2));
+        _deferred[_deferredCount++] = command;
+    }
+
+    public void FlushDeferred()
+    {
+        if (_deferredCount == 0) return;
+        int count = _deferredCount;
+        _deferredCount = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var command = _deferred[i];
+            _deferred[i] = null!;
+            command();
+        }
+        RequestWakeAt(Now);
+    }
+
+    internal void ClearDeferred()
+    {
+        Array.Clear(_deferred, 0, _deferredCount);
+        _deferredCount = 0;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Rect ToScreen(in Rect r)
+    {
+        if (LayerScale == 1f && LayerOffsetX == 0f && LayerOffsetY == 0f) return r;
+        return new Rect(r.X * LayerScale + LayerOffsetX, r.Y * LayerScale + LayerOffsetY,
+            r.W * LayerScale, r.H * LayerScale);
+    }
+
     public int FocusLayer;
 
     public int InputLayer;
@@ -346,6 +392,11 @@ public sealed class UiContext
         FocusOrderCount = 0;
         Overlays.Clear();
         TextRuns.Clear();
+        ClearDeferred();
+        LayerAlpha = 1f;
+        LayerScale = 1f;
+        LayerOffsetX = 0f;
+        LayerOffsetY = 0f;
     }
 
     private void CloseMenu()
@@ -370,7 +421,7 @@ public sealed class UiContext
 
     public bool HasFocus => FocusedId != 0;
 
-    public bool KeyboardNavActive { get; internal set; }
+    public bool KeyboardNavActive { get; set; }
 
     public MenuState Menu { get; } = new();
 
@@ -448,6 +499,11 @@ public sealed class UiContext
         InputBlocked = false;
         ClicksBlocked = false;
         InteractionDisabled = false;
+        ScrollActive = false;
+        LayerAlpha = 1f;
+        LayerScale = 1f;
+        LayerOffsetX = 0f;
+        LayerOffsetY = 0f;
         PriorityOverId = 0;
         var prev = _prevOccluders;
         _prevOccluders = _occluders;
@@ -612,6 +668,11 @@ public sealed class UiContext
 
     public int PushClip(Rect r, float radius)
     {
+        if (LayerScale != 1f || LayerOffsetX != 0f || LayerOffsetY != 0f)
+        {
+            r = ToScreen(r);
+            radius *= LayerScale;
+        }
         if (ClipDepth >= ClipStack.Length)
         {
             Array.Resize(ref ClipStack, ClipStack.Length * 2);

@@ -139,9 +139,11 @@ public static class ScrollWidgets
 
             float maxScroll = MathF.Max(0f, totalH - viewportHeight);
             bool pointerInside = !ctx.InputOccluded && viewport.Contains(input.MouseX, input.MouseY);
+            float scrollBefore = scroll.Y;
             if (pointerInside) ScrollWheel.Apply(ref scroll, ctx, t);
             if (scroll.Step(t.Motion, ScrollWheel.FrameDelta(ctx), maxScroll, ctx.Now))
                 ctx.RequestWakeAt(ctx.Now + 1.0 / 120.0);
+            if (MathF.Abs(scroll.Y - scrollBefore) > 0.01f) ctx.ScrollActive = true;
             if (UiProbe.Enabled) ctx.Probe.Scroll(key, scroll.Y, maxScroll, viewportHeight, totalH);
 
             int clipSaved = ctx.PushClip(viewport);

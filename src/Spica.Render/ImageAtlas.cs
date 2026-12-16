@@ -11,6 +11,8 @@ public sealed class PngImage
 {
     public int Width { get; }
     public int Height { get; }
+
+    /// <summary>图集上传用的像素缓冲，小端机器上的字节顺序是 A,B,G,R；取色请用 Pixel/ToRgba</summary>
     public byte[] Rgba { get; }
 
     private PngImage(int width, int height, byte[] rgba)
@@ -19,6 +21,118 @@ public sealed class PngImage
         Height = height;
         Rgba = rgba;
     }
+
+    /// <summary>从标准 R,G,B,A 顺序的像素创建（内部转成图集缓冲顺序）</summary>
+    public static PngImage FromRgba(int width, int height, byte[] rgba)
+    {
+        if (width <= 0 || height <= 0) throw new ArgumentOutOfRangeException(nameof(width));
+        if (rgba.Length != width * height * 4) throw new ArgumentException("rgba length mismatch", nameof(rgba));
+        var pixels = new byte[rgba.Length];
+        for (int i = 0; i < rgba.Length; i += 4)
+        {
+            pixels[i] = rgba[i + 3];
+            pixels[i + 1] = rgba[i + 2];
+            pixels[i + 2] = rgba[i + 1];
+            pixels[i + 3] = rgba[i];
+        }
+        return new PngImage(width, height, pixels);
+    }
+
+    public Color Pixel(int x, int y)
+    {
+        if ((uint)x >= (uint)Width || (uint)y >= (uint)Height)
+            throw new ArgumentOutOfRangeException(nameof(x));
+        int o = (y * Width + x) * 4;
+        return new Color(Rgba[o + 3], Rgba[o + 2], Rgba[o + 1], Rgba[o]);
+    }
+
+    public byte[] ToRgba()
+    {
+        var pixels = new byte[Rgba.Length];
+        for (int i = 0; i < Rgba.Length; i += 4)
+        {
+            pixels[i] = Rgba[i + 3];
+            pixels[i + 1] = Rgba[i + 2];
+            pixels[i + 2] = Rgba[i + 1];
+            pixels[i + 3] = Rgba[i];
+        }
+        return pixels;
+    }
+
+    /// <summary>按真实 R,G,B 聚类出两个主色：Top 较亮、Bottom 较暗，都已拉高饱和度</summary>
+    public (Color Top, Color Bottom) DominantColors(int sampleGrid = 24, int iterations = 6)
+    {
+        int n = Math.Clamp(sampleGrid, 2, 64);
+        int count = n * n;
+        float[] px = new float[count * 3];
+        for (int y = 0; y < n; y++)
+        {
+            for (int x = 0; x < n; x++)
+            {
+                int sx = Math.Min(Width - 1, (x * 2 + 1) * Width / (n * 2));
+                int sy = Math.Min(Height - 1, (y * 2 + 1) * Height / (n * 2));
+                int o = (sy * Width + sx) * 4;
+                int d = (y * n + x) * 3;
+                px[d] = Rgba[o + 3];
+                px[d + 1] = Rgba[o + 2];
+                px[d + 2] = Rgba[o + 1];
+            }
+        }
+
+        float[] center = new float[6];
+        Array.Copy(px, center, 3);
+        int far = 0;
+        float farD = -1f;
+        for (int i = 0; i < count; i++)
+        {
+            float dr = px[i * 3] - center[0], dg = px[i * 3 + 1] - center[1], db = px[i * 3 + 2] - center[2];
+            float d = dr * dr + dg * dg + db * db;
+            if (d > farD) { farD = d; far = i; }
+        }
+        center[3] = px[far * 3];
+        center[4] = px[far * 3 + 1];
+        center[5] = px[far * 3 + 2];
+
+        float[] sum = new float[6];
+        int[] hits = new int[2];
+        for (int iter = 0; iter < iterations; iter++)
+        {
+            Array.Clear(sum);
+            Array.Clear(hits);
+            for (int i = 0; i < count; i++)
+            {
+                float dr0 = px[i * 3] - center[0], dg0 = px[i * 3 + 1] - center[1], db0 = px[i * 3 + 2] - center[2];
+                float dr1 = px[i * 3] - center[3], dg1 = px[i * 3 + 1] - center[4], db1 = px[i * 3 + 2] - center[5];
+                int k = dr0 * dr0 + dg0 * dg0 + db0 * db0 <= dr1 * dr1 + dg1 * dg1 + db1 * db1 ? 0 : 1;
+                sum[k * 3] += px[i * 3];
+                sum[k * 3 + 1] += px[i * 3 + 1];
+                sum[k * 3 + 2] += px[i * 3 + 2];
+                hits[k]++;
+            }
+            for (int k = 0; k < 2; k++)
+            {
+                if (hits[k] == 0) continue;
+                center[k * 3] = sum[k * 3] / hits[k];
+                center[k * 3 + 1] = sum[k * 3 + 1] / hits[k];
+                center[k * 3 + 2] = sum[k * 3 + 2] / hits[k];
+            }
+        }
+
+        Color a = Vivid(center[0], center[1], center[2]);
+        Color b = Vivid(center[3], center[4], center[5]);
+        return Luma(a) >= Luma(b) ? (a, b) : (b, a);
+    }
+
+    private static Color Vivid(float r, float g, float b)
+    {
+        float mean = (r + g + b) / 3f;
+        return new Color(
+            (byte)Math.Clamp(mean + (r - mean) * 1.5f, 0f, 255f),
+            (byte)Math.Clamp(mean + (g - mean) * 1.5f, 0f, 255f),
+            (byte)Math.Clamp(mean + (b - mean) * 1.5f, 0f, 255f));
+    }
+
+    private static float Luma(in Color c) => c.R * 0.299f + c.G * 0.587f + c.B * 0.114f;
 
     public static PngImage Load(string path)
     {
@@ -162,6 +276,7 @@ public sealed class ImageAtlas
 
     // 圆角变体单独缓存，拼 key 每帧每次贴图都会分配 string
     private readonly System.Collections.Generic.Dictionary<(string Name, int Radius), AtlasRect> _rounded = new();
+    private readonly System.Collections.Generic.Dictionary<string, float> _roundedRatio = new(StringComparer.Ordinal);
     private static bool _fullReported;
 
     public ImageAtlas(Atlas atlas)
@@ -175,7 +290,12 @@ public sealed class ImageAtlas
     {
         _rects.Clear();
         _rounded.Clear();
+        _roundedRatio.Clear();
     }
+
+    /// <summary>圆角贴图烘进去的圆角半径占短边比例；没加载过返回 0</summary>
+    public float RoundedRatio(string name)
+        => _roundedRatio.TryGetValue(name, out float ratio) ? ratio : 0f;
 
     // 图片区回卷后调用方必须丢掉手里的矩形
     public void Rewind()
@@ -232,6 +352,8 @@ public sealed class ImageAtlas
         _atlas.Blit(rect, img.Rgba, img.Width, img.Height);
         _atlas.PinGlyphs();
         _rounded[key] = rect;
+        float shortSide = MathF.Min(img.Width, img.Height);
+        if (shortSide > 0f) _roundedRatio[name] = radius * 0.5f / shortSide;
         return rect;
     }
 

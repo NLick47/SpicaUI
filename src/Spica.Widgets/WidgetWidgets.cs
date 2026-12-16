@@ -48,6 +48,13 @@ public static class WidgetWidgets
             return st;
         }
 
+        public WidgetState Hover(int id, in Rect rect, bool handCursor = false)
+        {
+            var st = Interaction.Hover(ui.Context, id, rect);
+            if (handCursor && st.Hovered) Interaction.SetCursor(ui.Context, CursorShape.Hand);
+            return st;
+        }
+
         public void HandleFocusNavigation()
         {
             Interaction.HandleTabNavigation(ui.Context, ui.Context.Input.ShiftDown);

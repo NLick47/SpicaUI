@@ -24,9 +24,16 @@ public ref struct Ui
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly void Push(in Vertex v)
     {
-        if (_ctx.MeasureOnly) return;
+        if (_ctx.MeasureOnly || _ctx.LayerAlpha <= 0f) return;
+        var vertex = v;
+        if (_ctx.LayerAlpha < 1f) vertex.A *= _ctx.LayerAlpha;
+        if (_ctx.LayerScale != 1f || _ctx.LayerOffsetX != 0f || _ctx.LayerOffsetY != 0f)
+        {
+            vertex.X = vertex.X * _ctx.LayerScale + _ctx.LayerOffsetX;
+            vertex.Y = vertex.Y * _ctx.LayerScale + _ctx.LayerOffsetY;
+        }
         _ctx.EnsureVertexCapacity(1);
-        _ctx.Vertices[_ctx.VertexCount++] = v;
+        _ctx.Vertices[_ctx.VertexCount++] = vertex;
     }
 
     public readonly void PushQuad(in Rect r, float u0, float v0, float u1, float v1, in Color c)
@@ -49,7 +56,7 @@ public ref struct Ui
         float x0, float y0, float x1, float y1,
         float x2, float y2, float x3, float y3, in Color tint)
     {
-        if (!src.IsValid || _ctx.MeasureOnly) return;
+        if (!src.IsValid || _ctx.MeasureOnly || _ctx.LayerAlpha <= 0f) return;
         bool flip = _ctx.Caps.FlipU;
         float u0 = flip ? src.U1 : src.U0;
         float u1 = flip ? src.U0 : src.U1;
@@ -68,7 +75,7 @@ public ref struct Ui
         float x2, float y2, float x3, float y3,
         in Color color)
     {
-        if (_ctx.MeasureOnly) return;
+        if (_ctx.MeasureOnly || _ctx.LayerAlpha <= 0f) return;
         _ctx.EnsureVertexCapacity(4);
         var verts = _ctx.Vertices;
         int i = _ctx.VertexCount;
@@ -85,7 +92,7 @@ public ref struct Ui
         in Rect r, float u0, float v0, float u1, float v1,
         in Color tl, in Color tr, in Color br, in Color bl)
     {
-        if (_ctx.MeasureOnly) return;
+        if (_ctx.MeasureOnly || _ctx.LayerAlpha <= 0f) return;
         _ctx.EnsureVertexCapacity(4);
         var verts = _ctx.Vertices;
         int i = _ctx.VertexCount;
@@ -101,22 +108,37 @@ public ref struct Ui
     private readonly void PushQuadCore(in Rect r, float u0, float v0, float u1, float v1,
         float cr, float cg, float cb, float ca)
     {
-        if (_ctx.MeasureOnly) return;
+        if (_ctx.MeasureOnly || _ctx.LayerAlpha <= 0f) return;
         _ctx.EnsureVertexCapacity(4);
         var verts = _ctx.Vertices;
         int i = _ctx.VertexCount;
+        float x0 = r.X, y0 = r.Y, x1 = r.Right, y1 = r.Bottom;
+        if (_ctx.LayerScale != 1f || _ctx.LayerOffsetX != 0f || _ctx.LayerOffsetY != 0f)
+        {
+            x0 = x0 * _ctx.LayerScale + _ctx.LayerOffsetX;
+            x1 = x1 * _ctx.LayerScale + _ctx.LayerOffsetX;
+            y0 = y0 * _ctx.LayerScale + _ctx.LayerOffsetY;
+            y1 = y1 * _ctx.LayerScale + _ctx.LayerOffsetY;
+        }
+        if (_ctx.LayerAlpha < 1f) ca *= _ctx.LayerAlpha;
 
-        verts[i + 0] = new Vertex { X = r.X, Y = r.Y, R = cr, G = cg, B = cb, A = ca, U = u0, V = v0 };
-        verts[i + 1] = new Vertex { X = r.Right, Y = r.Y, R = cr, G = cg, B = cb, A = ca, U = u1, V = v0 };
-        verts[i + 2] = new Vertex { X = r.Right, Y = r.Bottom, R = cr, G = cg, B = cb, A = ca, U = u1, V = v1 };
-        verts[i + 3] = new Vertex { X = r.X, Y = r.Bottom, R = cr, G = cg, B = cb, A = ca, U = u0, V = v1 };
+        verts[i + 0] = new Vertex { X = x0, Y = y0, R = cr, G = cg, B = cb, A = ca, U = u0, V = v0 };
+        verts[i + 1] = new Vertex { X = x1, Y = y0, R = cr, G = cg, B = cb, A = ca, U = u1, V = v0 };
+        verts[i + 2] = new Vertex { X = x1, Y = y1, R = cr, G = cg, B = cb, A = ca, U = u1, V = v1 };
+        verts[i + 3] = new Vertex { X = x0, Y = y1, R = cr, G = cg, B = cb, A = ca, U = u0, V = v1 };
         _ctx.VertexCount = i + 4;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vertex MakeVertex(float x, float y, float u, float v, in Color c)
+    private readonly Vertex MakeVertex(float x, float y, float u, float v, in Color c)
     {
         c.ToFloats(out float r, out float g, out float b, out float a);
+        if (_ctx.LayerAlpha < 1f) a *= _ctx.LayerAlpha;
+        if (_ctx.LayerScale != 1f || _ctx.LayerOffsetX != 0f || _ctx.LayerOffsetY != 0f)
+        {
+            x = x * _ctx.LayerScale + _ctx.LayerOffsetX;
+            y = y * _ctx.LayerScale + _ctx.LayerOffsetY;
+        }
         return new Vertex { X = x, Y = y, R = r, G = g, B = b, A = a, U = u, V = v };
     }
 
