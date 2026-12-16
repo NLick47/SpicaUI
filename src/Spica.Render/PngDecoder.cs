@@ -52,6 +52,10 @@ internal static class PngDecoder
     private const int Bpp = 4;
     private const int BytesPerPixel = 4;
 
+    internal static bool HasSignature(ReadOnlySpan<byte> head)
+        => head.Length >= 8 && head[0] == 0x89 && head[1] == (byte)'P' && head[2] == (byte)'N'
+           && head[3] == (byte)'G' && head[4] == 0x0D && head[5] == 0x0A && head[6] == 0x1A && head[7] == 0x0A;
+
     internal static bool TryDecode(string path, in DecodeSpec spec, DecodeToken token, out DecodedImage result)
     {
         result = default;
@@ -200,7 +204,7 @@ internal static class PngDecoder
         return true;
     }
 
-    private static void ResolveGeometry(in DecodeSpec spec, int sw, int sh, out int outW, out int outH,
+    internal static void ResolveGeometry(in DecodeSpec spec, int sw, int sh, out int outW, out int outH,
         out float cropX0, out float cropY0, out float cropW, out float cropH)
     {
         int tw = Math.Max(1, spec.TargetWidth);
@@ -302,7 +306,7 @@ internal static class PngDecoder
         }
     }
 
-    private static void BuildHorizontalLine(byte[] row, int sw, float cropX0, float spanX, float invSpanX,
+    internal static void BuildHorizontalLine(ReadOnlySpan<byte> row, int sw, float cropX0, float spanX, float invSpanX,
         float[] line, int outW)
     {
         for (int ox = 0; ox < outW; ox++)
@@ -330,7 +334,7 @@ internal static class PngDecoder
         }
     }
 
-    private static void FinalizeRow(float[] acc, int outW, float weight,
+    internal static void FinalizeRow(float[] acc, int outW, float weight,
         byte[] output, int oy, int byteLength)
     {
         int baseOffset = oy * outW * 4;

@@ -60,6 +60,13 @@ public sealed class Atlas : IDisposable
     private int _markX, _markY, _markRow;
     private int _pinX, _pinY, _pinRow;
 
+    // 启动字形定稿后的按需字形走可回收块分配，空间不足时按块回收复用
+    private bool _demandGlyphActive;
+    private bool _demandGlyphUsed;
+    private int _dynTopY;
+    private FreeRect[] _dynFreeRects = new FreeRect[32];
+    private int _dynFreeRectCount;
+
     public int Size => _size;
     public TextureHandle Texture => _texture;
     public bool Dirty { get; private set; }
@@ -195,6 +202,8 @@ public sealed class Atlas : IDisposable
     internal int ImageCompactionCount => _imageCompactionCount;
 
     internal long ImageRegionCapacityBytes => (long)_size * ImageRegionHeight * 4;
+
+    internal long StyleAreaPixels => (long)_size * _reservedBottom;
 
     internal long ImageRegionUsedBytes => _imageAllocatedBytes;
 
@@ -522,6 +531,132 @@ public sealed class Atlas : IDisposable
         _pinX = _markX;
         _pinY = _markY;
         _pinRow = _markRow;
+
+        _demandGlyphActive = _imageEnd > _reservedBottom;
+        _demandGlyphUsed = false;
+        _dynFreeRectCount = 0;
+        _dynTopY = Math.Max(_pinY, _imageEnd);
+        if (!_demandGlyphActive) return;
+
+        int bottom = _iconStart >= 0 ? _iconStart : _size;
+        int top = _dynTopY;
+        if (top >= bottom) return;
+        if (_pinRow > 0)
+        {
+            if (_pinX < _size) AddDynFreeRect(_pinX, top, _size - _pinX, _pinRow);
+            top += _pinRow + 1;
+        }
+        if (top < bottom) AddDynFreeRect(0, top, _size, bottom - top);
+    }
+
+    public bool DemandGlyphRegionActive => _demandGlyphActive;
+
+    public bool TryAllocateGlyph(int w, int h, out AtlasRect rect)
+    {
+        if (_demandGlyphActive) return TryAllocateDemandGlyph(w, h, out rect);
+        return TryAllocate(w, h, out rect);
+    }
+
+    public void FreeGlyph(in AtlasRect rect)
+    {
+        if (!_demandGlyphActive || !rect.IsValid) return;
+        if (rect.Y < _dynTopY) return;
+        AddDynFreeRect(rect.X, rect.Y, PadGlyph(rect.W), PadGlyph(rect.H));
+    }
+
+    private int PadGlyph(int v) => v < _size ? v + 1 : v;
+
+    private bool TryAllocateDemandGlyph(int w, int h, out AtlasRect rect)
+    {
+        rect = default;
+        if (w <= 0 || h <= 0) return false;
+        if (w > _size) w = _size;
+        if (h > _size) h = _size;
+        int padW = PadGlyph(w);
+        int padH = PadGlyph(h);
+
+        int best = -1;
+        long bestArea = long.MaxValue;
+        for (int i = 0; i < _dynFreeRectCount; i++)
+        {
+            ref readonly var r = ref _dynFreeRects[i];
+            if (r.W < padW || r.H < padH) continue;
+            long area = (long)r.W * r.H;
+            if (area < bestArea || (area == bestArea && best >= 0
+                && (r.Y < _dynFreeRects[best].Y
+                    || (r.Y == _dynFreeRects[best].Y && r.X < _dynFreeRects[best].X))))
+            {
+                best = i;
+                bestArea = area;
+            }
+        }
+        if (best < 0) return false;
+
+        var free = _dynFreeRects[best];
+        RemoveDynFreeRect(best);
+        SplitDynFreeRect(in free, padW, padH);
+        rect = new AtlasRect(free.X, free.Y, w, h, _size, _size);
+        _demandGlyphUsed = true;
+        return true;
+    }
+
+    private void SplitDynFreeRect(in FreeRect free, int usedW, int usedH)
+    {
+        int remW = free.W - usedW;
+        int remH = free.H - usedH;
+        if (remW <= 0 && remH <= 0) return;
+        if (remW > 0) AddDynFreeRect(free.X + usedW, free.Y, remW, free.H);
+        if (remH > 0) AddDynFreeRect(free.X, free.Y + usedH, usedW, remH);
+    }
+
+    private void RemoveDynFreeRect(int index)
+    {
+        _dynFreeRectCount--;
+        if (index != _dynFreeRectCount) _dynFreeRects[index] = _dynFreeRects[_dynFreeRectCount];
+    }
+
+    private void AddDynFreeRect(int x, int y, int w, int h)
+    {
+        if (w <= 0 || h <= 0) return;
+        if (_dynFreeRectCount >= _dynFreeRects.Length)
+            Array.Resize(ref _dynFreeRects, _dynFreeRects.Length * 2);
+        _dynFreeRects[_dynFreeRectCount++] = new FreeRect { X = x, Y = y, W = w, H = h };
+        MergeDynFreeRects();
+    }
+
+    private void MergeDynFreeRects()
+    {
+        bool merged = true;
+        while (merged)
+        {
+            merged = false;
+            for (int i = 0; i < _dynFreeRectCount && !merged; i++)
+            {
+                for (int j = i + 1; j < _dynFreeRectCount; j++)
+                {
+                    var a = _dynFreeRects[i];
+                    var b = _dynFreeRects[j];
+                    if (a.X == b.X && a.W == b.W && (a.Y + a.H == b.Y || b.Y + b.H == a.Y))
+                    {
+                        int top = a.Y < b.Y ? a.Y : b.Y;
+                        int bottom = a.Y + a.H > b.Y + b.H ? a.Y + a.H : b.Y + b.H;
+                        _dynFreeRects[i] = new FreeRect { X = a.X, Y = top, W = a.W, H = bottom - top };
+                        RemoveDynFreeRect(j);
+                        merged = true;
+                        break;
+                    }
+                    if (a.Y == b.Y && a.H == b.H && (a.X + a.W == b.X || b.X + b.W == a.X))
+                    {
+                        int left = a.X < b.X ? a.X : b.X;
+                        int right = a.X + a.W > b.X + b.W ? a.X + a.W : b.X + b.W;
+                        _dynFreeRects[i] = new FreeRect { X = left, Y = a.Y, W = right - left, H = a.H };
+                        RemoveDynFreeRect(j);
+                        merged = true;
+                        break;
+                    }
+                }
+            }
+        }
     }
 
     // PinGlyphs 抬高回收下限，避免回卷覆盖图片
@@ -538,9 +673,12 @@ public sealed class Atlas : IDisposable
     public bool RewindGlyphs()
     {
         if (!_hasGlyphMark) return false;
-        if (_pinY == _glyphCursorY && _pinX == _glyphCursorX && _pinRow == _glyphRowHeight) return false;
+        bool cursorMoved = _pinY != _glyphCursorY || _pinX != _glyphCursorX || _pinRow != _glyphRowHeight;
+        if (!cursorMoved && !_demandGlyphUsed) return false;
 
-        int endY = Math.Min(_size, _glyphCursorY + _glyphRowHeight + 1);
+        int endY = _demandGlyphActive
+            ? (_iconStart >= 0 ? _iconStart : _size)
+            : Math.Min(_size, _glyphCursorY + _glyphRowHeight + 1);
         int startY = Math.Max(_imageEnd > 0 ? _imageEnd : _reservedBottom, _pinY);
         for (int y = startY; y < endY; y++)
         {
@@ -554,6 +692,9 @@ public sealed class Atlas : IDisposable
         _glyphCursorX = _pinX;
         _glyphCursorY = _pinY;
         _glyphRowHeight = _pinRow;
+        _demandGlyphActive = false;
+        _demandGlyphUsed = false;
+        _dynFreeRectCount = 0;
         return true;
     }
 

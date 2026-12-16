@@ -75,6 +75,7 @@ public sealed class InputSnapshot
     public bool PastePressed;
     public bool CutPressed;
     public bool UndoPressed;
+    public bool RedoPressed;
     public bool CtrlAPressed;
     public bool SpacePressed;
     public bool UpPressedKey;
@@ -85,6 +86,7 @@ public sealed class InputSnapshot
     public int PreeditCursor;
 
     public Rect TextInputArea;
+    public int TextInputCursor;
 
     private InputEvent[] _events = new InputEvent[32];
     private int _eventCount;
@@ -251,6 +253,7 @@ public sealed class InputSnapshot
         PastePressed = false;
         CutPressed = false;
         UndoPressed = false;
+        RedoPressed = false;
         CtrlAPressed = false;
         SpacePressed = false;
         UpPressedKey = false;
@@ -306,12 +309,14 @@ public sealed class InputSnapshot
         PastePressed = other.PastePressed;
         CutPressed = other.CutPressed;
         UndoPressed = other.UndoPressed;
+        RedoPressed = other.RedoPressed;
         CtrlAPressed = other.CtrlAPressed;
         SpacePressed = other.SpacePressed;
         UpPressedKey = other.UpPressedKey;
         DownPressedKey = other.DownPressedKey;
 
         TextInputArea = other.TextInputArea;
+        TextInputCursor = other.TextInputCursor;
 
         _textInputLen = other._textInputLen;
         if (_textInputLen > 0)

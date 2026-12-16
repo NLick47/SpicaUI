@@ -101,6 +101,13 @@ internal sealed class ShadowBake
     {
         int blur = Math.Max(2, (int)(spread * dpi));
         int r = Math.Max(1, (int)(radius * dpi));
+        return CreatePixels(atlas, r, blur, dpi);
+    }
+
+    public static ShadowBake CreatePixels(Atlas atlas, int r, int blur, float dpi)
+    {
+        r = Math.Max(1, r);
+        blur = Math.Max(2, blur);
 
         // 角块要装下 blur 加整段圆角弧
         // 目标矩形按 spread 外扩后形状才落在调用方给的矩形上
@@ -165,9 +172,12 @@ public sealed class StyleAtlas : Spica.Runtime.IStyleAtlas, IDisposable
 
     private static readonly float[] SpreadLadder = { 2f, 4f, 6f, 8f, 12f, 16f, 20f, 24f, 32f, 40f };
 
+    private const int MaxExactShadows = 48;
     private readonly NineSlice?[] _fills;
     private readonly NineSlice?[] _borders;
     private readonly ShadowBake?[] _shadows;
+    private readonly System.Collections.Generic.Dictionary<int, ShadowBake> _exactShadows = new();
+    private long _exactShadowArea;
     private GlowBake? _glow;
     private AtlasRect _circle;
     private readonly AtlasRect[] _circles = new AtlasRect[MaxCirclePx + 1];
@@ -195,6 +205,8 @@ public sealed class StyleAtlas : Spica.Runtime.IStyleAtlas, IDisposable
             Array.Clear(_fills);
             Array.Clear(_borders);
             Array.Clear(_shadows);
+            _exactShadows.Clear();
+            _exactShadowArea = 0;
             Array.Clear(_circles);
             _circle = default;
         }
@@ -227,8 +239,34 @@ public sealed class StyleAtlas : Spica.Runtime.IStyleAtlas, IDisposable
         return (baked + borderWidth + 1f / _dpi) * radius / baked;
     }
 
-    public NineSlice Shadow(float radius, float spread)
+    public NineSlice Shadow(float radius, float spread) => Shadow(radius, spread, out _);
+
+    public NineSlice Shadow(float radius, float spread, out float expand)
     {
+        int rpx = Math.Max(1, (int)MathF.Round(radius * _dpi));
+        int bpx = Math.Max(2, (int)MathF.Round(spread * _dpi));
+        int key = (rpx << 16) | (bpx & 0xFFFF);
+        if (_exactShadows.TryGetValue(key, out var exact))
+        {
+            expand = bpx / _dpi;
+            return exact.Slice;
+        }
+
+        int size = (bpx + rpx + 1) * 2 + 2;
+        long area = (long)size * size;
+        long budget = Math.Max(65536L, _atlas.StyleAreaPixels / 4);
+        if (_exactShadows.Count < MaxExactShadows && _exactShadowArea + area <= budget)
+        {
+            var baked = ShadowBake.CreatePixels(_atlas, rpx, bpx, _dpi);
+            if (baked.Slice.IsValid)
+            {
+                _exactShadows[key] = baked;
+                _exactShadowArea += area;
+                expand = bpx / _dpi;
+                return baked.Slice;
+            }
+        }
+
         int idx = LadderIndex(radius);
         int sIdx = SpreadIndex(spread);
         int slot = idx * SpreadLadder.Length + sIdx;
@@ -238,11 +276,16 @@ public sealed class StyleAtlas : Spica.Runtime.IStyleAtlas, IDisposable
             bake = ShadowBake.Create(_atlas, RadiusLadder[idx], SpreadLadder[sIdx], _dpi);
             _shadows[slot] = bake;
         }
+        expand = SpreadLadder[sIdx];
         return bake.Slice;
     }
 
     // 阴影贴图量化过，外扩量要用量化值
-    public float ShadowSpread(float spread) => SpreadLadder[SpreadIndex(spread)];
+    public float ShadowSpread(float spread)
+    {
+        if (spread <= 0f) return 0f;
+        return Math.Max(2, (int)MathF.Round(spread * _dpi)) / _dpi;
+    }
 
     public AtlasRect Glow()
     {

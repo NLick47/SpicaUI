@@ -247,6 +247,67 @@ internal static partial class Program
             snapshot.Preedit.ToString());
         snapshot.ClearPreedit();
         Check("preedit cleared when input stops", snapshot.Preedit.IsEmpty);
+
+        // 撤销/重做历史与统一剪贴板
+        var history = new TextEditHistory();
+        string editValue = "ab";
+        history.Record(editValue, 2, 2);
+        editValue = "abc";
+        history.Record(editValue, 3, 3);
+        editValue = "abcd";
+        int caret = 4, anchor = 4;
+        Check("undo restores previous snapshot", history.Undo(ref editValue, ref caret, ref anchor)
+            && editValue == "abc" && caret == 3, $"{editValue}@{caret}");
+        Check("undo again restores first snapshot", history.Undo(ref editValue, ref caret, ref anchor)
+            && editValue == "ab" && !history.CanUndo);
+        Check("redo restores snapshot", history.Redo(ref editValue, ref caret, ref anchor)
+            && editValue == "abc" && history.CanRedo);
+        history.Record(editValue, caret, anchor);
+        Check("new edit clears redo stack", !history.CanRedo);
+
+        var clipboardCtx = new UiContext();
+        clipboardCtx.BeginFrame(0, 400, 300);
+        var clipboard = new FakeClipboardPlatform();
+        clipboardCtx.Platform = clipboard;
+        string clipText = "hello world";
+        clipboardCtx.CaretPos = 11;
+        clipboardCtx.SelectionStart = 6;
+        Check("copy selection uses unified clipboard",
+            TextEditing.CopySelection(clipboardCtx, clipText) && clipboard.Text == "world");
+        Check("cut selection copies and deletes",
+            TextEditing.CutSelection(clipboardCtx, ref clipText) && clipText == "hello " && clipboard.Text == "world",
+            clipText);
+        clipboard.Text = "X\r\nY";
+        clipText = "ab";
+        clipboardCtx.CaretPos = 1;
+        clipboardCtx.SelectionStart = 1;
+        string pasted = TextEditing.Paste(clipboardCtx, clipText);
+        Check("paste normalizes newlines", pasted == "aX\nYb", pasted);
+        clipboardCtx.CaretPos = 1;
+        clipboardCtx.SelectionStart = 1;
+        string pastedFlat = TextEditing.Paste(clipboardCtx, clipText, singleLine: true);
+        Check("single-line paste flattens newlines", pastedFlat == "aX Yb", pastedFlat);
+
+        var cursorSnapshot = new InputSnapshot { TextInputCursor = 7 };
+        var cursorCopy = new InputSnapshot();
+        cursorCopy.CopyFrom(cursorSnapshot);
+        Check("text input cursor copied with snapshot", cursorCopy.TextInputCursor == 7);
+    }
+
+    private sealed class FakeClipboardPlatform : IPlatformServices
+    {
+        public string Text = string.Empty;
+
+        public bool TryGetClipboardText(out string text)
+        {
+            text = Text;
+            return Text.Length > 0;
+        }
+
+        public void SetClipboardText(string text) => Text = text;
+        public void SetCursor(CursorShape shape) { }
+        public ColorScheme ColorScheme => ColorScheme.Unknown;
+        public bool ReduceMotion => false;
     }
 
     private static void FontFallbackChecks()

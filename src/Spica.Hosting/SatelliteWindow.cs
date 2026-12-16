@@ -27,6 +27,9 @@ public sealed class SatelliteOptions
     /// <summary>Atlas edge in pixels. Satellites draw text and icons only, so a small atlas is enough.</summary>
     public int AtlasSize { get; init; } = 1024;
 
+    /// <summary>Reserve an image region and expose an ImageStore (shares the host decode cache).</summary>
+    public bool Images { get; init; }
+
     public bool Borderless { get; init; } = true;
     public bool Transparent { get; init; }
     public bool AlwaysOnTop { get; init; }
@@ -56,6 +59,8 @@ public sealed class SatelliteWindow : IDisposable
     private bool _disposed;
 
     public UiContext Context { get; }
+
+    public ImageStore? ImageStore { get; }
 
     public bool IsDisposed => _disposed;
 
@@ -87,7 +92,8 @@ public sealed class SatelliteWindow : IDisposable
     public bool PointerInside => _native?.PointerInside ?? false;
 
     internal SatelliteWindow(SatelliteOptions options, ISatelliteApp app, bool headless, int scale,
-        IPlatformServices? platform, string frameworkGlyphs, bool animationsEnabled)
+        IPlatformServices? platform, string frameworkGlyphs, bool animationsEnabled,
+        ImageDecodeCache? decodeCache = null)
     {
         _app = app;
         _platform = platform;
@@ -122,6 +128,12 @@ public sealed class SatelliteWindow : IDisposable
         _backend = new SdlRenderBackend(_window.Renderer, logicalPresentation: true);
 #pragma warning restore CS0618
         _renderer = new GeometryRenderer(_backend, Math.Max(256, options.AtlasSize), _window.DpiScale);
+        if (options.Images)
+        {
+            int atlasSize = Math.Max(256, options.AtlasSize);
+            _renderer.Atlas.ReserveImages(atlasSize * 9 / 16);
+            ImageStore = new ImageStore(_renderer.Atlas, decodeCache: decodeCache);
+        }
 
         Context = new UiContext
         {
@@ -153,6 +165,7 @@ public sealed class SatelliteWindow : IDisposable
 
         var ctx = Context;
         ctx.BeginFrame(main.Now, _window.LogicalWidth, _window.LogicalHeight);
+        ImageStore?.BeginFrame(main.Index);
         ctx.Caps = _renderer.Caps;
         ctx.DpiScale = _window.DpiScale;
         _renderer.DpiScale = _window.DpiScale;
@@ -166,14 +179,21 @@ public sealed class SatelliteWindow : IDisposable
         if (!_visible) return;
         ctx.Theme = theme;
 
-        // 字形区满了：回收按需烘的字形，至少隔两秒一次
+        // 字形区满了：有按需字形块分配时只回收最旧的一批，旧式整块字形区才整体回卷
         if (_font is { } session && FontBaker.EvictRequested
-            && Environment.TickCount64 - _lastGlyphEvict > 2000)
+            && Environment.TickCount64 - _lastGlyphEvict > 250)
         {
             FontBaker.EvictRequested = false;
             _lastGlyphEvict = Environment.TickCount64;
-            session.RewindOnDemand();
-            _renderer.Atlas.RewindGlyphs();
+            if (_renderer.Atlas.DemandGlyphRegionActive)
+            {
+                session.EvictOnDemand(32);
+            }
+            else
+            {
+                session.RewindOnDemand();
+                _renderer.Atlas.RewindGlyphs();
+            }
         }
 
         _backend.BeginFrame(_transparent ? new Color(0, 0, 0, 0) : theme.Palette.Background);
@@ -225,6 +245,7 @@ public sealed class SatelliteWindow : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        ImageStore?.Dispose();
         _font?.Dispose();
         _renderer.Dispose();
         _window.Dispose();

@@ -116,7 +116,31 @@ public static class InputWidget
             ctx.CaretPos = Math.Clamp(ctx.CaretPos, 0, value.Length);
             ctx.SelectionStart = Math.Clamp(ctx.SelectionStart, 0, value.Length);
 
-            if (input.Preedit.IsEmpty)
+            string beforeValue = value;
+            int beforeCaret = ctx.CaretPos;
+            int beforeAnchor = ctx.SelectionStart;
+            bool historyApplied = false;
+            if (input.Preedit.IsEmpty && (input.UndoPressed || input.RedoPressed))
+            {
+                var history = TextEditing.History(ctx, wid);
+                int caret = ctx.CaretPos, anchor = ctx.SelectionStart;
+                string updated = value;
+                bool applied = input.RedoPressed
+                    ? history.Redo(ref updated, ref caret, ref anchor)
+                    : history.Undo(ref updated, ref caret, ref anchor);
+                if (applied)
+                {
+                    value = updated;
+                    ctx.CaretPos = Math.Clamp(caret, 0, value.Length);
+                    ctx.SelectionStart = Math.Clamp(anchor, 0, value.Length);
+                    ctx.InputGoalX = -1f;
+                    ctx.InputCaretLine = -1;
+                    ctx.CaretBlinkAt = ctx.Now;
+                    historyApplied = true;
+                }
+            }
+
+            if (!historyApplied && input.Preedit.IsEmpty)
             {
                 if (input.SelectAllPressed || input.CtrlAPressed) TextEditing.SelectAll(ctx, value);
 
@@ -131,24 +155,12 @@ public static class InputWidget
 
                 if ((input.CopyPressed || input.CutPressed) && !password)
                 {
-                    if (TextEditing.HasSelection(ctx))
-                    {
-                        int a = TextEditing.SelStart(ctx), b = TextEditing.SelEnd(ctx);
-                        ctx.Platform?.SetClipboardText(value[a..b]);
-                        if (input.CutPressed) value = TextEditing.DeleteSelection(ctx, value);
-                    }
+                    if (input.CutPressed) TextEditing.CutSelection(ctx, ref value);
+                    else TextEditing.CopySelection(ctx, value);
                 }
 
-                if (input.PastePressed && ctx.Platform is not null)
-                {
-                    if (ctx.Platform.TryGetClipboardText(out var clip) && clip.Length > 0)
-                    {
-                        ReadOnlySpan<char> paste = singleLine
-                            ? clip.Replace("\r", "").Replace("\n", " ")
-                            : NormalizeNewlines(ctx, clip);
-                        value = TextEditing.InsertAtCaret(ctx, value, paste);
-                    }
-                }
+                if (input.PastePressed)
+                    value = TextEditing.Paste(ctx, value, singleLine);
 
                 if (input.BackspacePressed)
                 {
@@ -216,7 +228,7 @@ public static class InputWidget
                 }
             }
 
-            if (!input.TextInput.IsEmpty)
+            if (!historyApplied && !input.TextInput.IsEmpty)
             {
                 var insert = input.TextInput;
                 if (singleLine)
@@ -243,6 +255,9 @@ public static class InputWidget
                     ctx.InputCaretLine = -1;
                 }
             }
+
+            if (!historyApplied && !ReferenceEquals(beforeValue, value))
+                TextEditing.History(ctx, wid).Record(beforeValue, beforeCaret, beforeAnchor);
         }
 
         // 组字文本先当成临时插入的正文排版：后面的字要让位，折行、滚动、光标都按它算
@@ -462,6 +477,7 @@ public static class InputWidget
         {
             input.TextInputArea = new Rect(drawArea.X + caretX, lineTop + caretLine * lineStep,
                 2f, lineStep);
+            input.TextInputCursor = Math.Clamp(caretIndex, 0, shown.Length);
         }
 
         if (focusRing && focused)

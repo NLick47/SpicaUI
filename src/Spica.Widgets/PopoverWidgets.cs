@@ -52,42 +52,13 @@ public readonly record struct PopoverResult(bool Visible, float Progress, bool D
 
 public static class PopoverWidgets
 {
-    private struct State
-    {
-        public TransitionState Transition;
-        public bool LastOpen;
-        public long LastFrame;
-    }
-
-    private static readonly ConditionalWeakTable<UiContext, Dictionary<int, State>> States = new();
-    private static readonly List<int> StaleKeys = new(16);
-
-    private static Dictionary<int, State> Table(UiContext ctx)
-        => States.GetValue(ctx, static _ => new Dictionary<int, State>());
-
-    private static void Sweep(UiContext ctx, Dictionary<int, State> table)
-    {
-        if (table.Count == 0) return;
-        var stale = StaleKeys;
-        stale.Clear();
-        foreach (var pair in table)
-        {
-            if (ctx.FrameIndex - pair.Value.LastFrame > 600) stale.Add(pair.Key);
-        }
-        for (int i = 0; i < stale.Count; i++) table.Remove(stale[i]);
-        stale.Clear();
-    }
-
     extension(ref Ui ui)
     {
         public PopoverResult Popover(int id, ref bool open, in Rect anchor,
             PopoverOptions options, PopoverContent content)
         {
             var ctx = ui.Context;
-            var table = Table(ctx);
-            if (table.Count >= 64 && ctx.FrameIndex % 300 == 0) Sweep(ctx, table);
-            ref var state = ref CollectionsMarshal.GetValueRefOrAddDefault(table, id, out _);
-            state.LastFrame = ctx.FrameIndex;
+            ref var state = ref ctx.OverlayHost.Slot(OverlaySlotKind.Popover, id);
 
             if (anchor.IsEmpty)
             {

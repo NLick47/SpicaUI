@@ -20,17 +20,19 @@ public static class MenuWidgets
             if (ctx.Input.RightPressed && ms.OpenedFrame != ctx.FrameIndex
                 && (ctx.HitClip is not { } clip || clip.Contains(ctx.Input.MouseX, ctx.Input.MouseY)))
             {
-                if (ms.OpenKey == wid) MenuCore.Close(ctx);
-                else MenuCore.Open(ctx, wid, ctx.Input.MouseX, ctx.Input.MouseY);
+                if (ctx.OverlayHost.IsMenuOpen(wid))
+                    ctx.OverlayHost.CloseMenu(ctx);
+                else
+                    ctx.OverlayHost.OpenMenu(ctx, wid, ctx.Input.MouseX, ctx.Input.MouseY);
             }
-            if (ms.OpenKey != wid)
+            if (!ctx.OverlayHost.IsMenuOpen(wid))
             {
                 ctx.Values.Set(wid, 0f);
                 return false;
             }
 
             ms.SeenFrame = ctx.FrameIndex;
-            return MenuCore.Draw(ref ui, wid, entries, ms.OpenX, ms.OpenY, 0, MenuCore.InputLevel(ms));
+            return MenuCore.Draw(ref ui, wid, entries, ms.OpenX, ms.OpenY, 0, ctx.OverlayHost.MenuInputLevel());
         }
 
         public void MenuBar(string id, ReadOnlySpan<MenuBarItem> items)
@@ -51,13 +53,13 @@ public static class MenuWidgets
                 int itemKey = barKey ^ (i * 6151);
                 // 菜单开着时菜单栏仍然可点，才能切换和收起
                 var st = Interaction.Update(ctx, itemKey, r, focusable: false, menuExempt: true);
-                bool open = ms.OpenKey == itemKey;
+                bool open = ctx.OverlayHost.IsMenuOpen(itemKey);
 
                 // 按下即响应：展开、收起、切换都在按下这一帧完成
                 if (st.Held && ctx.Input.LeftPressed)
                 {
-                    if (open) { MenuCore.Close(ctx); open = false; }
-                    else { MenuCore.Open(ctx, itemKey, r.X, r.Bottom); open = true; }
+                    if (open) { ctx.OverlayHost.CloseMenu(ctx); open = false; }
+                    else { ctx.OverlayHost.OpenMenu(ctx, itemKey, r.X, r.Bottom); open = true; }
                 }
 
                 if (st.Hovered || open)
@@ -76,7 +78,7 @@ public static class MenuWidgets
             {
                 ms.SeenFrame = ctx.FrameIndex;
                 MenuCore.Draw(ref ui, barKey ^ (openIndex * 6151), items[openIndex].Entries,
-                    openX, m.ControlHeight, 0, MenuCore.InputLevel(ms));
+                    openX, m.ControlHeight, 0, ctx.OverlayHost.MenuInputLevel());
             }
         }
     }
@@ -88,37 +90,7 @@ internal static class MenuCore
     // 悬停多久展开子菜单，免得鼠标扫过就闪一下
     private const double SubmenuDelay = 0.15;
 
-    internal static void Open(UiContext ctx, int key, float x, float y)
-    {
-        var ms = ctx.Menu;
-        int savedFocus = ms.OpenKey != 0 ? ms.SavedFocus : ctx.FocusedId;
-        ms.Close();
-        ms.OpenKey = key;
-        ms.OpenX = x;
-        ms.OpenY = y;
-        ms.OpenedFrame = ctx.FrameIndex;
-        // 菜单开着时键盘归菜单：先收走焦点，关的时候还回去
-        ms.SavedFocus = savedFocus;
-        ctx.FocusedId = 0;
-    }
-
-    internal static int InputLevel(MenuState ms)
-    {
-        int level = 0;
-        while (level < MenuState.MaxDepth - 1 && ms.Open[level] >= 0) level++;
-        return level;
-    }
-
-    internal static void Close(UiContext ctx)
-    {
-        var ms = ctx.Menu;
-        ms.Close();
-        if (ms.SavedFocus != 0)
-        {
-            ctx.FocusedId = ms.SavedFocus;
-            ms.SavedFocus = 0;
-        }
-    }
+    internal static void Close(UiContext ctx) => ctx.OverlayHost.CloseMenu(ctx);
 
     internal static bool Draw(ref Ui view, int key, ReadOnlyMemory<MenuEntry> entries,
         float x, float y, int level, int inputLevel)
@@ -139,7 +111,7 @@ internal static class MenuCore
 
         ref int selected = ref level == 0 ? ref ms.SelectedIndex : ref ms.Selected[level - 1];
 
-        if (ctx.Input.EscapePressed) { Close(ctx); return false; }
+        if (ctx.Input.EscapePressed) { ctx.OverlayHost.CloseMenu(ctx); return false; }
 
         ref var item = ref ctx.Overlays.Push();
         item.Kind = OverlayKind.Menu;
@@ -180,7 +152,7 @@ internal static class MenuCore
             else if (e.Enabled && e.Action is not null)
             {
                 e.Action();
-                Close(ctx);
+                ctx.OverlayHost.CloseMenu(ctx);
                 return true;
             }
         }
@@ -232,7 +204,7 @@ internal static class MenuCore
             if (e.Enabled && e.Submenu.IsEmpty)
             {
                 e.Action?.Invoke();
-                Close(ctx);
+                ctx.OverlayHost.CloseMenu(ctx);
                 return true;
             }
         }
@@ -241,7 +213,7 @@ internal static class MenuCore
         if (level == 0 && !consumed && ctx.Input.LeftPressed && ms.OpenedFrame != ctx.FrameIndex
             && !bounds.Contains(mx, my) && !InSubmenus(ms, mx, my))
         {
-            Close(ctx);
+            ctx.OverlayHost.CloseMenu(ctx);
             return false;
         }
 

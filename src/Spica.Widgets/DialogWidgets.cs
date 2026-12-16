@@ -41,42 +41,12 @@ public readonly record struct DialogResult(bool Visible, float Progress, bool Di
 
 public static class DialogWidgets
 {
-    private struct State
-    {
-        public TransitionState Transition;
-        public bool LastOpen;
-        public int SavedFocus;
-        public long LastFrame;
-    }
-
-    private static readonly ConditionalWeakTable<UiContext, Dictionary<int, State>> States = new();
-    private static readonly List<int> StaleKeys = new(16);
-
-    private static Dictionary<int, State> Table(UiContext ctx)
-        => States.GetValue(ctx, static _ => new Dictionary<int, State>());
-
-    private static void Sweep(UiContext ctx, Dictionary<int, State> table)
-    {
-        if (table.Count == 0) return;
-        var stale = StaleKeys;
-        stale.Clear();
-        foreach (var pair in table)
-        {
-            if (ctx.FrameIndex - pair.Value.LastFrame > 600) stale.Add(pair.Key);
-        }
-        for (int i = 0; i < stale.Count; i++) table.Remove(stale[i]);
-        stale.Clear();
-    }
-
     extension(ref Ui ui)
     {
         public DialogResult Dialog(int id, ref bool open, DialogOptions options, DialogContent content)
         {
             var ctx = ui.Context;
-            var table = Table(ctx);
-            if (table.Count >= 64 && ctx.FrameIndex % 300 == 0) Sweep(ctx, table);
-            ref var state = ref CollectionsMarshal.GetValueRefOrAddDefault(table, id, out _);
-            state.LastFrame = ctx.FrameIndex;
+            ref var state = ref ctx.OverlayHost.Slot(OverlaySlotKind.Dialog, id);
 
             bool wasOpen = state.LastOpen;
             bool dismissed = false;

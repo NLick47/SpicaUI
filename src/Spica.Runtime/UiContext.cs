@@ -38,6 +38,7 @@ public sealed class UiContext
     public float InputScrollY;
     public float InputGoalX;
     public int InputCaretLine = -1;
+    internal readonly Dictionary<int, TextEditHistory> TextHistories = new();
 
     internal Vertex[] Vertices;
     internal int VertexCount;
@@ -247,8 +248,10 @@ public sealed class UiContext
     public ColorAnimator Colors { get; } = new();
     private double _lastAnimatorSweep;
 
-    public OverlayQueue Overlays { get; } = new();
-    public ToastQueue Toasts { get; } = new();
+    public OverlayHost OverlayHost { get; } = new();
+
+    public OverlayQueue Overlays => OverlayHost.Queue;
+    public ToastQueue Toasts => OverlayHost.Toasts;
     public TextLayer TextRuns { get; } = new();
 
     public TextLayoutCache TextCache { get; } = new();
@@ -552,7 +555,7 @@ public sealed class UiContext
         ClipSpanCount = 0;
         _clipSpanOpen = false;
         FocusOrderCount = 0;
-        Overlays.Clear();
+        OverlayHost.ResetFrameContent();
         TextRuns.Clear();
         ClearDeferred();
         LayerAlpha = 1f;
@@ -560,16 +563,6 @@ public sealed class UiContext
         LayerOffsetX = 0f;
         LayerOffsetY = 0f;
         _idScopeDepth = 0;
-    }
-
-    private void CloseMenu()
-    {
-        Menu.Close();
-        if (Menu.SavedFocus != 0)
-        {
-            FocusedId = Menu.SavedFocus;
-            Menu.SavedFocus = 0;
-        }
     }
 
     public Rect CurrentClip => ClipDepth > 0 ? ClipStack[ClipDepth - 1] : default;
@@ -588,7 +581,7 @@ public sealed class UiContext
 
     public bool KeyboardNavActive { get; set; }
 
-    public MenuState Menu { get; } = new();
+    public MenuState Menu => OverlayHost.Menu;
 
     public int ComboOpenId;
 
@@ -621,8 +614,7 @@ public sealed class UiContext
         Now = now;
         PrevFocusedId = FocusedId;
         FrameIndex++;
-        // 拥有者这一帧没画（换了页面之类）或窗口失焦，菜单不该留着
-        if (Menu.OpenKey != 0 && (Menu.SeenFrame < FrameIndex - 1 || Input.FocusLost)) CloseMenu();
+        OverlayHost.BeginFrame(this);
         if (Now - _lastAnimatorSweep >= 5.0)
         {
             Anim.SweepExpired(Now, 10.0);
@@ -630,7 +622,6 @@ public sealed class UiContext
             Colors.SweepExpired(Now, 10.0);
             _lastAnimatorSweep = Now;
         }
-        Overlays.Clear();
         TextRuns.Clear();
         Probe.BeginFrame();
         Layout.BeginFrame();

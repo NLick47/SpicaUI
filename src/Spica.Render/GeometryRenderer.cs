@@ -16,8 +16,9 @@ public sealed unsafe class GeometryRenderer : IDisposable
     private int _indicesReady = 0;
 
     private int[] _bandIndices = new int[1 << 16];
-    private int _bandIndicesReady = 0;
+    private int _bandIndexCount = 0;
     private Vertex[] _bandVertices = new Vertex[1 << 15];
+    private int _bandVertexCount = 0;
 
     private static readonly bool FastClipBands =
         Environment.GetEnvironmentVariable("SPICA_CLIP_QUALITY") == "fast"
@@ -105,10 +106,14 @@ public sealed unsafe class GeometryRenderer : IDisposable
         {
             var span = spans[i];
             if (span.Start > cursor) Emit(verts, cursor, span.Start - cursor, default);
-            if (span.Radius > 0f)
-                EmitRounded(verts, span.Start, span.End - span.Start, span.Clip, span.Radius);
-            else
-                Emit(verts, span.Start, span.End - span.Start, span.Clip);
+            // 空裁剪交集表示整段不可见，不能当成没有裁剪而整块画出来
+            if (!span.Clip.IsEmpty)
+            {
+                if (span.Radius > 0f)
+                    EmitRounded(verts, span.Start, span.End - span.Start, span.Clip, span.Radius);
+                else
+                    Emit(verts, span.Start, span.End - span.Start, span.Clip);
+            }
             cursor = span.End;
         }
         if (cursor < vcount) Emit(verts, cursor, vcount - cursor, default);
@@ -168,7 +173,8 @@ public sealed unsafe class GeometryRenderer : IDisposable
             return;
         }
 
-        // 中间竖直段 2 像素一条，两端弧线接近水平收到 1 像素
+        // 横带只决定圆角轮廓，裁剪在 CPU 上做，所有带合并成一次提交
+        // 否则每带一次 DrawGeometry，大圆角会拆出大量 draw call
         // SPICA_CLIP_QUALITY=fast 退回粗带
         // 带的边界落在整数逻辑像素，否则半透明重叠处会出现细横纹
         // 缩进取带的中线，弧线上下误差对半分
@@ -178,8 +184,11 @@ public sealed unsafe class GeometryRenderer : IDisposable
         float midBottom = MathF.Round(clip.Bottom - r);
         float bottom = MathF.Ceiling(clip.Bottom);
 
+        _bandVertexCount = 0;
+        _bandIndexCount = 0;
+
         var mid = new Rect(clip.X, midTop, clip.W, MathF.Max(0f, midBottom - midTop));
-        EmitBand(verts, start, count, mid);
+        AppendBand(verts, start, count, mid);
 
         float next = top;
         for (float y = top; y < midTop; y = next)
@@ -190,7 +199,7 @@ public sealed unsafe class GeometryRenderer : IDisposable
             float v = MathF.Min(1f, MathF.Abs((y + next) * 0.5f - cy) / r);
             float dx = r - r * MathF.Sqrt(MathF.Max(0f, 1f - v * v));
             var band = new Rect(clip.X + dx, y, MathF.Max(0f, clip.W - dx * 2f), next - y);
-            EmitBand(verts, start, count, band);
+            AppendBand(verts, start, count, band);
         }
 
         float prev = bottom;
@@ -202,7 +211,30 @@ public sealed unsafe class GeometryRenderer : IDisposable
             float v = MathF.Min(1f, MathF.Abs((prev + y) * 0.5f - cy) / r);
             float dx = r - r * MathF.Sqrt(MathF.Max(0f, 1f - v * v));
             var band = new Rect(clip.X + dx, prev, MathF.Max(0f, clip.W - dx * 2f), y - prev);
-            EmitBand(verts, start, count, band);
+            AppendBand(verts, start, count, band);
+        }
+
+        if (_bandVertexCount == 0) return;
+
+        var overall = clip;
+        if (!ClampToViewport(ref overall)) return;
+        bool ok = _backend.DrawGeometry(
+            _atlas.Texture,
+            _bandVertices.AsSpan(0, _bandVertexCount),
+            _bandIndices.AsSpan(0, _bandIndexCount),
+            overall);
+
+        DrawCallsThisFrame++;
+        if (_diag is { } diag)
+            diag.DrawCalls = DrawCallsThisFrame;
+        if (!ok)
+        {
+            LastOk = false;
+            if (!_reportedError)
+            {
+                _reportedError = true;
+                Console.WriteLine($"[Render] DrawGeometry failed: {_backend.LastError}");
+            }
         }
     }
 
@@ -273,7 +305,7 @@ public sealed unsafe class GeometryRenderer : IDisposable
         return maxDistSq > r2;
     }
 
-    private void EmitBand(ReadOnlySpan<Vertex> verts, int start, int count, in Rect band)
+    private void AppendBand(ReadOnlySpan<Vertex> verts, int start, int count, in Rect band)
     {
         if (band.W <= 0f || band.H <= 0f) return;
         if (start < 0 || count <= 0 || start + count > verts.Length) return;
@@ -281,44 +313,87 @@ public sealed unsafe class GeometryRenderer : IDisposable
         var clipped = band;
         if (!ClampToViewport(ref clipped)) return;
 
+        // 和原 scissor 一样按像素取整，保证边缘覆盖与之前一致
+        float x0 = MathF.Floor(clipped.X), y0 = MathF.Floor(clipped.Y);
+        float x1 = MathF.Ceiling(clipped.Right), y1 = MathF.Ceiling(clipped.Bottom);
+        if (x1 <= x0 || y1 <= y0) return;
+
         int quads = count / 4;
         if (quads == 0) return;
 
-        EnsureBandCapacity(quads);
+        Span<Vertex> poly = stackalloc Vertex[12];
+        Span<Vertex> tmp = stackalloc Vertex[12];
 
-        int used = 0;
         for (int q = 0; q < quads; q++)
         {
             int vi = start + q * 4;
             if (!QuadIntersects(verts, vi, in band)) continue;
 
-            _bandVertices[used * 4 + 0] = verts[vi + 0];
-            _bandVertices[used * 4 + 1] = verts[vi + 1];
-            _bandVertices[used * 4 + 2] = verts[vi + 2];
-            _bandVertices[used * 4 + 3] = verts[vi + 3];
+            poly[0] = verts[vi + 0];
+            poly[1] = verts[vi + 1];
+            poly[2] = verts[vi + 2];
+            poly[3] = verts[vi + 3];
+            int n = 4;
 
-            used++;
-        }
-        if (used == 0) return;
+            n = ClipPlane(poly, tmp, n, 0, x0, keepGreater: true);
+            if (n < 3) continue;
+            n = ClipPlane(tmp, poly, n, 0, x1, keepGreater: false);
+            if (n < 3) continue;
+            n = ClipPlane(poly, tmp, n, 1, y0, keepGreater: true);
+            if (n < 3) continue;
+            n = ClipPlane(tmp, poly, n, 1, y1, keepGreater: false);
+            if (n < 3) continue;
 
-        bool ok = _backend.DrawGeometry(
-            _atlas.Texture,
-            _bandVertices.AsSpan(0, used * 4),
-            _bandIndices.AsSpan(0, used * 6),
-            clipped);
+            EnsureBandVertexCapacity(_bandVertexCount + n);
+            int baseVertex = _bandVertexCount;
+            for (int i = 0; i < n; i++) _bandVertices[baseVertex + i] = poly[i];
+            _bandVertexCount += n;
 
-        DrawCallsThisFrame++;
-        if (_diag is { } diag)
-            diag.DrawCalls = DrawCallsThisFrame;
-        if (!ok)
-        {
-            LastOk = false;
-            if (!_reportedError)
+            EnsureBandIndexCapacity(_bandIndexCount + (n - 2) * 3);
+            for (int i = 1; i < n - 1; i++)
             {
-                _reportedError = true;
-                Console.WriteLine($"[Render] DrawGeometry failed: {_backend.LastError}");
+                _bandIndices[_bandIndexCount++] = baseVertex;
+                _bandIndices[_bandIndexCount++] = baseVertex + i;
+                _bandIndices[_bandIndexCount++] = baseVertex + i + 1;
             }
         }
+    }
+
+    private static int ClipPlane(ReadOnlySpan<Vertex> src, Span<Vertex> dst, int count,
+        int axis, float bound, bool keepGreater)
+    {
+        int outCount = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var a = src[i];
+            var b = src[i + 1 == count ? 0 : i + 1];
+            float av = axis == 0 ? a.X : a.Y;
+            float bv = axis == 0 ? b.X : b.Y;
+            bool aIn = keepGreater ? av >= bound : av <= bound;
+            bool bIn = keepGreater ? bv >= bound : bv <= bound;
+            if (aIn) dst[outCount++] = a;
+            if (aIn != bIn)
+            {
+                float t = (bound - av) / (bv - av);
+                dst[outCount++] = LerpVertex(in a, in b, t);
+            }
+        }
+        return outCount;
+    }
+
+    private static Vertex LerpVertex(in Vertex a, in Vertex b, float t)
+    {
+        return new Vertex
+        {
+            X = a.X + (b.X - a.X) * t,
+            Y = a.Y + (b.Y - a.Y) * t,
+            R = a.R + (b.R - a.R) * t,
+            G = a.G + (b.G - a.G) * t,
+            B = a.B + (b.B - a.B) * t,
+            A = a.A + (b.A - a.A) * t,
+            U = a.U + (b.U - a.U) * t,
+            V = a.V + (b.V - a.V) * t,
+        };
     }
 
     private static bool QuadIntersects(ReadOnlySpan<Vertex> verts, int vi, in Rect band)
@@ -351,24 +426,20 @@ public sealed unsafe class GeometryRenderer : IDisposable
         FillIndices(_indices, ref _indicesReady, quads);
     }
 
-    private void EnsureBandCapacity(int quads)
+    private void EnsureBandVertexCapacity(int needed)
     {
-        int neededIdx = quads * 6;
-        if (neededIdx > _bandIndices.Length)
-        {
-            int newSize = _bandIndices.Length;
-            while (newSize < neededIdx) newSize *= 2;
-            Array.Resize(ref _bandIndices, newSize);
-        }
+        if (needed <= _bandVertices.Length) return;
+        int newSize = _bandVertices.Length;
+        while (newSize < needed) newSize *= 2;
+        Array.Resize(ref _bandVertices, newSize);
+    }
 
-        int neededVtx = quads * 4;
-        if (neededVtx > _bandVertices.Length)
-        {
-            int newSize = _bandVertices.Length;
-            while (newSize < neededVtx) newSize *= 2;
-            Array.Resize(ref _bandVertices, newSize);
-        }
-        FillIndices(_bandIndices, ref _bandIndicesReady, quads);
+    private void EnsureBandIndexCapacity(int needed)
+    {
+        if (needed <= _bandIndices.Length) return;
+        int newSize = _bandIndices.Length;
+        while (newSize < needed) newSize *= 2;
+        Array.Resize(ref _bandIndices, newSize);
     }
 
     private static void FillIndices(int[] indices, ref int ready, int quads)

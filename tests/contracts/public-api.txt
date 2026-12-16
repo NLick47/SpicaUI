@@ -32,7 +32,8 @@ C Spica.Render.BackdropBlur(Spica.Render.Atlas, Spica.Abstractions.IRenderBacken
 C Spica.Render.GeometryRenderer(Spica.Abstractions.IRenderBackend, System.Int32, System.Single)
 C Spica.Render.IconAtlas(Spica.Render.Atlas)
 C Spica.Render.ImageAtlas(Spica.Render.Atlas)
-C Spica.Render.ImageStore(Spica.Render.Atlas, System.Int32, System.Boolean)
+C Spica.Render.ImageDecodeCache(System.Int32)
+C Spica.Render.ImageStore(Spica.Render.Atlas, System.Int32, System.Boolean, Spica.Render.ImageDecodeCache)
 C Spica.Render.ImageVariant(System.String, System.Int32, System.Int32)
 C Spica.Render.Sdl.SdlRenderBackend(System.IntPtr, System.Boolean)
 C Spica.Render.StyleAtlas(Spica.Render.Atlas, System.Single)
@@ -53,12 +54,15 @@ C Spica.Runtime.MenuEntry(System.String, System.Action, System.Boolean, System.B
 C Spica.Runtime.MenuState()
 C Spica.Runtime.NullPlatformServices()
 C Spica.Runtime.NullWindowChrome()
+C Spica.Runtime.OverlayHost()
 C Spica.Runtime.OverlayQueue()
 C Spica.Runtime.PriorityScope(Spica.Runtime.UiContext, System.Int32)
 C Spica.Runtime.RectRegistry()
 C Spica.Runtime.RichRun(System.String, Spica.Abstractions.TextStyle, System.Action)
 C Spica.Runtime.ShapedGlyph(System.Int32, System.Int32, System.Single, System.Single, System.Single)
 C Spica.Runtime.TextBuffer(Spica.Runtime.UiContext, System.Int32)
+C Spica.Runtime.TextEditHistory()
+C Spica.Runtime.TextEditSnapshot(System.String, System.Int32, System.Int32)
 C Spica.Runtime.TextHandler(System.Int32, System.Int32, ref Spica.Runtime.Ui, out System.Boolean)
 C Spica.Runtime.TextLayer()
 C Spica.Runtime.TextLayoutCache()
@@ -85,8 +89,12 @@ C Spica.Widgets.HeaderStyle(System.Single, System.Single, System.Single, System.
 C Spica.Widgets.PillStyle(in Spica.Abstractions.TextStyle, in Spica.Abstractions.BoxStyle, System.Single, System.Single)
 C Spica.Widgets.PopoverContent(System.Object, System.IntPtr)
 C Spica.Widgets.PopoverResult(System.Boolean, System.Single, System.Boolean)
+C Spica.Widgets.ReorderRowRenderer(System.Object, System.IntPtr)
+C Spica.Widgets.ReorderableListView()
 C Spica.Widgets.TableRowRenderer(System.Object, System.IntPtr)
 C Spica.Widgets.TableView()
+C Spica.Widgets.VirtualListView()
+C Spica.Widgets.VirtualRowRenderer(System.Object, System.IntPtr)
 C Spica.Widgets.VirtualWindow(System.Int32, System.Int32)
 F Spica.Abstractions.AtlasRect.H : System.Int32
 F Spica.Abstractions.AtlasRect.U0 : System.Single
@@ -292,6 +300,7 @@ F Spica.Hosting.InputBits.MiddlePressed : System.Int32
 F Spica.Hosting.InputBits.MiddleReleased : System.Int32
 F Spica.Hosting.InputBits.PastePressed : System.Int32
 F Spica.Hosting.InputBits.PrimaryDown : System.Int32
+F Spica.Hosting.InputBits.RedoPressed : System.Int32
 F Spica.Hosting.InputBits.RightDown : System.Int32
 F Spica.Hosting.InputBits.RightPressed : System.Int32
 F Spica.Hosting.InputBits.RightPressedKey : System.Int32
@@ -484,6 +493,7 @@ F Spica.Runtime.InputSnapshot.MouseY : System.Single
 F Spica.Runtime.InputSnapshot.PastePressed : System.Boolean
 F Spica.Runtime.InputSnapshot.PreeditCursor : System.Int32
 F Spica.Runtime.InputSnapshot.PrimaryDown : System.Boolean
+F Spica.Runtime.InputSnapshot.RedoPressed : System.Boolean
 F Spica.Runtime.InputSnapshot.RightDown : System.Boolean
 F Spica.Runtime.InputSnapshot.RightPressed : System.Boolean
 F Spica.Runtime.InputSnapshot.RightPressedKey : System.Boolean
@@ -492,6 +502,7 @@ F Spica.Runtime.InputSnapshot.ShiftDown : System.Boolean
 F Spica.Runtime.InputSnapshot.SpacePressed : System.Boolean
 F Spica.Runtime.InputSnapshot.TabPressed : System.Boolean
 F Spica.Runtime.InputSnapshot.TextInputArea : Spica.Abstractions.Rect
+F Spica.Runtime.InputSnapshot.TextInputCursor : System.Int32
 F Spica.Runtime.InputSnapshot.UndoPressed : System.Boolean
 F Spica.Runtime.InputSnapshot.UpPressedKey : System.Boolean
 F Spica.Runtime.InputSnapshot.WheelNotches : System.Single
@@ -636,6 +647,15 @@ F Spica.Runtime.OverlayKind.Popup : Spica.Runtime.OverlayKind
 F Spica.Runtime.OverlayKind.Toast : Spica.Runtime.OverlayKind
 F Spica.Runtime.OverlayKind.Tooltip : Spica.Runtime.OverlayKind
 F Spica.Runtime.OverlayKind.value__ : System.Int32
+F Spica.Runtime.OverlaySlotKind.Dialog : Spica.Runtime.OverlaySlotKind
+F Spica.Runtime.OverlaySlotKind.Popover : Spica.Runtime.OverlaySlotKind
+F Spica.Runtime.OverlaySlotKind.PopupMenu : Spica.Runtime.OverlaySlotKind
+F Spica.Runtime.OverlaySlotKind.value__ : System.Int32
+F Spica.Runtime.OverlaySlotState.LastFrame : System.Int64
+F Spica.Runtime.OverlaySlotState.LastOpen : System.Boolean
+F Spica.Runtime.OverlaySlotState.Payload : System.Object
+F Spica.Runtime.OverlaySlotState.SavedFocus : System.Int32
+F Spica.Runtime.OverlaySlotState.Transition : Spica.Runtime.TransitionState
 F Spica.Runtime.PopoverAlign.Center : Spica.Runtime.PopoverAlign
 F Spica.Runtime.PopoverAlign.End : Spica.Runtime.PopoverAlign
 F Spica.Runtime.PopoverAlign.Start : Spica.Runtime.PopoverAlign
@@ -762,6 +782,16 @@ F Spica.Widgets.PillStyle.Box : Spica.Abstractions.BoxStyle
 F Spica.Widgets.PillStyle.Height : System.Single
 F Spica.Widgets.PillStyle.PadX : System.Single
 F Spica.Widgets.PillStyle.Text : Spica.Abstractions.TextStyle
+F Spica.Widgets.ReorderRowInfo.Dragging : System.Boolean
+F Spica.Widgets.ReorderRowInfo.Focused : System.Boolean
+F Spica.Widgets.ReorderRowInfo.HoverT : System.Single
+F Spica.Widgets.ReorderRowInfo.Hovered : System.Boolean
+F Spica.Widgets.ReorderRowInfo.Index : System.Int32
+F Spica.Widgets.ReorderRowInfo.PressT : System.Single
+F Spica.Widgets.ReorderRowInfo.Rect : Spica.Abstractions.Rect
+F Spica.Widgets.ReorderRowInfo.RowId : System.Int32
+F Spica.Widgets.ReorderRowInfo.Selected : System.Boolean
+F Spica.Widgets.ReorderableListView.Scroll : Spica.Abstractions.ScrollState
 F Spica.Widgets.SurfaceLevel.Base : Spica.Widgets.SurfaceLevel
 F Spica.Widgets.SurfaceLevel.Overlay : Spica.Widgets.SurfaceLevel
 F Spica.Widgets.SurfaceLevel.Raised : Spica.Widgets.SurfaceLevel
@@ -770,6 +800,16 @@ F Spica.Widgets.SurfaceLevel.value__ : System.Int32
 F Spica.Widgets.TableView.Scroll : Spica.Abstractions.ScrollState
 F Spica.Widgets.TitleBarScope.Bounds : Spica.Abstractions.Rect
 F Spica.Widgets.TitleBarScope.CaptionBounds : Spica.Abstractions.Rect
+F Spica.Widgets.VirtualListView.Scroll : Spica.Abstractions.ScrollState
+F Spica.Widgets.VirtualRowInfo.DoubleClicked : System.Boolean
+F Spica.Widgets.VirtualRowInfo.Focused : System.Boolean
+F Spica.Widgets.VirtualRowInfo.HoverT : System.Single
+F Spica.Widgets.VirtualRowInfo.Hovered : System.Boolean
+F Spica.Widgets.VirtualRowInfo.Index : System.Int32
+F Spica.Widgets.VirtualRowInfo.PressT : System.Single
+F Spica.Widgets.VirtualRowInfo.Rect : Spica.Abstractions.Rect
+F Spica.Widgets.VirtualRowInfo.RowId : System.Int32
+F Spica.Widgets.VirtualRowInfo.Selected : System.Boolean
 M Spica.Abstractions.AmbientTokens.Equals(Spica.Abstractions.AmbientTokens) -> System.Boolean
 M Spica.Abstractions.AmbientTokens.Equals(System.Object) -> System.Boolean
 M Spica.Abstractions.AmbientTokens.GetHashCode() -> System.Int32
@@ -1267,6 +1307,7 @@ M Spica.Render.Atlas.Blit(in Spica.Abstractions.AtlasRect, System.ReadOnlySpan<S
 M Spica.Render.Atlas.Dispose() -> System.Void
 M Spica.Render.Atlas.DumpAlpha(System.Int32, System.Int32, System.Int32, System.Int32) -> System.Void
 M Spica.Render.Atlas.FillSolid(in Spica.Abstractions.AtlasRect, System.Byte, System.Byte, System.Byte, System.Byte) -> System.Void
+M Spica.Render.Atlas.FreeGlyph(in Spica.Abstractions.AtlasRect) -> System.Void
 M Spica.Render.Atlas.MarkGlyphEpoch() -> System.Void
 M Spica.Render.Atlas.PinGlyphs() -> System.Void
 M Spica.Render.Atlas.ReserveIcons(System.Int32) -> System.Boolean
@@ -1275,6 +1316,7 @@ M Spica.Render.Atlas.ReserveStyle(System.Int32) -> System.Boolean
 M Spica.Render.Atlas.RewindGlyphs() -> System.Boolean
 M Spica.Render.Atlas.RewindImages() -> System.Void
 M Spica.Render.Atlas.TryAllocate(System.Int32, System.Int32, out Spica.Abstractions.AtlasRect) -> System.Boolean
+M Spica.Render.Atlas.TryAllocateGlyph(System.Int32, System.Int32, out Spica.Abstractions.AtlasRect) -> System.Boolean
 M Spica.Render.Atlas.TryAllocateIcon(System.Int32, System.Int32, out Spica.Abstractions.AtlasRect) -> System.Boolean
 M Spica.Render.Atlas.TryAllocateImage(System.Int32, System.Int32, out Spica.Abstractions.AtlasRect) -> System.Boolean
 M Spica.Render.Atlas.TryAllocateStyle(System.Int32, System.Int32, out Spica.Abstractions.AtlasRect) -> System.Boolean
@@ -1293,6 +1335,7 @@ M Spica.Render.ImageAtlas.LoadRounded(System.String, Spica.Render.PngImage, Syst
 M Spica.Render.ImageAtlas.LoadRounded(System.String, System.String, System.Single) -> System.Nullable<Spica.Abstractions.AtlasRect>
 M Spica.Render.ImageAtlas.Rewind() -> System.Void
 M Spica.Render.ImageAtlas.RoundedRatio(System.String) -> System.Single
+M Spica.Render.ImageDecodeCache.Clear() -> System.Void
 M Spica.Render.ImageHandle.Equals(Spica.Render.ImageHandle) -> System.Boolean
 M Spica.Render.ImageHandle.Equals(System.Object) -> System.Boolean
 M Spica.Render.ImageHandle.GetHashCode() -> System.Int32
@@ -1342,6 +1385,7 @@ M Spica.Render.StyleAtlas.Glow() -> Spica.Abstractions.AtlasRect
 M Spica.Render.StyleAtlas.RoundedBorder(System.Single, System.Single) -> Spica.Abstractions.NineSlice
 M Spica.Render.StyleAtlas.RoundedFill(System.Single, System.Single) -> Spica.Abstractions.NineSlice
 M Spica.Render.StyleAtlas.Shadow(System.Single, System.Single) -> Spica.Abstractions.NineSlice
+M Spica.Render.StyleAtlas.Shadow(System.Single, System.Single, out System.Single) -> Spica.Abstractions.NineSlice
 M Spica.Render.StyleAtlas.ShadowSpread(System.Single) -> System.Single
 M Spica.Runtime.ActionGroupScope.Dispose() -> System.Void
 M Spica.Runtime.ClipScope.Dispose() -> System.Void
@@ -1387,6 +1431,7 @@ M Spica.Runtime.IStyleAtlas.Glow() -> Spica.Abstractions.AtlasRect
 M Spica.Runtime.IStyleAtlas.RoundedBorder(System.Single, System.Single) -> Spica.Abstractions.NineSlice
 M Spica.Runtime.IStyleAtlas.RoundedFill(System.Single, System.Single) -> Spica.Abstractions.NineSlice
 M Spica.Runtime.IStyleAtlas.Shadow(System.Single, System.Single) -> Spica.Abstractions.NineSlice
+M Spica.Runtime.IStyleAtlas.Shadow(System.Single, System.Single, out System.Single) -> Spica.Abstractions.NineSlice
 M Spica.Runtime.IStyleAtlas.ShadowSpread(System.Single) -> System.Single
 M Spica.Runtime.ITextShaper.Measure(System.ReadOnlySpan<System.Char>, in Spica.Runtime.TextShapeRequest) -> System.Single
 M Spica.Runtime.ITextShaper.Shape(System.ReadOnlySpan<System.Char>, in Spica.Runtime.TextShapeRequest, System.Span<Spica.Runtime.ShapedGlyph>) -> System.Int32
@@ -1484,6 +1529,13 @@ M Spica.Runtime.NumberWidgets.TextNumber(ref Spica.Runtime.Ui, System.Int64, in 
 M Spica.Runtime.NumberWidgets.TextPercent(ref Spica.Runtime.Ui, System.Single, in Spica.Abstractions.Rect, Spica.Abstractions.TextStyle) -> System.Void
 M Spica.Runtime.NumberWidgets.TextTime(ref Spica.Runtime.Ui, System.Single, in Spica.Abstractions.Rect, Spica.Abstractions.TextStyle) -> System.Void
 M Spica.Runtime.OpacityScope.Dispose() -> System.Void
+M Spica.Runtime.OverlayHost.BeginFrame(Spica.Runtime.UiContext) -> System.Void
+M Spica.Runtime.OverlayHost.CloseMenu(Spica.Runtime.UiContext) -> System.Void
+M Spica.Runtime.OverlayHost.IsMenuOpen(System.Int32) -> System.Boolean
+M Spica.Runtime.OverlayHost.MenuInputLevel() -> System.Int32
+M Spica.Runtime.OverlayHost.OpenMenu(Spica.Runtime.UiContext, System.Int32, System.Single, System.Single) -> System.Void
+M Spica.Runtime.OverlayHost.ResetFrameContent() -> System.Void
+M Spica.Runtime.OverlayHost.Slot(Spica.Runtime.OverlaySlotKind, System.Int32) -> Spica.Runtime.OverlaySlotState&
 M Spica.Runtime.OverlayQueue.Clear() -> System.Void
 M Spica.Runtime.OverlayQueue.Push() -> Spica.Runtime.OverlayItem&
 M Spica.Runtime.PopoverLayout.Place(in Spica.Abstractions.Rect, System.Single, System.Single, in Spica.Abstractions.Rect, Spica.Runtime.PopoverSide, Spica.Runtime.PopoverAlign, System.Single, System.Single) -> Spica.Abstractions.Rect
@@ -1554,14 +1606,23 @@ M Spica.Runtime.TextBuffer.Append(System.Single) -> System.Void
 M Spica.Runtime.TextBuffer.Append(System.String) -> System.Void
 M Spica.Runtime.TextBuffer.AppendFormatted(T, System.String) -> System.Void
 M Spica.Runtime.TextBuffer.Clear() -> System.Void
+M Spica.Runtime.TextEditHistory.Record(System.String, System.Int32, System.Int32) -> System.Void
+M Spica.Runtime.TextEditHistory.Redo(ref System.String, ref System.Int32, ref System.Int32) -> System.Boolean
+M Spica.Runtime.TextEditHistory.Reset() -> System.Void
+M Spica.Runtime.TextEditHistory.Undo(ref System.String, ref System.Int32, ref System.Int32) -> System.Boolean
 M Spica.Runtime.TextEditing.ClearSelection(Spica.Runtime.UiContext) -> System.Void
+M Spica.Runtime.TextEditing.CopySelection(Spica.Runtime.UiContext, System.ReadOnlySpan<System.Char>) -> System.Boolean
+M Spica.Runtime.TextEditing.CopyToClipboard(Spica.Runtime.UiContext, System.ReadOnlySpan<System.Char>) -> System.Boolean
+M Spica.Runtime.TextEditing.CutSelection(Spica.Runtime.UiContext, ref System.String) -> System.Boolean
 M Spica.Runtime.TextEditing.DeleteSelection(Spica.Runtime.UiContext, System.String) -> System.String
 M Spica.Runtime.TextEditing.HasSelection(Spica.Runtime.UiContext) -> System.Boolean
+M Spica.Runtime.TextEditing.History(Spica.Runtime.UiContext, System.Int32) -> Spica.Runtime.TextEditHistory
 M Spica.Runtime.TextEditing.IndexAtX(Spica.Abstractions.GlyphTable, System.ReadOnlySpan<System.Char>, System.Single) -> System.Int32
 M Spica.Runtime.TextEditing.InsertAtCaret(Spica.Runtime.UiContext, System.String, System.ReadOnlySpan<System.Char>) -> System.String
 M Spica.Runtime.TextEditing.LineCol(System.ReadOnlySpan<System.Char>, System.Int32, out System.Int32, out System.Int32) -> System.Void
 M Spica.Runtime.TextEditing.LineEnd(System.ReadOnlySpan<System.Char>, System.Int32) -> System.Int32
 M Spica.Runtime.TextEditing.LineStart(System.ReadOnlySpan<System.Char>, System.Int32) -> System.Int32
+M Spica.Runtime.TextEditing.Paste(Spica.Runtime.UiContext, System.String, System.Boolean) -> System.String
 M Spica.Runtime.TextEditing.SelEnd(Spica.Runtime.UiContext) -> System.Int32
 M Spica.Runtime.TextEditing.SelStart(Spica.Runtime.UiContext) -> System.Int32
 M Spica.Runtime.TextEditing.SelectAll(Spica.Runtime.UiContext, System.String) -> System.Void
@@ -1746,6 +1807,7 @@ M Spica.Text.FontBaker.BakeText(System.ReadOnlySpan<System.Char>) -> System.Void
 M Spica.Text.FontBaker.CreateSibling(Spica.Render.Atlas, System.String, System.Single, System.ReadOnlySpan<System.Char>, System.Int32, System.Int32) -> Spica.Text.FontBaker
 M Spica.Text.FontBaker.Dispose() -> System.Void
 M Spica.Text.FontBaker.EnableOnDemand() -> System.Void
+M Spica.Text.FontBaker.EvictDemand(System.Int32) -> System.Int32
 M Spica.Text.FontBaker.MarkStartup() -> System.Void
 M Spica.Text.FontBaker.RewindOnDemand() -> System.Void
 M Spica.Text.FontBakery.Bake(System.Single, System.Boolean) -> Spica.Abstractions.GlyphTable
@@ -1753,6 +1815,7 @@ M Spica.Text.FontBakery.Bake(System.Single, System.ReadOnlySpan<System.Char>) ->
 M Spica.Text.FontBakery.BakeAscii(System.Single) -> System.Boolean
 M Spica.Text.FontBakery.BakeFallback(System.String, System.Single, System.Boolean) -> Spica.Abstractions.GlyphTable
 M Spica.Text.FontBakery.Dispose() -> System.Void
+M Spica.Text.FontBakery.EvictDemand(System.Int32) -> System.Int32
 M Spica.Text.FontBakery.MarkStartup() -> System.Void
 M Spica.Text.FontBakery.RewindOnDemand() -> System.Void
 M Spica.Text.FontLocator.Resolve() -> System.String
@@ -1960,6 +2023,15 @@ M Spica.Widgets.PopupMenuOptions.ToString() -> System.String
 M Spica.Widgets.PopupMenuOptions.op_Equality(Spica.Widgets.PopupMenuOptions, Spica.Widgets.PopupMenuOptions) -> System.Boolean
 M Spica.Widgets.PopupMenuOptions.op_Inequality(Spica.Widgets.PopupMenuOptions, Spica.Widgets.PopupMenuOptions) -> System.Boolean
 M Spica.Widgets.PopupMenuWidgets.PopupMenu(ref Spica.Runtime.Ui, System.Int32, ref System.Boolean, in Spica.Abstractions.Rect, System.ReadOnlyMemory<Spica.Runtime.MenuEntry>, Spica.Widgets.PopupMenuOptions) -> Spica.Widgets.PopoverResult
+M Spica.Widgets.ReorderRowRenderer.BeginInvoke(ref Spica.Runtime.Ui, in Spica.Widgets.ReorderRowInfo, System.AsyncCallback, System.Object) -> System.IAsyncResult
+M Spica.Widgets.ReorderRowRenderer.EndInvoke(ref Spica.Runtime.Ui, in Spica.Widgets.ReorderRowInfo, System.IAsyncResult) -> System.Void
+M Spica.Widgets.ReorderRowRenderer.Invoke(ref Spica.Runtime.Ui, in Spica.Widgets.ReorderRowInfo) -> System.Void
+M Spica.Widgets.ReorderableListView.EnsureVisible(System.Int32) -> System.Void
+M Spica.Widgets.ReorderableListView.EnsureVisible(System.Int32, System.Single) -> System.Void
+M Spica.Widgets.ReorderableListView.ScrollTo(System.Int32) -> System.Void
+M Spica.Widgets.ReorderableListView.ScrollTo(System.Int32, System.Single) -> System.Void
+M Spica.Widgets.ReorderableListViewWidgets.ReorderableList(ref Spica.Runtime.Ui, Spica.Widgets.ReorderableListView, Spica.Abstractions.Rect) -> System.Void
+M Spica.Widgets.ReorderableListViewWidgets.ReorderableList(ref Spica.Runtime.Ui, System.String, Spica.Widgets.ReorderableListView, Spica.Abstractions.Rect) -> System.Void
 M Spica.Widgets.ScrollViewScope.Dispose() -> System.Void
 M Spica.Widgets.ScrollViewScope.EnsureVisible(System.Single, System.Single) -> System.Void
 M Spica.Widgets.ScrollViewScope.EnsureVisible(System.Single, System.Single, System.Single, System.Single) -> System.Void
@@ -2029,6 +2101,15 @@ M Spica.Widgets.ValueWidgets.SetAnimValue(ref Spica.Runtime.Ui, System.Int32, Sy
 M Spica.Widgets.ValueWidgets.SetAnimValue(ref Spica.Runtime.Ui, System.String, System.Single) -> System.Void
 M Spica.Widgets.ValueWidgets.SetSpringValue(ref Spica.Runtime.Ui, System.Int32, System.Single) -> System.Void
 M Spica.Widgets.ValueWidgets.SpringValue(ref Spica.Runtime.Ui, System.Int32, System.Single, System.Single, System.Single) -> System.Single
+M Spica.Widgets.VirtualListView.EnsureVisible(System.Int32) -> System.Void
+M Spica.Widgets.VirtualListView.EnsureVisible(System.Int32, System.Single) -> System.Void
+M Spica.Widgets.VirtualListView.ScrollTo(System.Int32) -> System.Void
+M Spica.Widgets.VirtualListView.ScrollTo(System.Int32, System.Single) -> System.Void
+M Spica.Widgets.VirtualListViewWidgets.VirtualList(ref Spica.Runtime.Ui, Spica.Widgets.VirtualListView, Spica.Abstractions.Rect) -> System.Void
+M Spica.Widgets.VirtualListViewWidgets.VirtualList(ref Spica.Runtime.Ui, System.String, Spica.Widgets.VirtualListView, Spica.Abstractions.Rect) -> System.Void
+M Spica.Widgets.VirtualRowRenderer.BeginInvoke(ref Spica.Runtime.Ui, in Spica.Widgets.VirtualRowInfo, System.AsyncCallback, System.Object) -> System.IAsyncResult
+M Spica.Widgets.VirtualRowRenderer.EndInvoke(ref Spica.Runtime.Ui, in Spica.Widgets.VirtualRowInfo, System.IAsyncResult) -> System.Void
+M Spica.Widgets.VirtualRowRenderer.Invoke(ref Spica.Runtime.Ui, in Spica.Widgets.VirtualRowInfo) -> System.Void
 M Spica.Widgets.VirtualWindow.Invalidate() -> System.Void
 M Spica.Widgets.VirtualWindow.Poll(System.Single, System.Single, System.Int32, System.UInt64, out System.Int32, out System.Int32) -> System.Boolean
 M Spica.Widgets.VirtualWindow.Range(System.Single, System.Single, System.Int32) -> System.ValueTuple<System.Int32,System.Int32>
@@ -2403,6 +2484,7 @@ P Spica.Hosting.HostOptions.OverlayChrome : System.Boolean
 P Spica.Hosting.HostOptions.ShotSettleFrames : System.Int32
 P Spica.Hosting.HostServices.Context : Spica.Runtime.UiContext
 P Spica.Hosting.HostServices.Headless : System.Boolean
+P Spica.Hosting.HostServices.ImageDecodeCache : Spica.Render.ImageDecodeCache
 P Spica.Hosting.HostServices.ImageStore : Spica.Render.ImageStore
 P Spica.Hosting.HostServices.Images : Spica.Render.ImageAtlas
 P Spica.Hosting.HostServices.Platform : Spica.Platform.PlatformServices
@@ -2428,6 +2510,7 @@ P Spica.Hosting.SatelliteOptions.AtlasSize : System.Int32
 P Spica.Hosting.SatelliteOptions.Borderless : System.Boolean
 P Spica.Hosting.SatelliteOptions.Focusable : System.Boolean
 P Spica.Hosting.SatelliteOptions.Height : System.Int32
+P Spica.Hosting.SatelliteOptions.Images : System.Boolean
 P Spica.Hosting.SatelliteOptions.Title : System.String
 P Spica.Hosting.SatelliteOptions.Transparent : System.Boolean
 P Spica.Hosting.SatelliteOptions.Utility : System.Boolean
@@ -2435,6 +2518,7 @@ P Spica.Hosting.SatelliteOptions.Width : System.Int32
 P Spica.Hosting.SatelliteOptions.X : System.Nullable<System.Int32>
 P Spica.Hosting.SatelliteOptions.Y : System.Nullable<System.Int32>
 P Spica.Hosting.SatelliteWindow.Context : Spica.Runtime.UiContext
+P Spica.Hosting.SatelliteWindow.ImageStore : Spica.Render.ImageStore
 P Spica.Hosting.SatelliteWindow.IsDisposed : System.Boolean
 P Spica.Hosting.SatelliteWindow.PointerInside : System.Boolean
 P Spica.Hosting.SatelliteWindow.UsableBounds : Spica.Abstractions.Rect
@@ -2501,6 +2585,7 @@ P Spica.Platform.WindowOptions.Utility : System.Boolean
 P Spica.Platform.WindowOptions.Width : System.Int32
 P Spica.Platform.WindowOptions.X : System.Nullable<System.Int32>
 P Spica.Platform.WindowOptions.Y : System.Nullable<System.Int32>
+P Spica.Render.Atlas.DemandGlyphRegionActive : System.Boolean
 P Spica.Render.Atlas.Dirty : System.Boolean
 P Spica.Render.Atlas.FullUploads : System.Int64
 P Spica.Render.Atlas.GlyphRegionUsedHeight : System.Int32
@@ -2525,7 +2610,16 @@ P Spica.Render.GeometryRenderer.StyleAtlas : Spica.Render.StyleAtlas
 P Spica.Render.GeometryRenderer.WhiteU : System.Single
 P Spica.Render.GeometryRenderer.WhiteV : System.Single
 P Spica.Render.IconAtlas.Count : System.Int32
+P Spica.Render.ImageAtlas.BudgetBytes : System.Int32
+P Spica.Render.ImageAtlas.Evictions : System.Int64
+P Spica.Render.ImageAtlas.UsedBytes : System.Int64
 P Spica.Render.ImageAtlas.UsedHeight : System.Int32
+P Spica.Render.ImageDecodeCache.BudgetBytes : System.Int32
+P Spica.Render.ImageDecodeCache.Bytes : System.Int64
+P Spica.Render.ImageDecodeCache.Count : System.Int32
+P Spica.Render.ImageDecodeCache.Evictions : System.Int64
+P Spica.Render.ImageDecodeCache.Hits : System.Int64
+P Spica.Render.ImageDecodeCache.Misses : System.Int64
 P Spica.Render.ImageHandle.IsValid : System.Boolean
 P Spica.Render.ImageOptions.BakeCorners : System.Boolean
 P Spica.Render.ImageOptions.BlurRadius : System.Single
@@ -2534,6 +2628,7 @@ P Spica.Render.ImageOptions.Fit : Spica.Render.ImageFit
 P Spica.Render.ImageOptions.PixelRatio : System.Single
 P Spica.Render.ImageStore.BudgetBytes : System.Int32
 P Spica.Render.ImageStore.Count : System.Int32
+P Spica.Render.ImageStore.DecodeCache : Spica.Render.ImageDecodeCache
 P Spica.Render.ImageStore.LastFrameDecodes : System.Int32
 P Spica.Render.ImageStore.LastFrameEvictions : System.Int32
 P Spica.Render.ImageStore.LastFrameUploadBytes : System.Int32
@@ -2599,6 +2694,11 @@ P Spica.Runtime.NullWindowChrome.Instance : Spica.Runtime.NullWindowChrome
 P Spica.Runtime.NullWindowChrome.Options : Spica.Runtime.WindowChromeOptions
 P Spica.Runtime.NullWindowChrome.SystemButtonRegion : Spica.Abstractions.Rect
 P Spica.Runtime.NullWindowChrome.TitleBarHeight : System.Single
+P Spica.Runtime.OverlayHost.FrameIndex : System.Int64
+P Spica.Runtime.OverlayHost.Menu : Spica.Runtime.MenuState
+P Spica.Runtime.OverlayHost.Queue : Spica.Runtime.OverlayQueue
+P Spica.Runtime.OverlayHost.SlotCount : System.Int32
+P Spica.Runtime.OverlayHost.Toasts : Spica.Runtime.ToastQueue
 P Spica.Runtime.OverlayQueue.Capacity : System.Int32
 P Spica.Runtime.OverlayQueue.Count : System.Int32
 P Spica.Runtime.OverlayQueue.Items : System.ReadOnlySpan<Spica.Runtime.OverlayItem>
@@ -2612,6 +2712,13 @@ P Spica.Runtime.RenderInfo.LogicalPresentation : System.Boolean
 P Spica.Runtime.RenderInfo.RendererName : System.String
 P Spica.Runtime.TextBuffer.Length : System.Int32
 P Spica.Runtime.TextBuffer.Text : System.ReadOnlySpan<System.Char>
+P Spica.Runtime.TextEditHistory.CanRedo : System.Boolean
+P Spica.Runtime.TextEditHistory.CanUndo : System.Boolean
+P Spica.Runtime.TextEditHistory.RedoDepth : System.Int32
+P Spica.Runtime.TextEditHistory.UndoDepth : System.Int32
+P Spica.Runtime.TextEditSnapshot.Anchor : System.Int32
+P Spica.Runtime.TextEditSnapshot.Caret : System.Int32
+P Spica.Runtime.TextEditSnapshot.Text : System.String
 P Spica.Runtime.TextHandler.Text : System.ReadOnlySpan<System.Char>
 P Spica.Runtime.TextLayer.Capacity : System.Int32
 P Spica.Runtime.TextLayer.Count : System.Int32
@@ -2718,6 +2825,7 @@ P Spica.Runtime.UiContext.MeasureOnly : System.Boolean
 P Spica.Runtime.UiContext.Menu : Spica.Runtime.MenuState
 P Spica.Runtime.UiContext.NeedsAnotherFrame : System.Boolean
 P Spica.Runtime.UiContext.Now : System.Double
+P Spica.Runtime.UiContext.OverlayHost : Spica.Runtime.OverlayHost
 P Spica.Runtime.UiContext.Overlays : Spica.Runtime.OverlayQueue
 P Spica.Runtime.UiContext.Platform : Spica.Runtime.IPlatformServices
 P Spica.Runtime.UiContext.PrevNow : System.Double
@@ -2760,10 +2868,12 @@ P Spica.Runtime.WindowChromeOptions.KeepSystemButtons : System.Boolean
 P Spica.Runtime.WindowChromeOptions.Overlay : Spica.Runtime.WindowChromeOptions
 P Spica.Runtime.WindowChromeOptions.TitleBar : Spica.Runtime.TitleBarStyle
 P Spica.Text.FontBaker.EvictRequested : System.Boolean
+P Spica.Text.FontBaker.EvictableCount : System.Int32
 P Spica.Text.FontBaker.GlyphsBaked : System.Int64
 P Spica.Text.FontBaker.Size : System.Single
 P Spica.Text.FontBaker.Table : Spica.Abstractions.GlyphTable
 P Spica.Text.FontBakery.BakedSizes : System.Int32
+P Spica.Text.FontBakery.EvictableCount : System.Int32
 P Spica.Text.FontBakery.GlyphsBaked : System.Int64
 P Spica.Text.SystemFontProvider.Default : Spica.Text.SystemFontProvider
 P Spica.Widgets.ButtonOptions.CenterLabel : System.Boolean
@@ -2854,6 +2964,31 @@ P Spica.Widgets.PopupMenuOptions.Slide : System.Single
 P Spica.Widgets.PopupMenuOptions.TextInset : System.Single
 P Spica.Widgets.PopupMenuOptions.TextRightPad : System.Single
 P Spica.Widgets.PopupMenuOptions.Width : System.Single
+P Spica.Widgets.ReorderableListView.AutoScroll : System.Boolean
+P Spica.Widgets.ReorderableListView.AutoScrollMargin : System.Single
+P Spica.Widgets.ReorderableListView.AutoScrollSpeed : System.Single
+P Spica.Widgets.ReorderableListView.ContentHeight : System.Single
+P Spica.Widgets.ReorderableListView.Count : System.Int32
+P Spica.Widgets.ReorderableListView.DragIndex : System.Int32
+P Spica.Widgets.ReorderableListView.DragThreshold : System.Single
+P Spica.Widgets.ReorderableListView.DrawFocusRing : System.Boolean
+P Spica.Widgets.ReorderableListView.DropIndex : System.Int32
+P Spica.Widgets.ReorderableListView.FirstVisible : System.Int32
+P Spica.Widgets.ReorderableListView.InsertIndex : System.Int32
+P Spica.Widgets.ReorderableListView.InteractionId : System.Int32
+P Spica.Widgets.ReorderableListView.IsDragging : System.Boolean
+P Spica.Widgets.ReorderableListView.KeyboardNavigation : System.Boolean
+P Spica.Widgets.ReorderableListView.LastVisible : System.Int32
+P Spica.Widgets.ReorderableListView.OnMove : System.Action<System.Int32,System.Int32>
+P Spica.Widgets.ReorderableListView.OnRowClicked : System.Action<System.Int32>
+P Spica.Widgets.ReorderableListView.OnSelectionChanged : System.Action<System.Int32>
+P Spica.Widgets.ReorderableListView.Overscan : System.Int32
+P Spica.Widgets.ReorderableListView.RowHeight : System.Single
+P Spica.Widgets.ReorderableListView.RowRenderer : Spica.Widgets.ReorderRowRenderer
+P Spica.Widgets.ReorderableListView.ScrollBarOutset : System.Single
+P Spica.Widgets.ReorderableListView.SelectedIndex : System.Int32
+P Spica.Widgets.ReorderableListView.ShowScrollBar : System.Boolean
+P Spica.Widgets.ReorderableListView.ViewportHeight : System.Single
 P Spica.Widgets.ScrollViewScope.MaxScroll : System.Single
 P Spica.Widgets.ScrollViewScope.MaxScrollX : System.Single
 P Spica.Widgets.ScrollViewScope.MaxScrollY : System.Single
@@ -2885,6 +3020,23 @@ P Spica.Widgets.TableView.SelectedBackground : System.Nullable<Spica.Abstraction
 P Spica.Widgets.TableView.SelectedRow : System.Int32
 P Spica.Widgets.TableView.ShowScrollBar : System.Boolean
 P Spica.Widgets.TableView.StickyHeader : System.Boolean
+P Spica.Widgets.VirtualListView.ContentHeight : System.Single
+P Spica.Widgets.VirtualListView.Count : System.Int32
+P Spica.Widgets.VirtualListView.DrawFocusRing : System.Boolean
+P Spica.Widgets.VirtualListView.FirstVisible : System.Int32
+P Spica.Widgets.VirtualListView.InteractionId : System.Int32
+P Spica.Widgets.VirtualListView.KeyboardNavigation : System.Boolean
+P Spica.Widgets.VirtualListView.LastVisible : System.Int32
+P Spica.Widgets.VirtualListView.OnRowActivated : System.Action<System.Int32>
+P Spica.Widgets.VirtualListView.OnRowClicked : System.Action<System.Int32>
+P Spica.Widgets.VirtualListView.OnSelectionChanged : System.Action<System.Int32>
+P Spica.Widgets.VirtualListView.Overscan : System.Int32
+P Spica.Widgets.VirtualListView.RowHeight : System.Single
+P Spica.Widgets.VirtualListView.RowRenderer : Spica.Widgets.VirtualRowRenderer
+P Spica.Widgets.VirtualListView.ScrollBarOutset : System.Single
+P Spica.Widgets.VirtualListView.SelectedIndex : System.Int32
+P Spica.Widgets.VirtualListView.ShowScrollBar : System.Boolean
+P Spica.Widgets.VirtualListView.ViewportHeight : System.Single
 P Spica.Widgets.VirtualWindow.Overscan : System.Int32
 P Spica.Widgets.VirtualWindow.RowHeight : System.Int32
 T Spica.Abstractions.AmbientTokens
@@ -2994,6 +3146,7 @@ T Spica.Render.BackdropBlur
 T Spica.Render.GeometryRenderer
 T Spica.Render.IconAtlas
 T Spica.Render.ImageAtlas
+T Spica.Render.ImageDecodeCache
 T Spica.Render.ImageFit
 T Spica.Render.ImageHandle
 T Spica.Render.ImageOptions
@@ -3050,9 +3203,12 @@ T Spica.Runtime.NullPlatformServices
 T Spica.Runtime.NullWindowChrome
 T Spica.Runtime.NumberWidgets
 T Spica.Runtime.OpacityScope
+T Spica.Runtime.OverlayHost
 T Spica.Runtime.OverlayItem
 T Spica.Runtime.OverlayKind
 T Spica.Runtime.OverlayQueue
+T Spica.Runtime.OverlaySlotKind
+T Spica.Runtime.OverlaySlotState
 T Spica.Runtime.PopoverAlign
 T Spica.Runtime.PopoverLayout
 T Spica.Runtime.PopoverSide
@@ -3068,6 +3224,8 @@ T Spica.Runtime.ShapedGlyph
 T Spica.Runtime.SpicaHost
 T Spica.Runtime.StyleResolver
 T Spica.Runtime.TextBuffer
+T Spica.Runtime.TextEditHistory
+T Spica.Runtime.TextEditSnapshot
 T Spica.Runtime.TextEditing
 T Spica.Runtime.TextFormat
 T Spica.Runtime.TextHandler
@@ -3150,6 +3308,10 @@ T Spica.Widgets.PopoverResult
 T Spica.Widgets.PopoverWidgets
 T Spica.Widgets.PopupMenuOptions
 T Spica.Widgets.PopupMenuWidgets
+T Spica.Widgets.ReorderRowInfo
+T Spica.Widgets.ReorderRowRenderer
+T Spica.Widgets.ReorderableListView
+T Spica.Widgets.ReorderableListViewWidgets
 T Spica.Widgets.ScrollViewScope
 T Spica.Widgets.ScrollWheel
 T Spica.Widgets.ScrollWidgets
@@ -3165,5 +3327,9 @@ T Spica.Widgets.TitleBarScope
 T Spica.Widgets.TitleBarWidgets
 T Spica.Widgets.TransitionWidgets
 T Spica.Widgets.ValueWidgets
+T Spica.Widgets.VirtualListView
+T Spica.Widgets.VirtualListViewWidgets
+T Spica.Widgets.VirtualRowInfo
+T Spica.Widgets.VirtualRowRenderer
 T Spica.Widgets.VirtualWindow
 T Spica.Widgets.WidgetWidgets

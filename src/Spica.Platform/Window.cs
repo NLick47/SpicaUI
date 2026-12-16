@@ -582,7 +582,11 @@ public sealed unsafe class Window : IUiWindow
                 case Sdl.ScancodeC: input.CopyPressed = true; return;
                 case Sdl.ScancodeV: input.PastePressed = true; return;
                 case Sdl.ScancodeX: input.CutPressed = true; return;
-                case Sdl.ScancodeZ: input.UndoPressed = true; return;
+                case Sdl.ScancodeZ:
+                    if (input.ShiftDown) input.RedoPressed = true;
+                    else input.UndoPressed = true;
+                    return;
+                case Sdl.ScancodeY: input.RedoPressed = true; return;
             }
         }
 
@@ -631,7 +635,7 @@ public sealed unsafe class Window : IUiWindow
                 W = (int)MathF.Round(input.TextInputArea.W * areaScale),
                 H = (int)MathF.Round(input.TextInputArea.H * areaScale),
             };
-            Sdl.SDL_SetTextInputArea(_window, &r, 0);
+            Sdl.SDL_SetTextInputArea(_window, &r, input.TextInputCursor);
         }
     }
 

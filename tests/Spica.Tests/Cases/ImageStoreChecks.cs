@@ -199,6 +199,7 @@ internal static partial class Program
         try
         {
             DecoderChecks(dir);
+            JpegDecoderChecks(dir);
             AllocatorChecks(dir);
             AllocatorStressChecks();
             StoreBudgetChecks(dir);
@@ -206,6 +207,9 @@ internal static partial class Program
             StaleBlockIdChecks(dir);
             StoreAsyncChecks(dir);
             StoreSteadyAllocChecks(dir);
+            SharedDecodeCacheChecks(dir);
+            LegacyImageAtlasBudgetChecks(dir);
+            DemandGlyphAllocatorChecks();
         }
         finally
         {
@@ -358,6 +362,63 @@ internal static partial class Program
             store.BeginFrame(1);
             Check("invalid PNG ends failed without throwing", store.State(bad) == ImageState.Failed
                 && !store.TryGet(bad, out _));
+        }
+    }
+
+    private const string QuadJpegBase64 =
+        "/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAIKADAAQAAAABAAAAIAAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgAIAAgAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAAgICAgICAwICAwUDAwMFBgUFBQUGCAYGBgYGCAoICAgICAgKCgoKCgoKCgwMDAwMDA4ODg4ODw8PDw8PDw8PD//bAEMBAgICBAQEBwQEBxALCQsQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEP/dAAQAAv/aAAwDAQACEQMRAD8A+X6KKK/Ez/Xg+tKKKK+HP+V8/9D4fooor/Uw/Iz9+KKKK/5Zz+uD/9k=";
+
+    private const string JpegVectorBase64 =
+        "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUGBgYFBgYGBwkIBgcJBwYGCAsICQoKCgoKBggLDAsKDAkKCgr/2wBDAQICAgICAgUDAwUKBwYHCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgr/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD5noor6Ar86bsf1D9In6RP/EA/7M/4TPrn1z23/L72PJ7H2X/Tqrzc3tf7tuXrfT//2Q==";
+
+    private static bool NearRgb(Atlas atlas, AtlasRect rect, int x, int y, int r, int g, int b, int tol = 16)
+    {
+        var px = ReadAtlasRgba(atlas, rect);
+        int o = (y * rect.W + x) * 4;
+        return Math.Abs(px[o] - r) <= tol && Math.Abs(px[o + 1] - g) <= tol
+            && Math.Abs(px[o + 2] - b) <= tol;
+    }
+
+    private static void JpegDecoderChecks(string dir)
+    {
+        string jpegPath = Path.Combine(dir, "vector.jpg");
+        File.WriteAllBytes(jpegPath, Convert.FromBase64String(JpegVectorBase64));
+
+        var backend = new FakeBackend();
+        using var atlas = new Atlas(backend, 64);
+        atlas.ReserveImages(48);
+        using (var store = new ImageStore(atlas, synchronousDecode: true))
+        {
+            var handle = store.Request("jpeg", jpegPath, 16, 16, ImageFit.Contain);
+            store.BeginFrame(1);
+            bool ready = store.TryGet(handle, out var rect);
+            Check("jpeg decodes through unified image decoder", ready && rect.W == 16 && rect.H == 16,
+                $"ready={ready} rect={rect.W}x{rect.H}");
+            if (ready)
+            {
+                Check("jpeg top-left color decoded", NearRgb(atlas, rect, 0, 0, 200, 40, 60));
+                Check("jpeg bottom-right color decoded", NearRgb(atlas, rect, 15, 15, 20, 180, 90));
+            }
+
+            var scaled = store.Request("jpeg-scaled", jpegPath, 8, 8, ImageFit.Stretch);
+            store.BeginFrame(2);
+            bool scaledReady = store.TryGet(scaled, out var scaledRect);
+            Check("jpeg scales through shared resample pipeline",
+                scaledReady && scaledRect.W == 8 && scaledRect.H == 8
+                && NearRgb(atlas, scaledRect, 0, 0, 200, 40, 60) && NearRgb(atlas, scaledRect, 7, 7, 20, 180, 90),
+                $"ready={scaledReady} rect={scaledRect.W}x{scaledRect.H}");
+
+            string quadPath = Path.Combine(dir, "quad.jpg");
+            File.WriteAllBytes(quadPath, Convert.FromBase64String(QuadJpegBase64));
+            var quad = store.Request("jpeg-quad", quadPath, 32, 32, ImageFit.Stretch);
+            store.BeginFrame(3);
+            bool quadReady = store.TryGet(quad, out var quadRect);
+            Check("jpeg multi-block quadrants decode",
+                quadReady && NearRgb(atlas, quadRect, 4, 4, 220, 30, 40, 30)
+                && NearRgb(atlas, quadRect, 27, 4, 30, 200, 60, 30)
+                && NearRgb(atlas, quadRect, 4, 27, 40, 60, 220, 30)
+                && NearRgb(atlas, quadRect, 27, 27, 230, 210, 50, 30),
+                $"ready={quadReady}");
         }
     }
 
@@ -603,6 +664,131 @@ internal static partial class Program
         Check("stale ImageStore release keeps newly allocated legacy block intact",
             freshReady && BytesEqual(legacyPixels, SolidRgba(8, 8, 220, 40, 40)),
             $"fresh={freshReady} legacyPixel=({legacyPixels[0]},{legacyPixels[1]},{legacyPixels[2]},{legacyPixels[3]})");
+    }
+
+    private static void SharedDecodeCacheChecks(string dir)
+    {
+        string path = Path.Combine(dir, "shared.png");
+        WritePng(path, 8, 8, SolidRgba(8, 8, 90, 130, 210));
+
+        var cache = new ImageDecodeCache(1024 * 1024);
+        var backendA = new FakeBackend();
+        using var atlasA = new Atlas(backendA, 64);
+        atlasA.ReserveImages(32);
+        var backendB = new FakeBackend();
+        using var atlasB = new Atlas(backendB, 64);
+        atlasB.ReserveImages(32);
+
+        using var storeA = new ImageStore(atlasA, synchronousDecode: true, decodeCache: cache);
+        using var storeB = new ImageStore(atlasB, synchronousDecode: true, decodeCache: cache);
+
+        var a = storeA.Request("shared", path, 8, 8);
+        storeA.BeginFrame(1);
+        bool aReady = storeA.TryGet(a, out var rectA);
+        Check("shared cache miss decodes and stores", aReady && cache.Misses == 1 && cache.Count == 1
+            && cache.Bytes == 8 * 8 * 4, $"ready={aReady} miss={cache.Misses} count={cache.Count}");
+
+        var b = storeB.Request("shared", path, 8, 8);
+        storeB.BeginFrame(2);
+        bool bReady = storeB.TryGet(b, out var rectB);
+        Check("second window reuses shared decode cache", bReady && cache.Hits == 1
+            && BytesEqual(ReadAtlasRgba(atlasB, rectB), SolidRgba(8, 8, 90, 130, 210)),
+            $"ready={bReady} hits={cache.Hits}");
+
+        var other = storeB.Request("shared-crop", path, 4, 4, ImageFit.Contain);
+        storeB.BeginFrame(3);
+        bool otherReady = storeB.TryGet(other, out _);
+        Check("different spec decodes separately", otherReady && cache.Count == 2 && cache.Misses == 2,
+            $"ready={otherReady} count={cache.Count} miss={cache.Misses}");
+
+        cache.BudgetBytes = 8 * 8 * 4;
+        Check("shared cache trims to budget", cache.Bytes <= 8 * 8 * 4 && cache.Evictions >= 1,
+            $"bytes={cache.Bytes} evictions={cache.Evictions}");
+        cache.Clear();
+        Check("shared cache clear releases entries", cache.Count == 0 && cache.Bytes == 0);
+    }
+
+    private static void LegacyImageAtlasBudgetChecks(string dir)
+    {
+        string path = Path.Combine(dir, "legacy-budget.png");
+        WritePng(path, 8, 8, SolidRgba(8, 8, 200, 80, 40));
+
+        var backend = new FakeBackend();
+        using var atlas = new Atlas(backend, 64);
+        atlas.ReserveImages(48);
+        var legacy = new ImageAtlas(atlas);
+        legacy.BudgetBytes = 8 * 8 * 4 * 2;
+        var a = legacy.Load("a", path);
+        var b = legacy.Load("b", path);
+        Check("legacy budget keeps first two entries", a is not null && b is not null
+            && legacy.UsedBytes == 8 * 8 * 4 * 2 && atlas.ImageBlockCount == 2,
+            $"bytes={legacy.UsedBytes} blocks={atlas.ImageBlockCount}");
+        var c = legacy.Load("c", path);
+        Check("legacy budget evicts least recently used entry", c is not null
+            && legacy.Evictions == 1 && legacy.UsedBytes == 8 * 8 * 4 * 2
+            && atlas.ImageBlockCount == 2 && atlas.ImageRegionUsedBytes > 0,
+            $"evictions={legacy.Evictions} blocks={atlas.ImageBlockCount}");
+        var aAgain = legacy.Load("a", path);
+        Check("legacy evicted entry reloads", aAgain is not null && legacy.Evictions == 2
+            && BytesEqual(ReadAtlasRgba(atlas, aAgain.Value), SolidRgba(8, 8, 200, 80, 40)),
+            $"evictions={legacy.Evictions}");
+        legacy.Rewind();
+        Check("legacy rewind releases blocks", atlas.ImageBlockCount == 0 && legacy.UsedBytes == 0);
+    }
+
+    private static void DemandGlyphAllocatorChecks()
+    {
+        var backend = new FakeBackend();
+        using var atlas = new Atlas(backend, 128);
+        atlas.ReserveStyle(16);
+        atlas.ReserveImages(64);
+        var startup = atlas.Allocate(8, 8);
+        atlas.MarkGlyphEpoch();
+        Check("demand glyph allocator active after epoch", atlas.DemandGlyphRegionActive);
+
+        var rects = new (AtlasRect Rect, int PadW, int PadH)[8];
+        bool allOk = true;
+        for (int i = 0; i < rects.Length; i++)
+        {
+            if (!atlas.TryAllocateGlyph(12 + (i % 3) * 4, 10 + (i % 2) * 4, out var r))
+            {
+                allOk = false;
+                break;
+            }
+            rects[i] = (r, r.W + 1, r.H + 1);
+        }
+        Check("demand glyph allocator places startup-external glyphs", allOk);
+        bool inside = true;
+        for (int i = 0; i < rects.Length; i++)
+        {
+            var r = rects[i].Rect;
+            if (r.X < 0 || r.Y < 16 + 64 || r.X + r.W > 128 || r.Y + r.H > 128) inside = false;
+            for (int j = i + 1; j < rects.Length; j++)
+            {
+                var o = rects[j].Rect;
+                if (r.X < o.X + rects[j].PadW && r.X + rects[i].PadW > o.X
+                    && r.Y < o.Y + rects[j].PadH && r.Y + rects[i].PadH > o.Y)
+                    inside = false;
+            }
+        }
+        Check("demand glyph blocks stay inside region and disjoint", inside);
+
+        atlas.FreeGlyph(rects[0].Rect);
+        bool reused = atlas.TryAllocateGlyph(rects[0].Rect.W, rects[0].Rect.H, out var again)
+            && again.X == rects[0].Rect.X && again.Y == rects[0].Rect.Y;
+        Check("freed demand glyph block is reused", reused,
+            $"again=({again.X},{again.Y}) want=({rects[0].Rect.X},{rects[0].Rect.Y})");
+
+        // 启动字形不被按需块覆盖
+        bool overlapsStartup = false;
+        for (int i = 0; i < rects.Length; i++)
+        {
+            var r = rects[i].Rect;
+            if (r.X < startup.X + startup.W && r.X + rects[i].PadW > startup.X
+                && r.Y < startup.Y + startup.H && r.Y + rects[i].PadH > startup.Y)
+                overlapsStartup = true;
+        }
+        Check("startup glyph stays outside demand blocks", !overlapsStartup);
     }
 
     private static void StoreAsyncChecks(string dir)

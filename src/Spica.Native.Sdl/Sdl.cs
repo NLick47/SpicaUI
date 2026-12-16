@@ -74,6 +74,7 @@ internal static unsafe class Sdl
     internal const int ScancodeC = 6;
     internal const int ScancodeV = 25;
     internal const int ScancodeX = 27;
+    internal const int ScancodeY = 28;
     internal const int ScancodeZ = 29;
 
     internal const ushort KeymodShift = 0x0003;

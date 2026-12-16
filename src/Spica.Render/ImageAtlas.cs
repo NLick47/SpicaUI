@@ -200,18 +200,46 @@ public sealed class PngImage
 
 public sealed class ImageAtlas
 {
+    private struct Entry
+    {
+        public AtlasRect Rect;
+        public int BlockId;
+        public long LastUsed;
+        public long Bytes;
+    }
+
     private readonly Atlas _atlas;
-    private readonly System.Collections.Generic.Dictionary<string, AtlasRect> _rects = new(StringComparer.Ordinal);
+    private readonly System.Collections.Generic.Dictionary<string, Entry> _rects = new(StringComparer.Ordinal);
 
     // 圆角变体单独缓存，拼 key 每帧每次贴图都会分配 string
-    private readonly System.Collections.Generic.Dictionary<(string Name, int Radius), AtlasRect> _rounded = new();
+    private readonly System.Collections.Generic.Dictionary<(string Name, int Radius), Entry> _rounded = new();
     private readonly System.Collections.Generic.Dictionary<string, float> _roundedRatio = new(StringComparer.Ordinal);
     private static bool _fullReported;
+    private long _tick;
+    private long _bytes;
+    private long _budgetOverride;
 
     public ImageAtlas(Atlas atlas)
     {
         _atlas = atlas;
     }
+
+    public long Evictions { get; private set; }
+
+    public long UsedBytes => _bytes;
+
+    public int BudgetBytes
+    {
+        get => (int)Math.Min(int.MaxValue, EffectiveBudget);
+        set
+        {
+            _budgetOverride = Math.Max(0, value);
+            Trim();
+        }
+    }
+
+    private long EffectiveBudget
+        => _budgetOverride > 0 ? _budgetOverride : _atlas.ImageRegionCapacityBytes;
 
     public int UsedHeight => _atlas.ImageRegionUsedHeight;
 
@@ -220,6 +248,7 @@ public sealed class ImageAtlas
         _rects.Clear();
         _rounded.Clear();
         _roundedRatio.Clear();
+        _bytes = 0;
     }
 
     /// <summary>圆角贴图烘进去的圆角半径占短边比例；没加载过返回 0</summary>
@@ -245,16 +274,20 @@ public sealed class ImageAtlas
 
     public AtlasRect? Load(string name, PngImage img)
     {
-        if (_rects.TryGetValue(name, out var existing)) return existing;
-        if (!_atlas.TryAllocateImage(img.Width, img.Height, out var rect))
+        if (_rects.TryGetValue(name, out var existing))
+        {
+            existing.LastUsed = ++_tick;
+            _rects[name] = existing;
+            return existing.Rect;
+        }
+        if (!TryBlit(img.Width, img.Height, img.Rgba, out var entry))
         {
             ReportFull(name, img.Width, img.Height);
             return null;
         }
-        _atlas.Blit(rect, img.Rgba, img.Width, img.Height);
-        _atlas.PinGlyphs();
-        _rects[name] = rect;
-        return rect;
+        entry.LastUsed = ++_tick;
+        _rects[name] = entry;
+        return entry.Rect;
     }
 
     public AtlasRect? LoadRounded(string name, string path, float sourceRadius)
@@ -271,19 +304,107 @@ public sealed class ImageAtlas
     {
         int radius = (int)MathF.Round(sourceRadius * 2f);
         var key = (name, radius);
-        if (_rounded.TryGetValue(key, out var existing)) return existing;
+        if (_rounded.TryGetValue(key, out var existing))
+        {
+            existing.LastUsed = ++_tick;
+            _rounded[key] = existing;
+            return existing.Rect;
+        }
         img.RoundCorners(radius * 0.5f);
-        if (!_atlas.TryAllocateImage(img.Width, img.Height, out var rect))
+        if (!TryBlit(img.Width, img.Height, img.Rgba, out var entry))
         {
             ReportFull(name, img.Width, img.Height);
             return null;
         }
-        _atlas.Blit(rect, img.Rgba, img.Width, img.Height);
-        _atlas.PinGlyphs();
-        _rounded[key] = rect;
+        entry.LastUsed = ++_tick;
+        _rounded[key] = entry;
         float shortSide = MathF.Min(img.Width, img.Height);
         if (shortSide > 0f) _roundedRatio[name] = radius * 0.5f / shortSide;
-        return rect;
+        return entry.Rect;
+    }
+
+    private bool TryBlit(int w, int h, byte[] rgba, out Entry entry)
+    {
+        entry = default;
+        long bytes = (long)w * h * 4;
+        bool hasRegion = _atlas.ImageRegionCapacityBytes > 0;
+        for (;;)
+        {
+            if (hasRegion && _bytes + bytes > EffectiveBudget)
+            {
+                if (!EvictOldest()) return false;
+                continue;
+            }
+            if (hasRegion)
+            {
+                int block = _atlas.AllocateImageBlock(w, h, movable: false, out var rect);
+                if (block < 0)
+                {
+                    if (!EvictOldest()) return false;
+                    continue;
+                }
+                _atlas.Blit(rect, rgba, w, h);
+                _atlas.PinGlyphs();
+                entry = new Entry { Rect = rect, BlockId = block, Bytes = bytes };
+                _bytes += bytes;
+                return true;
+            }
+
+            if (!_atlas.TryAllocateImage(w, h, out var legacyRect)) return false;
+            _atlas.Blit(legacyRect, rgba, w, h);
+            _atlas.PinGlyphs();
+            entry = new Entry { Rect = legacyRect, BlockId = -1, Bytes = bytes };
+            _bytes += bytes;
+            return true;
+        }
+    }
+
+    private void Trim()
+    {
+        while (_bytes > EffectiveBudget && EvictOldest()) { }
+    }
+
+    private bool EvictOldest()
+    {
+        bool found = false;
+        bool isRounded = false;
+        long oldest = long.MaxValue;
+        string? name = null;
+        (string Name, int Radius) roundedKey = default;
+
+        foreach (var pair in _rects)
+        {
+            if (pair.Value.BlockId < 0) continue;
+            if (pair.Value.LastUsed < oldest)
+            {
+                oldest = pair.Value.LastUsed;
+                name = pair.Key;
+                found = true;
+                isRounded = false;
+            }
+        }
+        foreach (var pair in _rounded)
+        {
+            if (pair.Value.BlockId < 0) continue;
+            if (pair.Value.LastUsed < oldest)
+            {
+                oldest = pair.Value.LastUsed;
+                roundedKey = pair.Key;
+                found = true;
+                isRounded = true;
+            }
+        }
+        if (!found) return false;
+
+        Entry victim;
+        if (isRounded) victim = _rounded[roundedKey];
+        else victim = _rects[name!];
+        if (victim.BlockId >= 0) _atlas.FreeImageBlock(victim.BlockId);
+        _bytes -= victim.Bytes;
+        if (isRounded) _rounded.Remove(roundedKey);
+        else _rects.Remove(name!);
+        Evictions++;
+        return true;
     }
 
     private static void ReportFull(string name, int width, int height)

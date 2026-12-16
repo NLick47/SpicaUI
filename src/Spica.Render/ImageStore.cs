@@ -155,6 +155,7 @@ public sealed class ImageStore : IDisposable
     }
 
     private readonly Atlas _atlas;
+    private readonly ImageDecodeCache? _decodeCache;
     private readonly bool _synchronous;
     private readonly object _gate = new();
     private readonly Queue<DecodeJob> _jobs = new();
@@ -180,9 +181,11 @@ public sealed class ImageStore : IDisposable
     private long _uploadBytes;
     private long _decodes;
 
-    public ImageStore(Atlas atlas, int budgetBytes = 0, bool synchronousDecode = false)
+    public ImageStore(Atlas atlas, int budgetBytes = 0, bool synchronousDecode = false,
+        ImageDecodeCache? decodeCache = null)
     {
         _atlas = atlas ?? throw new ArgumentNullException(nameof(atlas));
+        _decodeCache = decodeCache;
         long capacity = atlas.ImageRegionCapacityBytes;
         if (capacity <= 0)
             throw new InvalidOperationException("Atlas image region is not reserved; call ReserveImages first");
@@ -207,6 +210,8 @@ public sealed class ImageStore : IDisposable
     }
 
     public int UploadBudgetBytes { get; set; } = 2 * 1024 * 1024;
+
+    public ImageDecodeCache? DecodeCache => _decodeCache;
 
     public int Count => _entryCount;
 
@@ -544,14 +549,30 @@ public sealed class ImageStore : IDisposable
         }
     }
 
-    private static DecodeResult RunJob(in DecodeJob job)
+    private DecodeResult RunJob(in DecodeJob job)
     {
         if (job.Token.Cancelled)
             return new DecodeResult { Slot = job.Slot, Gen = job.Gen, Cancelled = true };
         try
         {
-            if (PngDecoder.TryDecode(job.Path, in job.Spec, job.Token, out var img))
+            DecodedImage img;
+            if (_decodeCache is not null && _decodeCache.TryTake(job.Path, in job.Spec, out img))
             {
+                return new DecodeResult
+                {
+                    Slot = job.Slot,
+                    Gen = job.Gen,
+                    Buffer = img.Buffer,
+                    Width = img.Width,
+                    Height = img.Height,
+                    Top = img.Top,
+                    Bottom = img.Bottom,
+                    HasPalette = img.HasPalette,
+                };
+            }
+            if (ImageDecoder.TryDecode(job.Path, in job.Spec, job.Token, out img))
+            {
+                _decodeCache?.Put(job.Path, in job.Spec, in img);
                 return new DecodeResult
                 {
                     Slot = job.Slot,

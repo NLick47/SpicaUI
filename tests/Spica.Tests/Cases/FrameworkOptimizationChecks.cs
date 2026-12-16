@@ -503,6 +503,81 @@ internal static partial class Program
             $"noise={verticalNoise:F2} px={verticalPixels:F2} y={scrollY:F2}");
     }
 
+    private sealed class RecordingBackend : IRenderBackend
+    {
+        public int SubmittedVertices;
+        public int DrawCalls;
+
+        public BackendCaps Caps => BackendCaps.Standard;
+        public string Name => "recording";
+        public string? LastError => null;
+        public bool SupportsStencil => false;
+        public bool SupportsShaderBlur => false;
+
+        public TextureHandle CreateTexture(int width, int height, bool renderTarget = false)
+            => new(new IntPtr(1));
+
+        public void DestroyTexture(TextureHandle texture) { }
+
+        public void UpdateTexture(TextureHandle texture, int x, int y, int width, int height,
+            ReadOnlySpan<byte> pixels, int pitch) { }
+
+        public bool DrawGeometry(TextureHandle texture, ReadOnlySpan<Vertex> vertices,
+            ReadOnlySpan<int> indices, Rect? clip)
+        {
+            DrawCalls++;
+            SubmittedVertices += vertices.Length;
+            return true;
+        }
+
+        public void BeginFrame(in Color clear) { }
+        public void EndFrame() { }
+        public bool ReadPixels(in Rect rect, Span<byte> pixels, out int width, out int height)
+        {
+            width = 0;
+            height = 0;
+            return false;
+        }
+
+        public bool Capture(string path, int width, int height) => false;
+        public void Dispose() { }
+    }
+
+    private static void OptimizationClipChecks()
+    {
+        Console.WriteLine("[Optimize/empty clip spans]");
+        var ctx = new UiContext();
+        ctx.BeginFrame(0, 400f, 300f);
+        var ui = new Ui(ctx);
+
+        ui.Fill(new Rect(10f, 10f, 40f, 40f), Color.White);
+        using (ui.Clip(new Rect(0f, 0f, 100f, 100f)))
+        {
+            ui.Fill(new Rect(20f, 20f, 20f, 20f), Color.White);
+            using (ui.Clip(new Rect(200f, 200f, 50f, 50f)))
+                ui.Fill(new Rect(210f, 210f, 20f, 20f), Color.White);
+            ui.Fill(new Rect(60f, 60f, 20f, 20f), Color.White);
+        }
+        ui.Fill(new Rect(120f, 20f, 20f, 20f), Color.White);
+
+        var backend = new RecordingBackend();
+        using var renderer = new GeometryRenderer(backend, 512, 1f);
+        renderer.Submit(ui);
+        Check("empty clip span submits no geometry", backend.SubmittedVertices == 16,
+            $"vertices={backend.SubmittedVertices} draws={backend.DrawCalls}");
+        Check("empty clip span keeps sibling draws", backend.DrawCalls >= 2, backend.DrawCalls.ToString());
+
+        ctx.BeginFrame(0.016, 400f, 300f);
+        ui = new Ui(ctx);
+        using (ui.ClipRounded(new Rect(0f, 0f, 100f, 100f), 12f))
+        using (ui.Clip(new Rect(200f, 200f, 50f, 50f)))
+            ui.Fill(new Rect(210f, 210f, 20f, 20f), Color.White);
+        backend.SubmittedVertices = 0;
+        renderer.Submit(ui);
+        Check("empty nested clip inside rounded clip submits nothing", backend.SubmittedVertices == 0,
+            backend.SubmittedVertices.ToString());
+    }
+
     private static void OptimizationDiagnosticsChecks()
     {
         Console.WriteLine("[Optimize/frame attribution]");

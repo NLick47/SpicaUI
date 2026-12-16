@@ -103,7 +103,8 @@ public sealed class HostServices
     private readonly Func<SatelliteOptions, ISatelliteApp, SatelliteWindow> _openSatellite;
 
     internal HostServices(UiContext context, IUiWindow window, GeometryRenderer renderer,
-        ImageAtlas images, ImageStore imageStore, PlatformServices? platform, bool headless,
+        ImageAtlas images, ImageStore imageStore, ImageDecodeCache imageDecodeCache,
+        PlatformServices? platform, bool headless,
         Func<SatelliteOptions, ISatelliteApp, SatelliteWindow> openSatellite)
     {
         Context = context;
@@ -111,6 +112,7 @@ public sealed class HostServices
         Renderer = renderer;
         Images = images;
         ImageStore = imageStore;
+        ImageDecodeCache = imageDecodeCache;
         Platform = platform;
         Headless = headless;
         _openSatellite = openSatellite;
@@ -125,6 +127,8 @@ public sealed class HostServices
     public ImageAtlas Images { get; }
 
     public ImageStore ImageStore { get; }
+
+    public ImageDecodeCache ImageDecodeCache { get; }
 
     public PlatformServices? Platform { get; }
 
@@ -195,7 +199,8 @@ public static class AppHost
         // 封面和字形各占图集的一块行区：封面再多也挤不掉字形（反过来也一样）。
         renderer.Atlas.ReserveImages(atlasSize * 9 / 16);
         var images = new ImageAtlas(renderer.Atlas);
-        var imageStore = new ImageStore(renderer.Atlas);
+        var imageDecodeCache = new ImageDecodeCache();
+        var imageStore = new ImageStore(renderer.Atlas, decodeCache: imageDecodeCache);
         PlatformServices? platform = headless ? null : new PlatformServices();
 
         var ctx = new UiContext();
@@ -214,11 +219,12 @@ public static class AppHost
         ctx.IdCollisionChecks = Environment.GetEnvironmentVariable("SPICA_ID_DEBUG") is not null;
 
         var satellites = new List<SatelliteWindow>();
-        var services = new HostServices(ctx, window, renderer, images, imageStore, platform, headless,
+        var services = new HostServices(ctx, window, renderer, images, imageStore, imageDecodeCache,
+            platform, headless,
             (satelliteOptions, satelliteApp) =>
             {
                 var satellite = new SatelliteWindow(satelliteOptions, satelliteApp, headless, scale, platform,
-                    FrameworkGlyphs, app.AnimationsEnabled);
+                    FrameworkGlyphs, app.AnimationsEnabled, imageDecodeCache);
                 satellites.Add(satellite);
                 return satellite;
             });

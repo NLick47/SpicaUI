@@ -34,6 +34,28 @@ public sealed unsafe class FontBakery : IDisposable
 
     public int BakedSizes => _bakers.Count;
 
+    public int EvictableCount
+    {
+        get
+        {
+            int total = 0;
+            for (int i = 0; i < _bakers.Count; i++) total += _bakers[i].EvictableCount;
+            for (int i = 0; i < _fallbackBakers.Count; i++) total += _fallbackBakers[i].EvictableCount;
+            return total;
+        }
+    }
+
+    public int EvictDemand(int max)
+    {
+        if (max <= 0) max = int.MaxValue;
+        int total = 0;
+        for (int i = 0; i < _bakers.Count && total < max; i++)
+            total += _bakers[i].EvictDemand(max - total);
+        for (int i = 0; i < _fallbackBakers.Count && total < max; i++)
+            total += _fallbackBakers[i].EvictDemand(max - total);
+        return total;
+    }
+
     public long GlyphsBaked
     {
         get

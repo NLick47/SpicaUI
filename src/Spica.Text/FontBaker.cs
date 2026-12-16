@@ -48,8 +48,40 @@ public sealed unsafe class FontBaker : IDisposable
         _table.OnDemandBaker = cp => Bake(cp);
     }
 
+    public int EvictableCount => Math.Max(0, _evictable.Count - _startupCount);
+
     // 之后的字形都可回收
     public void MarkStartup() => _startupCount = _evictable.Count;
+
+    // 按块回收最久远的按需字形，不打断启动字形
+    public int EvictDemand(int max)
+    {
+        if (max <= 0) max = int.MaxValue;
+        int evicted = 0;
+        while (_evictable.Count > _startupCount && evicted < max)
+        {
+            int last = _evictable.Count - 1;
+            int cp = _evictable[last];
+            _evictable.RemoveAt(last);
+            if (_table.BakePhaseCount > 1 && cp < GlyphTable.PhasedCapacity)
+            {
+                for (int phase = 0; phase < GlyphTable.PhaseCount; phase++)
+                {
+                    if (!_table.IsPhaseBaked(cp, phase)) continue;
+                    ref readonly var phaseGlyph = ref _table.GetPhase(cp, phase);
+                    _atlas.FreeGlyph(phaseGlyph.Atlas);
+                }
+            }
+            else
+            {
+                ref readonly var glyph = ref _table.Get(cp);
+                if (glyph.IsBaked) _atlas.FreeGlyph(glyph.Atlas);
+            }
+            _table.Clear(cp);
+            evicted++;
+        }
+        return evicted;
+    }
 
     // 回收后的字形由调用方回卷图集
     public void RewindOnDemand()
@@ -178,12 +210,7 @@ public sealed unsafe class FontBaker : IDisposable
                 continue;
             }
 
-            AtlasRect dst;
-            try
-            {
-                dst = _atlas.Allocate(gw, gh);
-            }
-            catch (InvalidOperationException)
+            if (!_atlas.TryAllocateGlyph(gw, gh, out AtlasRect dst))
             {
                 if (!_atlasFullReported)
                 {

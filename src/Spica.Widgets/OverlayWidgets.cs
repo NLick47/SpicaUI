@@ -21,21 +21,21 @@ public static class OverlayWidgets
         public void Toast([InterpolatedStringHandlerArgument("ui")] TextHandler h, in Color? color = null)
         {
             var ctx = ui.Context;
-            ctx.Toasts.Show(h.Text, ctx.Now, color ?? ui.Context.Styles.Toast().Accent.Normal);
+            ctx.OverlayHost.Toasts.Show(h.Text, ctx.Now, color ?? ui.Context.Styles.Toast().Accent.Normal);
             ctx.RequestWake(ctx.Now + ui.Theme.Motion.ToastSeconds + 0.4);
         }
 
         public void Toast(string message, in Color? color = null)
         {
             var ctx = ui.Context;
-            ctx.Toasts.Show(message, ctx.Now, color ?? ui.Context.Styles.Toast().Accent.Normal);
+            ctx.OverlayHost.Toasts.Show(message, ctx.Now, color ?? ui.Context.Styles.Toast().Accent.Normal);
             ctx.RequestWake(ctx.Now + ui.Theme.Motion.ToastSeconds + 0.4);
         }
 
         public void Toast(ReadOnlySpan<char> message, in Color? color = null)
         {
             var ctx = ui.Context;
-            ctx.Toasts.Show(message, ctx.Now, color ?? ui.Context.Styles.Toast().Accent.Normal);
+            ctx.OverlayHost.Toasts.Show(message, ctx.Now, color ?? ui.Context.Styles.Toast().Accent.Normal);
             ctx.RequestWake(ctx.Now + ui.Theme.Motion.ToastSeconds + 0.4);
         }
 
@@ -93,7 +93,7 @@ public static class OverlayWidgets
                 side is PopoverSide.Left or PopoverSide.Right ? PopoverAlign.Center : PopoverAlign.Start,
                 offset: side == PopoverSide.Right ? 8f : 6f, margin: 4f);
 
-            ref var item = ref ctx.Overlays.Push();
+            ref var item = ref ctx.OverlayHost.Queue.Push();
             item.Kind = OverlayKind.Tooltip;
             item.Variant = ctx.CurrentVariant;
             item.Bounds = bounds;
@@ -126,7 +126,7 @@ public static class OverlayWidgets
             float h = lineH * 3f + m.Padding * 4f + m.ControlHeight;
             var panel = new Rect((ctx.ViewportW - w) * 0.5f, (ctx.ViewportH - h) * 0.45f + (1f - appear) * 12f, w, h);
 
-            ref var item = ref ctx.Overlays.Push();
+            ref var item = ref ctx.OverlayHost.Queue.Push();
             item.Kind = OverlayKind.Modal;
             item.Bounds = panel;
             item.Key = wid;

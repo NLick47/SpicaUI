@@ -970,6 +970,155 @@ internal static partial class Program
         Check("scripted text copied", frame.TextInput.SequenceEqual("中"));
     }
 
+    private static void VirtualAndReorderListChecks()
+    {
+        Console.WriteLine("[VirtualList/list]");
+        const float W = 400f, H = 300f;
+        var ctx = new UiContext();
+        ctx.Glyphs = FakeGlyphs.Create();
+
+        int drawn = 0;
+        int firstDrawn = int.MaxValue, lastDrawn = -1;
+        var list = new VirtualListView
+        {
+            Count = 1000,
+            RowHeight = 20f,
+            Overscan = 2,
+        };
+        list.RowRenderer = (ref Ui u, in VirtualRowInfo info) =>
+        {
+            drawn++;
+            if (info.Index < firstDrawn) firstDrawn = info.Index;
+            if (info.Index > lastDrawn) lastDrawn = info.Index;
+        };
+        int selectionChanged = -1;
+        list.OnSelectionChanged = i => selectionChanged = i;
+
+        ctx.BeginFrame(0, W, H);
+        var ui = new Ui(ctx);
+        ui.VirtualList("vl", list, new Rect(0, 0, 200, 100));
+        Check("virtual list draws only visible rows plus overscan",
+            drawn == 7 && firstDrawn == 0 && lastDrawn == 6 && list.FirstVisible == 0 && list.LastVisible == 7,
+            $"drawn={drawn} {firstDrawn}..{lastDrawn} bounds={list.FirstVisible}..{list.LastVisible}");
+
+        drawn = 0;
+        firstDrawn = int.MaxValue;
+        lastDrawn = -1;
+        list.ScrollTo(500, 100f);
+        ctx.BeginFrame(0.1, W, H);
+        ui = new Ui(ctx);
+        ui.VirtualList("vl", list, new Rect(0, 0, 200, 100));
+        Check("virtual list scroll to index jumps and clips",
+            list.FirstVisible == 498 && list.LastVisible == 507 && drawn == 9,
+            $"first={list.FirstVisible} last={list.LastVisible} drawn={drawn}");
+
+        list.ScrollTo(0, 100f);
+        list.SelectedIndex = 0;
+        int baseId = WidgetId.Hash("vl");
+        ctx.FocusedId = Interaction.Mix(baseId, 0);
+        ctx.BeginFrame(0.2, W, H);
+        ctx.Input.DownPressedKey = true;
+        ui = new Ui(ctx);
+        ui.VirtualList("vl", list, new Rect(0, 0, 200, 100));
+        Check("virtual list keyboard moves selection and focus",
+            list.SelectedIndex == 1 && selectionChanged == 1
+            && ctx.FocusedId == Interaction.Mix(baseId, 1),
+            $"sel={list.SelectedIndex} changed={selectionChanged} focus={ctx.FocusedId}");
+
+        list.ScrollTo(500, 100f);
+        list.EnsureVisible(10, 100f);
+        Check("virtual list ensure visible sets scroll goal",
+            list.Scroll.Goal is { } goal && MathF.Abs(goal - 200f) < 0.01f,
+            list.Scroll.Goal?.ToString() ?? "null");
+
+        // 互换行：拖动阈值、放置指示、松手回调与点击选中
+        var reorder = new ReorderableListView
+        {
+            Count = 5,
+            RowHeight = 20f,
+            Overscan = 0,
+        };
+        int rowsDrawn = 0;
+        int moveFrom = -1, moveTo = -1, clicked = -1;
+        reorder.RowRenderer = (ref Ui u, in ReorderRowInfo info) => rowsDrawn++;
+        reorder.OnMove = (from, to) => { moveFrom = from; moveTo = to; };
+        reorder.OnRowClicked = i => clicked = i;
+
+        var ctx2 = new UiContext();
+        ctx2.Glyphs = FakeGlyphs.Create();
+        ctx2.BeginFrame(0, W, H);
+        ctx2.Input.MouseX = 50f;
+        ctx2.Input.MouseY = 30f;
+        ctx2.Input.LeftPressed = true;
+        ctx2.Input.LeftDown = true;
+        var ui2 = new Ui(ctx2);
+        ui2.ReorderableList("rl", reorder, new Rect(0, 0, 200, 100));
+        Check("reorder press starts drag tracking",
+            reorder.DragIndex == 1 && !reorder.IsDragging && rowsDrawn == 5,
+            $"drag={reorder.DragIndex} dragging={reorder.IsDragging} rows={rowsDrawn}");
+
+        rowsDrawn = 0;
+        ctx2.BeginFrame(0.1, W, H);
+        ctx2.Input.MouseX = 50f;
+        ctx2.Input.MouseY = 70f;
+        ctx2.Input.LeftDown = true;
+        ui2 = new Ui(ctx2);
+        ui2.ReorderableList("rl", reorder, new Rect(0, 0, 200, 100));
+        Check("reorder drag past threshold shows drop target",
+            reorder.IsDragging && reorder.DropIndex == 3 && reorder.InsertIndex == 4,
+            $"dragging={reorder.IsDragging} drop={reorder.DropIndex} insert={reorder.InsertIndex}");
+
+        ctx2.BeginFrame(0.2, W, H);
+        ctx2.Input.MouseX = 50f;
+        ctx2.Input.MouseY = 70f;
+        ctx2.Input.LeftReleased = true;
+        ctx2.Input.LeftDown = false;
+        ui2 = new Ui(ctx2);
+        ui2.ReorderableList("rl", reorder, new Rect(0, 0, 200, 100));
+        Check("reorder drop calls OnMove with target row",
+            moveFrom == 1 && moveTo == 3 && reorder.DragIndex == -1 && !reorder.IsDragging,
+            $"from={moveFrom} to={moveTo} drag={reorder.DragIndex}");
+
+        ctx2.BeginFrame(0.3, W, H);
+        ctx2.Input.MouseX = 50f;
+        ctx2.Input.MouseY = 10f;
+        ctx2.Input.LeftPressed = true;
+        ctx2.Input.LeftDown = true;
+        ui2 = new Ui(ctx2);
+        ui2.ReorderableList("rl", reorder, new Rect(0, 0, 200, 100));
+        ctx2.BeginFrame(0.4, W, H);
+        ctx2.Input.MouseX = 50f;
+        ctx2.Input.MouseY = 10f;
+        ctx2.Input.LeftReleased = true;
+        ctx2.Input.LeftDown = false;
+        ui2 = new Ui(ctx2);
+        ui2.ReorderableList("rl", reorder, new Rect(0, 0, 200, 100));
+        Check("reorder click selects row without moving",
+            clicked == 0 && reorder.SelectedIndex == 0 && moveFrom == 1 && moveTo == 3,
+            $"clicked={clicked} selected={reorder.SelectedIndex}");
+
+        // 边缘自动滚动
+        var auto = new ReorderableListView { Count = 50, RowHeight = 20f, Overscan = 0 };
+        auto.RowRenderer = (ref Ui u, in ReorderRowInfo info) => { };
+        var ctx3 = new UiContext();
+        ctx3.Glyphs = FakeGlyphs.Create();
+        ctx3.BeginFrame(0, W, H);
+        ctx3.Input.MouseX = 50f;
+        ctx3.Input.MouseY = 10f;
+        ctx3.Input.LeftPressed = true;
+        ctx3.Input.LeftDown = true;
+        var ui3 = new Ui(ctx3);
+        ui3.ReorderableList("auto", auto, new Rect(0, 0, 200, 100));
+        ctx3.BeginFrame(0.1, W, H);
+        ctx3.Input.MouseX = 50f;
+        ctx3.Input.MouseY = 95f;
+        ctx3.Input.LeftDown = true;
+        ui3 = new Ui(ctx3);
+        ui3.ReorderableList("auto", auto, new Rect(0, 0, 200, 100));
+        Check("reorder auto scrolls near viewport edge",
+            auto.IsDragging && auto.Scroll.Y > 0.5f, $"scroll={auto.Scroll.Y:F2}");
+    }
+
     private static void VirtualWindowChecks()
     {
         Console.WriteLine("[VirtualList/window]");

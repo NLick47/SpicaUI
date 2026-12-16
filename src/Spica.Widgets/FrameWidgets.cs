@@ -21,7 +21,8 @@ public static class FrameWidgets
             var g = ctx.Glyphs;
             float lineH = g is null ? 16f : g.LineHeight;
 
-            var overlays = ctx.Overlays.Items;
+            var host = ctx.OverlayHost;
+            var overlays = host.Queue.Items;
 
             Rect modal = default;
             bool hasModal = false;
@@ -44,42 +45,16 @@ public static class FrameWidgets
             // 面板是应用在 EndFrame 之前画的，整屏填充会把面板一起压暗，只补它四周
             if (hasModal) FillAroundModal(ref ui, modal, Fade(p.Overlay, modalAppear));
 
-            for (int i = 0; i < overlays.Length; i++)
+            for (int pass = 0; pass < 3; pass++)
             {
-                ref readonly var item = ref overlays[i];
-                if (item.Kind != OverlayKind.Tooltip) continue;
-
-                float appear = Appear(ctx, item.Key, t.Motion);
-                var bounds = item.Bounds.Offset(0f, (1f - appear) * 4f);
-                using (ctx.EnterVariant(item.Variant))
+                var kind = pass == 0 ? OverlayKind.Tooltip : pass == 1 ? OverlayKind.Popup : OverlayKind.Menu;
+                for (int i = 0; i < overlays.Length; i++)
                 {
-                    ref readonly var tip = ref ctx.Styles.Tooltip();
-                    var body = tip.Body.Normal;
-                    ui.Surface(bounds, body with
-                    {
-                        Fill = Fade(body.Fill, appear),
-                        Border = Fade(body.Border, appear),
-                    }, SurfaceLevel.Overlay, 0f, 1f - appear);
-                    ui.Text(item.Text.Span, bounds,
-                        tip.Label.Normal with { AlignX = 0.5f, Color = Fade(tip.Label.Normal.Color, appear) });
+                    ref readonly var item = ref overlays[i];
+                    if (item.Kind != kind) continue;
+                    using (ctx.EnterVariant(item.Variant))
+                        DrawOverlayItemStatic(ref ui, ctx, t, in item);
                 }
-            }
-
-            for (int i = 0; i < overlays.Length; i++)
-            {
-                ref readonly var item = ref overlays[i];
-                if (item.Kind != OverlayKind.Popup) continue;
-
-                using (ctx.EnterVariant(item.Variant))
-                    DrawPopupStatic(ref ui, ctx, t, in item);
-            }
-
-            for (int i = 0; i < overlays.Length; i++)
-            {
-                ref readonly var item = ref overlays[i];
-                if (item.Kind != OverlayKind.Menu) continue;
-                using (ctx.EnterVariant(item.Variant))
-                    DrawMenuStatic(ref ui, ctx, t, in item);
             }
 
             DrawToastsStatic(ref ui, ctx, t, lineH);
@@ -104,6 +79,37 @@ public static class FrameWidgets
             if (p.Bottom < h) view.Fill(new Rect(0f, p.Bottom, w, h - p.Bottom), color);
             if (p.X > 0f) view.Fill(new Rect(0f, p.Y, p.X, p.H), color);
             if (p.Right < w) view.Fill(new Rect(p.Right, p.Y, w - p.Right, p.H), color);
+        }
+
+        private static void DrawOverlayItemStatic(ref Ui view, UiContext ctx, Theme t, in OverlayItem item)
+        {
+            switch (item.Kind)
+            {
+                case OverlayKind.Tooltip:
+                    DrawTooltipStatic(ref view, ctx, t, in item);
+                    break;
+                case OverlayKind.Popup:
+                    DrawPopupStatic(ref view, ctx, t, in item);
+                    break;
+                case OverlayKind.Menu:
+                    DrawMenuStatic(ref view, ctx, t, in item);
+                    break;
+            }
+        }
+
+        private static void DrawTooltipStatic(ref Ui view, UiContext ctx, Theme t, in OverlayItem item)
+        {
+            float appear = Appear(ctx, item.Key, t.Motion);
+            var bounds = item.Bounds.Offset(0f, (1f - appear) * 4f);
+            ref readonly var tip = ref ctx.Styles.Tooltip();
+            var body = tip.Body.Normal;
+            view.Surface(bounds, body with
+            {
+                Fill = Fade(body.Fill, appear),
+                Border = Fade(body.Border, appear),
+            }, SurfaceLevel.Overlay, 0f, 1f - appear);
+            view.Text(item.Text.Span, bounds,
+                tip.Label.Normal with { AlignX = 0.5f, Color = Fade(tip.Label.Normal.Color, appear) });
         }
 
         // 弹层：底板先画，选项后画；悬停只做高亮，当前项用对勾标出
@@ -214,9 +220,9 @@ public static class FrameWidgets
             var m = t.Metrics;
             ref readonly var skin = ref ctx.Styles.Toast();
             double lifetime = t.Motion.ToastSeconds;
-            ctx.Toasts.Advance(ctx.Now, lifetime);
+            ctx.OverlayHost.Toasts.Advance(ctx.Now, lifetime);
 
-            var toasts = ctx.Toasts.Items;
+            var toasts = ctx.OverlayHost.Toasts.Items;
             float y = ctx.ViewportH - (m.ToastInset > 0f ? m.ToastInset : m.Padding);
             int drawn = 0;
 

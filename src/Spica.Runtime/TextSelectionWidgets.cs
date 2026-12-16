@@ -43,10 +43,10 @@ public static class TextSelectionWidgets
 
             if (input.LeftReleased) ctx.TextDragging = false;
 
-            if (input.CopyPressed && sel.Active && ctx.Platform is not null)
+            if (input.CopyPressed && sel.Active)
             {
                 string picked = ExtractSelected(runs, sel);
-                if (picked.Length > 0) ctx.Platform.SetClipboardText(picked);
+                if (picked.Length > 0) TextEditing.CopyToClipboard(ctx, picked);
             }
 
             if (input.LeftPressed && !pressedOnText) sel.Clear();

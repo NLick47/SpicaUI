@@ -73,6 +73,7 @@ internal static partial class Program
         ("optimize/scroll", OptimizationScrollChecks),
         ("optimize/adaptive", OptimizationAdaptiveChecks),
         ("optimize/image", OptimizationImageChecks),
+        ("optimize/clip-empty", OptimizationClipChecks),
         ("optimize/ids", OptimizationIdChecks),
         ("optimize/wheel-gesture", OptimizationWheelGestureChecks),
         ("optimize/diagnostics", OptimizationDiagnosticsChecks),

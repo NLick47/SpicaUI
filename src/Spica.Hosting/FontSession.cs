@@ -87,4 +87,12 @@ public sealed class FontSession : IDisposable
         Bakery?.RewindOnDemand();
         Bold?.RewindOnDemand();
     }
+
+    internal int EvictOnDemand(int max)
+    {
+        int total = Primary.EvictDemand(max);
+        if (Bakery is not null) total += Bakery.EvictDemand(Math.Max(0, max - total));
+        if (Bold is not null) total += Bold.EvictDemand(Math.Max(0, max - total));
+        return total;
+    }
 }

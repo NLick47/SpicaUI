@@ -159,16 +159,12 @@ public static class PopupMenuWidgets
         }
     }
 
-    private static readonly ConditionalWeakTable<UiContext, Dictionary<int, Slot>> States = new();
-
     private static Slot GetSlot(UiContext ctx, int id)
     {
-        var table = States.GetValue(ctx, static _ => new Dictionary<int, Slot>());
-        if (!table.TryGetValue(id, out var slot))
-        {
-            slot = new Slot(id);
-            table[id] = slot;
-        }
+        ref var state = ref ctx.OverlayHost.Slot(OverlaySlotKind.PopupMenu, id);
+        if (state.Payload is Slot slot) return slot;
+        slot = new Slot(id);
+        state.Payload = slot;
         return slot;
     }
 

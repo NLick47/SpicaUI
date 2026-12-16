@@ -10,6 +10,13 @@ public interface IStyleAtlas
 
     NineSlice Shadow(float radius, float spread);
 
+    // 按实际烘焙的 spread 外扩目标矩形，任意模糊半径按请求值烘焙、预算不足时退回阶梯
+    NineSlice Shadow(float radius, float spread, out float expand)
+    {
+        expand = ShadowSpread(spread);
+        return Shadow(radius, spread);
+    }
+
     // 调用方按量化后的 spread 外扩目标矩形
     float ShadowSpread(float spread) => spread;
 
@@ -198,11 +205,11 @@ public static class Primitives
             if (atlas is null || r.IsEmpty || color.A == 0) return;
             if (spread <= 0f) return;
 
-            // 目标矩形按 spread 外扩，形状才落在 r 上
-            float s = atlas.ShadowSpread(spread);
-            if (s <= 0f) return;
+            // 目标矩形按实际烘焙的 spread 外扩，形状才落在 r 上
+            var ns = atlas.Shadow(radius, spread, out float s);
+            if (!ns.IsValid || s <= 0f) return;
             var sr = new Rect(r.X - s + offsetX, r.Y - s + offsetY, r.W + s * 2f, r.H + s * 2f);
-            ui.NineSliceRect(sr, atlas.Shadow(radius, spread), color);
+            ui.NineSliceRect(sr, ns, color);
         }
 
         public void Glow(in Rect r, in Color color)

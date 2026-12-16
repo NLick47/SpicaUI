@@ -85,6 +85,7 @@ public static class InputBits
     public const int SpacePressed = 30;
     public const int UpPressedKey = 31;
     public const int DownPressedKey = 32;
+    public const int RedoPressed = 33;
 
     public static ulong Capture(in InputSnapshot s)
     {
@@ -121,6 +122,7 @@ public static class InputBits
         if (s.SpacePressed) b |= 1UL << SpacePressed;
         if (s.UpPressedKey) b |= 1UL << UpPressedKey;
         if (s.DownPressedKey) b |= 1UL << DownPressedKey;
+        if (s.RedoPressed) b |= 1UL << RedoPressed;
         return b;
     }
 
@@ -158,5 +160,6 @@ public static class InputBits
         s.SpacePressed = (b & (1UL << SpacePressed)) != 0;
         s.UpPressedKey = (b & (1UL << UpPressedKey)) != 0;
         s.DownPressedKey = (b & (1UL << DownPressedKey)) != 0;
+        s.RedoPressed = (b & (1UL << RedoPressed)) != 0;
     }
 }
