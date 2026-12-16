@@ -41,6 +41,7 @@ internal static unsafe class Sdl
     internal const int EventWindowCloseRequested = 0x210;
     internal const int EventWindowDisplayChanged = 0x213;
     internal const int EventWindowDisplayScaleChanged = 0x214;
+    internal const int EventWindowLeaveFullscreen = 0x218;
 
     internal const int EventKeyDown = 0x300;
     internal const int EventKeyUp = 0x301;

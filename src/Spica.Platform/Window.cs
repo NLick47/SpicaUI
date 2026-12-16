@@ -372,6 +372,11 @@ public sealed unsafe class Window : IUiWindow
                 RefreshSize();
                 break;
 
+            case Sdl.EventWindowLeaveFullscreen:
+                // SDL 退出全屏时会重写窗口样式，把覆盖式标题栏冲掉，这里重新应用一次
+                Chrome.Apply(Chrome.Options);
+                break;
+
             case Sdl.EventMouseMotion:
                 input.MouseX = ev->X * coordScale;
                 input.MouseY = ev->Y * coordScale;

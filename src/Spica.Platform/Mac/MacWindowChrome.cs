@@ -37,6 +37,13 @@ internal sealed class MacWindowChrome : IWindowChrome
         public double H;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NSSize
+    {
+        public double W;
+        public double H;
+    }
+
     [DllImport(ObjC)]
     private static extern nint sel_registerName([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
 
@@ -63,6 +70,9 @@ internal sealed class MacWindowChrome : IWindowChrome
 
     [DllImport(ObjC, EntryPoint = "objc_msgSend")]
     private static extern void MsgVoidPoint(nint self, nint sel, NSPoint arg);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern void MsgVoidSize(nint self, nint sel, NSSize arg);
 
     [DllImport(ObjC, EntryPoint = "objc_msgSend")]
     private static extern ulong MsgUlong(nint self, nint sel);
@@ -94,6 +104,7 @@ internal sealed class MacWindowChrome : IWindowChrome
     private static readonly nint SelPerformClose = Sel("performClose:");
     private static readonly nint SelFrame = Sel("frame");
     private static readonly nint SelSetFrameOrigin = Sel("setFrameOrigin:");
+    private static readonly nint SelSetContentSize = Sel("setContentSize:");
     private static readonly nint SelRespondsToSelector = Sel("respondsToSelector:");
     private static readonly nint SelSetIgnoresMouseEvents = Sel("setIgnoresMouseEvents:");
     private static readonly nint SelSetCornerRadius = Sel("_setCornerRadius:");
@@ -171,6 +182,29 @@ internal sealed class MacWindowChrome : IWindowChrome
 
     public void Apply(in WindowChromeOptions options)
     {
+        // 已经是覆盖式标题栏时再套一遍（例如退出全屏后 SDL 把 styleMask 重置了），
+        // 要保住当前外框：setStyleMask 会保持内容区高度不变而把外框缩掉一个标题栏
+        bool keepFrame = Options.TitleBar == TitleBarStyle.Overlay
+            && options.TitleBar == TitleBarStyle.Overlay;
+        NSRect frame = keepFrame ? MsgRect(_window, SelFrame) : default;
+
+        ApplyStyle(options);
+
+        if (keepFrame)
+        {
+            NSRect current = MsgRect(_window, SelFrame);
+            if (current.X != frame.X || current.Y != frame.Y || current.W != frame.W || current.H != frame.H)
+            {
+                MsgVoidSize(_window, SelSetContentSize, new NSSize { W = frame.W, H = frame.H });
+                MsgVoidPoint(_window, SelSetFrameOrigin, new NSPoint { X = frame.X, Y = frame.Y });
+            }
+        }
+
+        _afterApply();
+    }
+
+    private void ApplyStyle(in WindowChromeOptions options)
+    {
         bool overlay = options.TitleBar == TitleBarStyle.Overlay;
         bool transparent = options.TitleBar != TitleBarStyle.Native;
 
@@ -195,8 +229,6 @@ internal sealed class MacWindowChrome : IWindowChrome
             MsgVoidDouble(_window, SelSetCornerRadius, options.CornerRadius);
             MsgVoid0(_window, SelInvalidateShadow);
         }
-
-        _afterApply();
     }
 
     public void BeginFrame()
