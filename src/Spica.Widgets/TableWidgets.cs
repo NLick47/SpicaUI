@@ -40,7 +40,7 @@ public static class TableWidgets
                 : 0f;
             var content = new Rect(area.X, area.Y, MathF.Max(0f, area.W - gutter), area.H);
 
-            bool pointerOver = area.Contains(input.MouseX, input.MouseY);
+            bool pointerOver = !ctx.InputOccluded && area.Contains(input.MouseX, input.MouseY);
             float scrollAtFrameStart = view.Scroll.Y;
             if (pointerOver) ScrollWheel.Apply(ref view.Scroll, ctx, t);
             if (view.Scroll.Step(t.Motion, ScrollWheel.FrameDelta(ctx), maxScroll, ctx.Now))

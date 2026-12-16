@@ -104,6 +104,7 @@ public static class Interaction
         // 菜单开着时它是模态的：底下的控件不接收悬停和点击，关菜单的那一下也不穿透
         if (!menuExempt && ctx.Menu.OpenKey != 0) return false;
         if (ctx.InputBlocked) return false;
+        if (ctx.InputOccluded) return false;
         if (ctx.ClipDepth > 0 && !ctx.ClipStack[ctx.ClipDepth - 1].Contains(ctx.Input.MouseX, ctx.Input.MouseY))
             return false;
         // 内容在玻璃条下时，那一截不该接收点击
@@ -125,7 +126,8 @@ public static class Interaction
         if (UiProbe.Enabled) ctx.Probe.Hit(id, in r);
 
         var input = ctx.Input;
-        bool hovered = HitTest(ctx, r, menuExempt);
+        bool layerBlocked = ctx.InputOccluded;
+        bool hovered = !layerBlocked && HitTest(ctx, r, menuExempt);
 
         if (input.LeftPressed) ctx.KeyboardNavActive = false;
 
@@ -143,7 +145,7 @@ public static class Interaction
 
         bool canCapture = ctx.ActiveId == 0
                           || (over != 0 && ctx.ActiveId == over);
-        if (hovered && input.LeftPressed && canCapture && !ctx.ClicksBlocked)
+        if (hovered && input.LeftPressed && canCapture && !ctx.ClicksBlocked && !layerBlocked)
         {
             ctx.ActiveId = id;
             held = true;
@@ -156,6 +158,7 @@ public static class Interaction
         bool clicked = false;
         bool doubleClicked = false;
 
+        // 释放必须清掉捕获，否则遮罩期间没送出点击的按下会变成残留 ActiveId
         if (input.LeftReleased && ctx.ActiveId == id && !ctx.ClicksBlocked)
         {
             clicked = hovered;
@@ -186,7 +189,7 @@ public static class Interaction
             out float hoverT, out float pressT);
 
         bool focused = ctx.FocusedId == id;
-        bool activated = focusable && focused && !ctx.ClicksBlocked
+        bool activated = focusable && focused && !ctx.ClicksBlocked && !layerBlocked
             && (input.EnterPressed || input.SpacePressed);
 
         return new WidgetState(hoverVisual, held, clicked, focused, doubleClicked, hoverT, pressT, activated);
@@ -274,6 +277,7 @@ public static class Interaction
         if (!ctx.Input.TabPressed || count == 0) return;
 
         int layer = ctx.FocusOrderPreviousMaxLayer;
+        if (ctx.TopModalLayer > 0 && layer < ctx.TopModalLayer) return;
         int cur = -1;
         for (int i = 0; i < count; i++)
         {

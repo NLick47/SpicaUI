@@ -230,7 +230,237 @@ internal static partial class Program
         FocusTrapChecks();
         DialogChecks();
         PopoverAndMenuChecks();
+        InputLayerChecks();
+        MenuSubmenuChecks();
         LayoutAndButtonChecks();
+    }
+
+    private static void MenuSubmenuChecks()
+    {
+        var ctx = new UiContext();
+        ctx.Glyphs = FakeGlyphs.Create();
+        var m = ctx.Theme.Metrics;
+        MenuEntry[] entries =
+        [
+            new("父项", static () => { }),
+            new("更多", null, submenu: new MenuEntry[]
+            {
+                new("子项 A", static () => { }),
+                new("子项 B", static () => { }),
+            }),
+        ];
+        int key = WidgetId.Hash("submenu-test");
+        float rowH = m.ControlHeight * 0.85f;
+        float pad = m.Padding * 0.5f;
+        var bounds = new Rect(50f, 50f, 160f, rowH * entries.Length + m.Padding);
+        float mx = bounds.X + pad + 20f;
+        float parentY = bounds.Y + pad + rowH * 1.5f;
+
+        ctx.BeginFrame(0.0, 400f, 300f);
+        ctx.Input.MouseX = bounds.X;
+        ctx.Input.MouseY = bounds.Y;
+        ctx.Input.RightPressed = true;
+        var ui = new Ui(ctx);
+        ui.ContextMenu("submenu-test", entries);
+        ui.EndFrame();
+
+        // 悬停「更多」等子菜单展开
+        for (int i = 1; i <= 2; i++)
+        {
+            ctx.BeginFrame(i == 1 ? 0.05 : 0.30, 400f, 300f);
+            ctx.Input.MouseX = mx;
+            ctx.Input.MouseY = parentY;
+            ui = new Ui(ctx);
+            ui.ContextMenu("submenu-test", entries);
+            ui.EndFrame();
+        }
+
+        // 移进子菜单第一项
+        float erRight = bounds.X + pad + (bounds.W - pad * 2f);
+        float erY = bounds.Y + pad + rowH;
+        float sx = Math.Clamp(erRight - 4f, 0f, 400f - 160f - 2f);
+        float sy = Math.Clamp(erY, 0f, Math.Max(0f, 300f - (rowH * 2f + m.Padding) - 2f));
+        float subX = sx + pad + 30f;
+        float subY = sy + pad + rowH * 0.5f;
+        for (int i = 0; i < 20; i++)
+        {
+            ctx.BeginFrame(0.35 + i * 0.05, 400f, 300f);
+            ctx.Input.MouseX = subX;
+            ctx.Input.MouseY = subY;
+            ui = new Ui(ctx);
+            ui.ContextMenu("submenu-test", entries);
+            ui.EndFrame();
+        }
+
+        int subKey = Interaction.Mix(key, 4096 + 1);
+        float parentFirst = ctx.Values.Get(Interaction.Mix(key, 0), 0f);
+        float subFirst = ctx.Values.Get(Interaction.Mix(subKey, 0), 0f);
+        Check("submenu hover does not highlight parent row", parentFirst < 0.05f,
+            $"parent={parentFirst} sub={subFirst}");
+        Check("submenu hover animates its own row", subFirst > 0.9f, subFirst.ToString());
+        float parentOpen = ctx.Values.Get(Interaction.Mix(key, 1), 0f);
+        Check("submenu parent row stays marked", parentOpen > 0.9f, parentOpen.ToString());
+    }
+
+    private static void InputLayerChecks()
+    {
+        Console.WriteLine("[Input layers]");
+        var anchor = new Rect(100f, 100f, 40f, 20f);
+        var options = PopoverOptions.Default with
+        {
+            Width = 100f,
+            Height = 50f,
+            Side = PopoverSide.Below,
+            Align = PopoverAlign.Start,
+            Offset = 0f,
+            Margin = 0f,
+            DismissOnOutside = false,
+            DismissOnEscape = false,
+            EnterSeconds = 0.01f,
+            ExitSeconds = 0.01f,
+        };
+
+        // 模态浮层：下一帧开始底层不亮、不接收按下和键盘；浮层内容照常交互
+        var ctx = new UiContext();
+        ctx.Glyphs = FakeGlyphs.Create();
+        bool open = true;
+        var under = new Rect(100f, 100f, 200f, 100f);
+        var inner = new Rect(110f, 130f, 60f, 30f);
+        WidgetState underState = default, innerState = default;
+        int innerClicks = 0;
+        PopoverContent content = (ref Ui ui, in Rect panel) =>
+        {
+            innerState = ui.Action(2002, inner, focusable: true);
+            if (innerState.Clicked) innerClicks++;
+        };
+
+        ctx.BeginFrame(0.0, 400f, 300f);
+        ctx.Input.MouseX = 120f;
+        ctx.Input.MouseY = 140f;
+        var ui = new Ui(ctx);
+        ui.Action(2001, under);
+        ui.Popover(0x4C415945, ref open, anchor, options, content);
+
+        ctx.BeginFrame(0.1, 400f, 300f);
+        ctx.Input.MouseX = 120f;
+        ctx.Input.MouseY = 140f;
+        ctx.Input.LeftPressed = true;
+        ctx.Input.EnterPressed = true;
+        ctx.FocusedId = 2001;
+        ui = new Ui(ctx);
+        underState = ui.Action(2001, under);
+        ui.Popover(0x4C415945, ref open, anchor, options, content);
+        Check("modal popover blocks underlying hover", !underState.Hovered);
+        Check("modal popover blocks underlying press and keys",
+            !underState.Held && !underState.Activated);
+        Check("popover content stays interactive", innerState.Hovered && innerState.Held,
+            $"hovered={innerState.Hovered} held={innerState.Held}");
+
+        ctx.BeginFrame(0.2, 400f, 300f);
+        ctx.Input.MouseX = 120f;
+        ctx.Input.MouseY = 140f;
+        ctx.Input.LeftReleased = true;
+        ui = new Ui(ctx);
+        underState = ui.Action(2001, under);
+        ui.Popover(0x4C415945, ref open, anchor, options, content);
+        Check("release does not click occluded control", innerClicks == 1 && !underState.Hovered,
+            $"clicks={innerClicks} hovered={underState.Hovered}");
+
+        open = false;
+        ctx.BeginFrame(0.4, 400f, 300f);
+        ui = new Ui(ctx);
+        ui.Popover(0x4C415945, ref open, anchor, options, content);
+        ctx.BeginFrame(0.6, 400f, 300f);
+        ui = new Ui(ctx);
+        ui.Popover(0x4C415945, ref open, anchor, options, content);
+        ctx.BeginFrame(0.8, 400f, 300f);
+        ctx.Input.MouseX = 120f;
+        ctx.Input.MouseY = 140f;
+        ui = new Ui(ctx);
+        underState = ui.Action(2001, under);
+        Check("occlusion lifts after popover exits", underState.Hovered, underState.Hovered.ToString());
+
+        // 非模态浮层只遮挡面板矩形，面板外底层照常响应
+        var nctx = new UiContext();
+        nctx.Glyphs = FakeGlyphs.Create();
+        bool nopen = true;
+        var noptions = options with { Modal = false };
+        WidgetState nUnder = default;
+        PopoverContent empty = (ref Ui ui, in Rect panel) => { };
+        nctx.BeginFrame(0.0, 400f, 300f);
+        nctx.Input.MouseX = 120f;
+        nctx.Input.MouseY = 140f;
+        ui = new Ui(nctx);
+        ui.Popover(0x4E4D4F44, ref nopen, anchor, noptions, empty);
+
+        nctx.BeginFrame(0.1, 400f, 300f);
+        nctx.Input.MouseX = 120f;
+        nctx.Input.MouseY = 140f;
+        ui = new Ui(nctx);
+        nUnder = ui.Action(2001, under);
+        ui.Popover(0x4E4D4F44, ref nopen, anchor, noptions, empty);
+        Check("non-modal popover occludes its panel", !nUnder.Hovered);
+
+        nctx.BeginFrame(0.2, 400f, 300f);
+        nctx.Input.MouseX = 20f;
+        nctx.Input.MouseY = 20f;
+        ui = new Ui(nctx);
+        nUnder = ui.Action(2001, new Rect(0f, 0f, 400f, 300f));
+        ui.Popover(0x4E4D4F44, ref nopen, anchor, noptions, empty);
+        Check("non-modal popover leaves outside interactive", nUnder.Hovered);
+
+        // 模态浮层打开时滚轮不再滚动底层列表
+        var wctx = new UiContext();
+        wctx.Glyphs = FakeGlyphs.Create();
+        var wheelTable = new TableView
+        {
+            Columns = new[] { TableColumn.Flexible("标题") },
+            RowHeight = 40f,
+            HeaderHeight = 0f,
+            RowCount = 1000,
+            InteractionId = 0x57484545,
+        };
+        bool wopen = true;
+        wctx.BeginFrame(0.0, 400f, 300f);
+        ui = new Ui(wctx);
+        ui.Popover(0x574F50, ref wopen, anchor, options, empty);
+        wctx.BeginFrame(0.05, 400f, 300f);
+        wctx.Input.MouseX = 50f;
+        wctx.Input.MouseY = 50f;
+        wctx.Input.WheelNotches = -1f;
+        ui = new Ui(wctx);
+        ui.Table(wheelTable, new Rect(0f, 0f, 300f, 200f));
+        ui.Popover(0x574F50, ref wopen, anchor, options, empty);
+        Check("modal popover blocks wheel under it",
+            wheelTable.Scroll.Goal is null && wheelTable.Scroll.Y == 0f,
+            $"y={wheelTable.Scroll.Y} goal={wheelTable.Scroll.Goal?.ToString() ?? "null"}");
+
+        // 模态 Dialog 整窗遮挡底层，包含键盘激活
+        var dctx = new UiContext();
+        dctx.Glyphs = FakeGlyphs.Create();
+        bool dopen = true;
+        var doptions = DialogOptions.New with
+        {
+            Width = 200f,
+            Height = 100f,
+            EnterSeconds = 0.01f,
+            ExitSeconds = 0.01f,
+        };
+        var dcontent = new DialogContent(DrawDialogContent);
+        dctx.BeginFrame(0.0, 400f, 300f);
+        ui = new Ui(dctx);
+        ui.Dialog(0x444C47, ref dopen, doptions, dcontent);
+
+        dctx.BeginFrame(0.1, 400f, 300f);
+        dctx.Input.MouseX = 20f;
+        dctx.Input.MouseY = 20f;
+        dctx.Input.EnterPressed = true;
+        dctx.FocusedId = 3001;
+        ui = new Ui(dctx);
+        var dUnder = ui.Action(3001, new Rect(0f, 0f, 100f, 100f), focusable: true);
+        ui.Dialog(0x444C47, ref dopen, doptions, dcontent);
+        Check("dialog blocks underlying hover and keys",
+            !dUnder.Hovered && !dUnder.Activated, $"hovered={dUnder.Hovered} activated={dUnder.Activated}");
     }
 
     private static void FocusTrapChecks()

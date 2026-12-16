@@ -25,6 +25,7 @@ public readonly record struct PopoverOptions
     public bool DismissOnOutside { get; init; }
     public bool DismissOnEscape { get; init; }
     public bool ExemptAnchor { get; init; }
+    public bool Modal { get; init; }
     public float EnterSeconds { get; init; }
     public float ExitSeconds { get; init; }
     public EaseKind EnterEase { get; init; }
@@ -38,6 +39,7 @@ public readonly record struct PopoverOptions
         Margin = 8f,
         DismissOnOutside = true,
         DismissOnEscape = true,
+        Modal = true,
         EnterSeconds = 0.16f,
         ExitSeconds = 0.12f,
         EnterEase = EaseKind.OutCubic,
@@ -127,6 +129,12 @@ public static class PopoverWidgets
 
             panel.Y += (1f - tr.Value) * options.Slide;
 
+            int layer = ctx.InputLayer + 1;
+            if (options.Modal)
+                ctx.AddOccluder(viewport, layer, modal: true);
+            else
+                ctx.AddOccluder(panel, layer);
+
             if (options.Scrim.A > 0 && tr.Value > 0f)
                 ui.Fill(viewport, options.Scrim.MultiplyAlpha(tr.Value));
 
@@ -151,9 +159,15 @@ public static class PopoverWidgets
             using var noHit = ui.NoInteraction(!tr.Open);
             bool savedBlocked = ctx.InputBlocked;
             bool savedClicks = ctx.ClicksBlocked;
+            int savedInputLayer = ctx.InputLayer;
+            int savedFocusLayer = ctx.FocusLayer;
             ctx.InputBlocked = false;
             ctx.ClicksBlocked = false;
+            ctx.InputLayer = layer;
+            ctx.FocusLayer = savedFocusLayer + 1;
             content(ref ui, in panel);
+            ctx.FocusLayer = savedFocusLayer;
+            ctx.InputLayer = savedInputLayer;
             ctx.ClicksBlocked = savedClicks;
             ctx.InputBlocked = savedBlocked;
 

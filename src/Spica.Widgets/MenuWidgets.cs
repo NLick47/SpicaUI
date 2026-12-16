@@ -145,7 +145,9 @@ internal static class MenuCore
         item.Kind = OverlayKind.Menu;
         item.Variant = ctx.CurrentVariant;
         item.Bounds = bounds;
-        item.Key = key;
+        // 每一层子菜单用独立的动画键，否则子项的悬停动画会串到父菜单同下标的行上
+        item.Key = level == 0 ? key : Interaction.Mix(key, 4096 + level);
+        item.Depth = level;
         item.Entries = entries;
         item.Selected = selected;
 

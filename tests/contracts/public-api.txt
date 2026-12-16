@@ -635,6 +635,7 @@ F Spica.Runtime.UiContext.HoverStartedId : System.Int32
 F Spica.Runtime.UiContext.InputBlocked : System.Boolean
 F Spica.Runtime.UiContext.InputCaretLine : System.Int32
 F Spica.Runtime.UiContext.InputGoalX : System.Single
+F Spica.Runtime.UiContext.InputLayer : System.Int32
 F Spica.Runtime.UiContext.InputScrollX : System.Single
 F Spica.Runtime.UiContext.InputScrollY : System.Single
 F Spica.Runtime.UiContext.InputStateId : System.Int32
@@ -1524,6 +1525,7 @@ M Spica.Runtime.Ui.PushTexture(in Spica.Abstractions.AtlasRect, in Spica.Abstrac
 M Spica.Runtime.Ui.PushTextureCorners(in Spica.Abstractions.AtlasRect, System.Single, System.Single, System.Single, System.Single, System.Single, System.Single, System.Single, System.Single, in Spica.Abstractions.Color) -> System.Void
 M Spica.Runtime.Ui.RentText(System.Int32) -> System.Span<System.Char>
 M Spica.Runtime.Ui.WakeAt(System.Double) -> System.Void
+M Spica.Runtime.UiContext.AddOccluder(in Spica.Abstractions.Rect, System.Int32, System.Boolean) -> System.Void
 M Spica.Runtime.UiContext.Allocate(System.Single, System.Single, System.Boolean) -> Spica.Abstractions.Rect
 M Spica.Runtime.UiContext.BeginFrame(System.Double, System.Single, System.Single) -> System.Void
 M Spica.Runtime.UiContext.EnterVariant(Spica.Abstractions.Variant) -> Spica.Runtime.VariantScope
@@ -2475,6 +2477,7 @@ P Spica.Runtime.UiContext.HotId : System.Int32
 P Spica.Runtime.UiContext.IconAtlas : Spica.Abstractions.IIconAtlas
 P Spica.Runtime.UiContext.Icons : Spica.Abstractions.IconSet
 P Spica.Runtime.UiContext.Input : Spica.Runtime.InputSnapshot
+P Spica.Runtime.UiContext.InputOccluded : System.Boolean
 P Spica.Runtime.UiContext.KeyboardNavActive : System.Boolean
 P Spica.Runtime.UiContext.Layout : Spica.Runtime.LayoutDebug
 P Spica.Runtime.UiContext.LayoutNodes : Spica.Runtime.LayoutCache
@@ -2576,6 +2579,7 @@ P Spica.Widgets.PopoverOptions.ExitSeconds : System.Single
 P Spica.Widgets.PopoverOptions.Glass : System.Nullable<Spica.Abstractions.GlassStyle>
 P Spica.Widgets.PopoverOptions.Height : System.Single
 P Spica.Widgets.PopoverOptions.Margin : System.Single
+P Spica.Widgets.PopoverOptions.Modal : System.Boolean
 P Spica.Widgets.PopoverOptions.Offset : System.Single
 P Spica.Widgets.PopoverOptions.Panel : Spica.Abstractions.BoxStyle
 P Spica.Widgets.PopoverOptions.Radius : System.Single

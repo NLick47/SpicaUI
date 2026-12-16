@@ -123,6 +123,8 @@ public static class DialogWidgets
             var panel = new Rect((ctx.ViewportW - width) * 0.5f,
                 (ctx.ViewportH - height) * 0.5f + (1f - appear) * 12f, width, height);
 
+            int layer = ctx.InputLayer + 1;
+            ctx.AddOccluder(new Rect(0f, 0f, ctx.ViewportW, ctx.ViewportH), layer, modal: true);
             var scrim = options.Scrim.A > 0 ? options.Scrim : ui.Theme.Palette.Overlay;
             if (appear > 0f) ui.Fill(new Rect(0f, 0f, ctx.ViewportW, ctx.ViewportH), scrim.MultiplyAlpha(appear));
 
@@ -152,20 +154,26 @@ public static class DialogWidgets
             if (!open)
             {
                 bool savedDisabled = ctx.InteractionDisabled;
+                int savedInputLayer = ctx.InputLayer;
                 ctx.InteractionDisabled = true;
+                ctx.InputLayer = layer;
                 content(ref ui, in panel);
+                ctx.InputLayer = savedInputLayer;
                 ctx.InteractionDisabled = savedDisabled;
             }
             else
             {
                 bool savedBlocked = ctx.InputBlocked;
                 bool savedClicks = ctx.ClicksBlocked;
+                int savedInputLayer = ctx.InputLayer;
                 ctx.InputBlocked = false;
                 ctx.ClicksBlocked = false;
+                ctx.InputLayer = layer;
                 int savedLayer = ctx.FocusLayer;
                 ctx.FocusLayer = savedLayer + 1;
                 content(ref ui, in panel);
                 ctx.FocusLayer = savedLayer;
+                ctx.InputLayer = savedInputLayer;
                 ctx.ClicksBlocked = savedClicks;
                 ctx.InputBlocked = savedBlocked;
             }

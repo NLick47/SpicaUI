@@ -138,7 +138,7 @@ public static class ScrollWidgets
             }
 
             float maxScroll = MathF.Max(0f, totalH - viewportHeight);
-            bool pointerInside = viewport.Contains(input.MouseX, input.MouseY);
+            bool pointerInside = !ctx.InputOccluded && viewport.Contains(input.MouseX, input.MouseY);
             if (pointerInside) ScrollWheel.Apply(ref scroll, ctx, t);
             if (scroll.Step(t.Motion, ScrollWheel.FrameDelta(ctx), maxScroll, ctx.Now))
                 ctx.RequestWakeAt(ctx.Now + 1.0 / 120.0);

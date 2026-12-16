@@ -66,7 +66,7 @@ public static class TitleBarWidgets
 {
     internal static void HandleCaptionPointer(UiContext ctx, in Rect caption)
     {
-        if (ctx.ActiveId != 0) return;
+        if (ctx.ActiveId != 0 || ctx.InputOccluded) return;
 
         var events = ctx.Input.Events;
         for (int i = 0; i < events.Length; i++)

@@ -227,6 +227,75 @@ public sealed class UiContext
 
     public int FocusLayer;
 
+    public int InputLayer;
+
+    private struct Occluder
+    {
+        public Rect Rect;
+        public int Layer;
+        public bool Modal;
+    }
+
+    private Occluder[] _occluders = new Occluder[16];
+    private Occluder[] _prevOccluders = new Occluder[16];
+    private int _occluderCount;
+    private int _prevOccluderCount;
+    private bool _pointerOccluderValid;
+    private float _pointerOccluderX;
+    private float _pointerOccluderY;
+    private int _pointerOccluderLayer;
+    private bool _topModalValid;
+    private int _topModalLayer;
+
+    public void AddOccluder(in Rect rect, int layer, bool modal = false)
+    {
+        if (rect.IsEmpty || layer <= 0) return;
+        if (_occluderCount >= _occluders.Length)
+            Array.Resize(ref _occluders, _occluders.Length * 2);
+        _occluders[_occluderCount++] = new Occluder { Rect = rect, Layer = layer, Modal = modal };
+    }
+
+    internal int PointerOccluderLayer
+    {
+        get
+        {
+            float mx = Input.MouseX, my = Input.MouseY;
+            if (_pointerOccluderValid && _pointerOccluderX == mx && _pointerOccluderY == my)
+                return _pointerOccluderLayer;
+            int top = 0;
+            for (int i = 0; i < _prevOccluderCount; i++)
+            {
+                ref readonly var o = ref _prevOccluders[i];
+                if (o.Layer > top && o.Rect.Contains(mx, my)) top = o.Layer;
+            }
+            _pointerOccluderX = mx;
+            _pointerOccluderY = my;
+            _pointerOccluderLayer = top;
+            _pointerOccluderValid = true;
+            return top;
+        }
+    }
+
+    internal int TopModalLayer
+    {
+        get
+        {
+            if (_topModalValid) return _topModalLayer;
+            int top = 0;
+            for (int i = 0; i < _prevOccluderCount; i++)
+            {
+                ref readonly var o = ref _prevOccluders[i];
+                if (o.Modal && o.Layer > top) top = o.Layer;
+            }
+            _topModalLayer = top;
+            _topModalValid = true;
+            return top;
+        }
+    }
+
+    // 当前绘制层是否被上层模态或指针位置的遮挡区域盖住
+    public bool InputOccluded => InputLayer < PointerOccluderLayer || InputLayer < TopModalLayer;
+
     internal int FocusMaxLayer;
 
     internal int LastClickId;
@@ -375,10 +444,18 @@ public sealed class UiContext
         FocusOrderPreviousMaxLayer = FocusMaxLayer;
         FocusMaxLayer = 0;
         FocusLayer = 0;
+        InputLayer = 0;
         InputBlocked = false;
         ClicksBlocked = false;
         InteractionDisabled = false;
         PriorityOverId = 0;
+        var prev = _prevOccluders;
+        _prevOccluders = _occluders;
+        _occluders = prev;
+        _prevOccluderCount = _occluderCount;
+        _occluderCount = 0;
+        _pointerOccluderValid = false;
+        _topModalValid = false;
         FocusOrderCount = 0;
         if (++FocusGen == 0)
         {
