@@ -36,11 +36,44 @@ public sealed class FontSet
 
     public int Count => _count;
 
+    // 工厂实际烘出新字号的次数：诊断页用它判断是否被零散字号撑爆
+    public int CreatedTables { get; private set; }
+
     public GlyphTable Get(int index) => _tables[System.Math.Clamp(index, 0, _count - 1)];
 
     public void SetFactory(System.Func<float, GlyphTable?> factory) => _factory = factory;
 
     public void SetBoldFactory(System.Func<float, GlyphTable?> factory) => _boldFactory = factory;
+
+    public GlyphTable? ResolveBoldExisting(float size, out float residualScale)
+    {
+        if (_boldCount == 0) { residualScale = 1f; return null; }
+        int best = 0;
+        float bestDiff = float.MaxValue;
+        for (int i = 0; i < _boldCount; i++)
+        {
+            float d = MathF.Abs(_boldTables[i].Size - size);
+            if (d < bestDiff) { bestDiff = d; best = i; }
+        }
+        var chosen = _boldTables[best];
+        residualScale = chosen.Size > 0f ? size / chosen.Size : 1f;
+        return chosen;
+    }
+
+    public GlyphTable NearestExisting(float size, out float residualScale)
+    {
+        if (_count == 0) throw new System.InvalidOperationException("FontSet is empty");
+        int best = 0;
+        float bestDiff = float.MaxValue;
+        for (int i = 0; i < _count; i++)
+        {
+            float d = System.Math.Abs(_tables[i].Size - size);
+            if (d < bestDiff) { bestDiff = d; best = i; }
+        }
+        var chosen = _tables[best];
+        residualScale = chosen.Size > 0f ? size / chosen.Size : 1f;
+        return chosen;
+    }
 
     public GlyphTable? ResolveBold(float size, out float residualScale)
     {
@@ -71,6 +104,7 @@ public sealed class FontSet
                     if (ReferenceEquals(_boldTables[i], baked)) { residualScale = baked.Size > 0 ? size / baked.Size : 1f; return baked; }
                 if (_boldCount >= _boldTables.Length) Array.Resize(ref _boldTables, _boldTables.Length * 2);
                 _boldTables[_boldCount++] = baked;
+                CreatedTables++;
                 residualScale = baked.Size > 0 ? size / baked.Size : 1f;
                 return baked;
             }
@@ -110,7 +144,11 @@ public sealed class FontSet
         for (int i = 0; i < _count; i++)
             if (object.ReferenceEquals(_tables[i], baked)) { known = true; break; }
 
-        if (!known) Add(baked);
+        if (!known)
+        {
+            Add(baked);
+            CreatedTables++;
+        }
         residualScale = baked.Size > 0f ? size / baked.Size : 1f;
         return baked;
     }

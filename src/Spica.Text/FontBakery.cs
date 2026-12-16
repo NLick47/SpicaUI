@@ -34,6 +34,17 @@ public sealed unsafe class FontBakery : IDisposable
 
     public int BakedSizes => _bakers.Count;
 
+    public long GlyphsBaked
+    {
+        get
+        {
+            long total = 0;
+            for (int i = 0; i < _bakers.Count; i++) total += _bakers[i].GlyphsBaked;
+            for (int i = 0; i < _fallbackBakers.Count; i++) total += _fallbackBakers[i].GlyphsBaked;
+            return total;
+        }
+    }
+
     public GlyphTable? BakeFallback(string fontPath, float size, bool bakeCharset = false)
     {
         if (string.IsNullOrEmpty(fontPath)) return null;

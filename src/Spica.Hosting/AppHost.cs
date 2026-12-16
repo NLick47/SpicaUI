@@ -211,6 +211,7 @@ public static class AppHost
         ctx.WhiteV = renderer.WhiteV;
         ctx.Platform = platform;
         ctx.Chrome = window.Chrome;
+        ctx.IdCollisionChecks = Environment.GetEnvironmentVariable("SPICA_ID_DEBUG") is not null;
 
         var satellites = new List<SatelliteWindow>();
         var services = new HostServices(ctx, window, renderer, images, imageStore, platform, headless,
@@ -249,6 +250,10 @@ public static class AppHost
             ctx.Glyphs = font.Primary.Table;
             ctx.Fonts = font.Fonts;
             fontDpi = dpi;
+            string? snapSetting = Environment.GetEnvironmentVariable("SPICA_FONT_SNAP");
+            ctx.FontSizePolicy = snapSetting == "0" ? FontSizePolicy.Warn
+                : snapSetting == "1" ? FontSizePolicy.Snap
+                : FontSizePolicy.Guard;
             // 字号、字体度量、DPI 可能全变了：上一套测量结果不能再用。
             ctx.InvalidateLayout();
         }
@@ -270,6 +275,8 @@ public static class AppHost
         long benchStart = -1;
         long benchAllocMax = 0;
         long benchAllocSum = 0;
+        int fontTablesSeen = font?.CreatedTables ?? 0;
+        long glyphsBakedSeen = font?.GlyphsBaked ?? 0;
 
         // 动作脚本模式记每帧耗时：结束时打印，卡顿出在哪一段一眼可见。
         var frameWatch = Stopwatch.StartNew();
@@ -310,10 +317,19 @@ public static class AppHost
                 WheelTrace.Log($"[iter] frame={frame} now={frameNow:F4} period={frameWatch.Elapsed.TotalMilliseconds:F1}ms");
             ctx.BeginFrame(frameNow, window.LogicalWidth, window.LogicalHeight);
             imageStore.BeginFrame(frame);
+            ctx.Diagnostics.ImageDecodes = imageStore.LastFrameDecodes;
+            ctx.Diagnostics.ImageUploads = imageStore.LastFrameUploads;
+            ctx.Diagnostics.ImageUploadBytes = imageStore.LastFrameUploadBytes;
+            ctx.Diagnostics.ImageEvictions = imageStore.LastFrameEvictions;
             ctx.Caps = renderer.Caps;
             ctx.DpiScale = window.DpiScale;
             renderer.DpiScale = window.DpiScale;
-            if (MathF.Abs(window.DpiScale - fontDpi) > 0.01f) RebuildFonts(window.DpiScale);
+            if (MathF.Abs(window.DpiScale - fontDpi) > 0.01f)
+            {
+                RebuildFonts(window.DpiScale);
+                fontTablesSeen = font?.CreatedTables ?? 0;
+                glyphsBakedSeen = font?.GlyphsBaked ?? 0;
+            }
 
             // 字形区满了：把启动之后按需烘的字形整体回收，下一帧用到的字重新烘一遍。
             // 至少隔两秒才回收一次，免得当前这一页的字本身就放不下时每帧都回收。
@@ -364,6 +380,15 @@ public static class AppHost
             }
             long tSubmit = frameWatch.ElapsedMilliseconds;
             double drawMs = benchFrames > 0 ? benchWatch.Elapsed.TotalMilliseconds : 0;
+            if (font is not null)
+            {
+                int tables = font.CreatedTables;
+                long baked = font.GlyphsBaked;
+                ctx.Diagnostics.FontTablesCreated = tables - fontTablesSeen;
+                ctx.Diagnostics.GlyphsBaked = (int)Math.Min(int.MaxValue, baked - glyphsBakedSeen);
+                fontTablesSeen = tables;
+                glyphsBakedSeen = baked;
+            }
 
             if (benchFrames > 0) benchWatch.Restart();
             renderer.Submit(ui);
@@ -443,8 +468,9 @@ public static class AppHost
                 if (ms > 50)
                 {
                     slowFrames++;
-                    if (slowLog.Length < 800)
-                        slowLog.Append($" [f{frame} {ms}ms 画{tSubmit - tDraw}+提交{ms - (tSubmit - tDraw)}]");
+                    if (slowLog.Length < 1600)
+                        slowLog.Append($" [f{frame} {ms}ms 画{tSubmit - tDraw}+提交{ms - (tSubmit - tDraw)} " +
+                                       $"{ctx.Diagnostics.Attribution}]");
                 }
             }
 

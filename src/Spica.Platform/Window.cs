@@ -439,13 +439,14 @@ public sealed unsafe class Window : IUiWindow
             {
                 // 一帧多个滚轮事件必须累加，覆盖写会丢增量
                 // FLIPPED 时数值已是屏幕方向，再乘 -1 会反
-                bool fractional = MathF.Abs(ev->WheelY - MathF.Round(ev->WheelY)) > 0.0001f;
+                bool fractional = MathF.Abs(ev->WheelY - MathF.Round(ev->WheelY)) > 0.0001f
+                    || MathF.Abs(ev->WheelX - MathF.Round(ev->WheelX)) > 0.0001f;
                 // 这么大的增量只可能是连续滚动的点数
                 const float TrackpadDeltaThreshold = 4f;
-                // 小数和大增量都是连续滚动
+                // 小数和大增量都是连续滚动；横向纯滑时 WheelY 可能正好是 0，两个轴都要看
                 // 整数里外接鼠标是滚轮，内置设备交给输入层再判断
-                var kind = fractional ? WheelKind.Trackpad
-                    : MathF.Abs(ev->WheelY) >= TrackpadDeltaThreshold ? WheelKind.Trackpad
+                var kind = fractional || MathF.Abs(ev->WheelY) >= TrackpadDeltaThreshold
+                    || MathF.Abs(ev->WheelX) >= TrackpadDeltaThreshold ? WheelKind.Trackpad
                     : ev->Data1 != 0 ? WheelKind.Mouse
                     : WheelKind.Unknown;
                 // SDL 把点数乘 0.1 当格，定性后乘回来

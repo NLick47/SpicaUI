@@ -23,13 +23,15 @@ internal readonly struct DecodeSpec
     public readonly int TargetHeight;
     public readonly ImageFit Fit;
     public readonly float CornerRatio;
+    public readonly float BlurRadius;
 
-    public DecodeSpec(int targetWidth, int targetHeight, ImageFit fit, float cornerRatio)
+    public DecodeSpec(int targetWidth, int targetHeight, ImageFit fit, float cornerRatio, float blurRadius = 0f)
     {
         TargetWidth = targetWidth;
         TargetHeight = targetHeight;
         Fit = fit;
         CornerRatio = cornerRatio;
+        BlurRadius = blurRadius;
     }
 }
 
@@ -137,6 +139,8 @@ internal static class PngDecoder
 
             if (spec.CornerRatio > 0f)
                 ImagePalette.RoundCorners(output.AsSpan(0, byteLength), outW, outH, spec.CornerRatio);
+            if (spec.BlurRadius > 0f)
+                ImagePalette.Blur(output.AsSpan(0, byteLength), outW, outH, spec.BlurRadius);
 
             var (top, bottom) = ImagePalette.DominantColors(output.AsSpan(0, byteLength), outW, outH);
             result = new DecodedImage

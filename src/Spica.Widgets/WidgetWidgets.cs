@@ -23,6 +23,39 @@ public static class WidgetWidgets
         public PriorityScope PriorityOver(int priorityOver)
             => new(ui.Context, priorityOver);
 
+        public WidgetIdScope IdScope(string name) => new(ui.Context, WidgetId.Hash(name));
+
+        public WidgetIdScope IdScope(int id) => new(ui.Context, id);
+
+        public int Id(string local) => ui.Context.ScopedHash(local);
+
+        public int Id(int local) => ui.Context.ScopedId(local);
+
+        public ActionGroupScope ActionGroup(int id, Rect rect, out WidgetState state,
+            bool focusable = true, float focusRadius = -1f, bool drawFocusRing = true, int priorityOver = 0)
+        {
+            var ctx = ui.Context;
+            state = priorityOver != 0
+                ? Interaction.Update(ctx, id, rect, focusable, priorityOver)
+                : Interaction.Update(ctx, id, rect, focusable);
+            if (state.Hovered || state.Held) Interaction.SetCursor(ctx, CursorShape.Hand);
+            if (drawFocusRing && state.Focused)
+            {
+                float radius = focusRadius < 0f ? ui.Theme.Metrics.RadiusSmall : focusRadius;
+                Interaction.DrawFocusRing(ctx, ref ui, rect, radius);
+            }
+            return new ActionGroupScope(ctx, id);
+        }
+
+        public WidgetState ActionGroup(int id, Rect rect, UiFrame children,
+            bool focusable = true, float focusRadius = -1f, bool drawFocusRing = true, int priorityOver = 0)
+        {
+            WidgetState state;
+            using (ui.ActionGroup(id, rect, out state, focusable, focusRadius, drawFocusRing, priorityOver))
+                children(ref ui);
+            return state;
+        }
+
         public InteractionScope NoInteraction(bool disabled = true)
             => new(ui.Context, disabled);
 

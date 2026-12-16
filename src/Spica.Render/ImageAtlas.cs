@@ -157,6 +157,22 @@ public sealed class PngImage
         ImagePalette.RoundCorners(Rgba, Width, Height, r / MathF.Min(Width, Height));
     }
 
+    public PngImage CornerMasked(float ratio)
+    {
+        var copy = new byte[Rgba.Length];
+        Buffer.BlockCopy(Rgba, 0, copy, 0, Rgba.Length);
+        ImagePalette.RoundCorners(copy, Width, Height, ratio);
+        return new PngImage(Width, Height, copy);
+    }
+
+    public PngImage Blurred(float radius)
+    {
+        var copy = new byte[Rgba.Length];
+        Buffer.BlockCopy(Rgba, 0, copy, 0, Rgba.Length);
+        ImagePalette.Blur(copy, Width, Height, radius);
+        return new PngImage(Width, Height, copy);
+    }
+
     public PngImage CropCenter(int w, int h)
     {
         w = Math.Min(w, Width);

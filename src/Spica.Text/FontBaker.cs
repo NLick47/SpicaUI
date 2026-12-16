@@ -28,6 +28,8 @@ public sealed unsafe class FontBaker : IDisposable
     }
     public float Size { get; }
 
+    public long GlyphsBaked { get; private set; }
+
     private bool _onDemandEnabled;
     private static bool _atlasFullReported;
     private byte[] _rgba = Array.Empty<byte>();
@@ -135,6 +137,7 @@ public sealed unsafe class FontBaker : IDisposable
         if (codepoint < 0 || codepoint >= _table.Capacity) return false;
 
         bool baked = BakeGlyph(codepoint);
+        if (baked) GlyphsBaked++;
         // 部分相位烘了也要记上，回收时才不会留下失效矩形
         if (baked || _table.Get(codepoint).IsBaked)
         {

@@ -61,6 +61,11 @@ public sealed class FontSession : IDisposable
 
     public FontSet Fonts { get; }
 
+    public int CreatedTables => Fonts.CreatedTables;
+
+    public long GlyphsBaked
+        => Primary.GlyphsBaked + (Bakery?.GlyphsBaked ?? 0) + (Bold?.GlyphsBaked ?? 0);
+
     public void Dispose()
     {
         Primary.Dispose();

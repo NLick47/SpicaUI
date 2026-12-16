@@ -32,6 +32,13 @@ public static class OverlayWidgets
             ctx.RequestWake(ctx.Now + ui.Theme.Motion.ToastSeconds + 0.4);
         }
 
+        public void Toast(ReadOnlySpan<char> message, in Color? color = null)
+        {
+            var ctx = ui.Context;
+            ctx.Toasts.Show(message, ctx.Now, color ?? ui.Context.Styles.Toast().Accent.Normal);
+            ctx.RequestWake(ctx.Now + ui.Theme.Motion.ToastSeconds + 0.4);
+        }
+
         public void TooltipFor(string id, [InterpolatedStringHandlerArgument("ui")] TextHandler h,
             in Rect anchor, bool hovered, TooltipPlacement placement = TooltipPlacement.Below)
             => ui.TooltipFor(WidgetId.Hash(id), h.Text, anchor, hovered, placement);

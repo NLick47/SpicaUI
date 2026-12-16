@@ -44,6 +44,7 @@ public sealed class CodePointShaper : ITextShaper
         float spacing = residual > 0f ? request.LetterSpacing / residual : request.LetterSpacing;
         if (!_ctx.MeasureCache.TryGet(glyphs, text, spacing, out float width))
         {
+            _ctx.Diagnostics.TextMeasureMisses++;
             width = glyphs.Measure(text, spacing);
             _ctx.MeasureCache.Store(glyphs, text, spacing, width);
         }

@@ -22,6 +22,24 @@ internal readonly struct ScrollBarState
     }
 }
 
+internal readonly struct ScrollBarXState
+{
+    public readonly Rect Track;
+    public readonly float ThumbX;
+    public readonly float ThumbWidth;
+    public readonly WidgetState Thumb;
+    public readonly float Visibility;
+
+    public ScrollBarXState(in Rect track, float thumbX, float thumbWidth, in WidgetState thumb, float visibility)
+    {
+        Track = track;
+        ThumbX = thumbX;
+        ThumbWidth = thumbWidth;
+        Thumb = thumb;
+        Visibility = visibility;
+    }
+}
+
 internal static class ScrollBar
 {
     public const float Inset = 3f;
@@ -88,6 +106,70 @@ internal static class ScrollBar
         {
             Fill = color.WithAlpha(color.A / 255f * state.Visibility),
             Border = Color.Transparent, BorderWidth = 0f, Radius = thumbW * 0.5f, Padding = 0f,
+        });
+    }
+
+    public static ScrollBarXState UpdateX(ref Ui ui, int key, in Rect area, ref ScrollState scroll,
+        float maxScroll, float viewportW, float contentW, bool pointerOver, double now)
+    {
+        var ctx = ui.Context;
+        if (maxScroll <= 0.5f) return default;
+
+        float barH = ctx.Theme.Metrics.ScrollBarWidth;
+        var track = new Rect(area.X + Inset, area.Bottom - barH - Inset, area.W - Inset * 2f, barH);
+        if (track.W <= 0f) return default;
+
+        float thumbW = MathF.Min(track.W, MathF.Max(MinThumb, track.W * (viewportW / MathF.Max(1f, contentW))));
+        float thumbX = track.X + (track.W - thumbW) * (scroll.X / maxScroll);
+        var thumb = new Rect(thumbX, track.Y - Inset, thumbW, barH + Inset * 2f);
+
+        int thumbId = key ^ 0x5C021;
+        var thumbSt = Interaction.Update(ctx, thumbId, thumb, focusable: false);
+        var trackSt = Interaction.Update(ctx, thumbId ^ 0x5C022, track, focusable: false);
+        var input = ctx.Input;
+        bool moved = false;
+
+        if (thumbSt.Hovered || thumbSt.Held) Interaction.SetCursor(ctx, CursorShape.ResizeH);
+
+        if (thumbSt.Held)
+        {
+            float rel = (input.MouseX - track.X - thumbW * 0.5f) / MathF.Max(1f, track.W - thumbW);
+            scroll.JumpToX(Ease.Clamp01(rel) * maxScroll, maxScroll);
+            moved = true;
+        }
+        else if (trackSt.Clicked && !thumbSt.Hovered)
+        {
+            float rel = (input.MouseX - thumbW * 0.5f - track.X) / MathF.Max(1f, track.W - thumbW);
+            scroll.JumpToX(Ease.Clamp01(rel) * maxScroll, maxScroll);
+            moved = true;
+        }
+        if (moved)
+        {
+            thumbX = track.X + (track.W - thumbW) * (scroll.X / maxScroll);
+            ctx.RequestWakeAt(ctx.Now + 1.0 / 120.0);
+        }
+
+        bool show = thumbSt.Hovered || thumbSt.Held || pointerOver || (scroll.InputAt > 0 && now - scroll.InputAt < 0.9);
+        float visibility = ctx.Values.Advance(ctx, thumbId ^ 0x5C023, show ? 1f : 0f, 0.07f);
+        return new ScrollBarXState(track, thumbX, thumbW, thumbSt, visibility);
+    }
+
+    public static void DrawX(ref Ui ui, in ScrollBarXState state)
+    {
+        if (state.Visibility <= 0.004f) return;
+
+        var skin = ui.Context.Styles.ScrollBar();
+        float barH = ui.Theme.Metrics.ScrollBarWidth;
+        float grow = MathF.Max(state.Thumb.HoverT, state.Thumb.PressT);
+        float thumbH = barH + 2f * grow;
+        var visual = new Rect(state.ThumbX, state.Track.Bottom - thumbH, state.ThumbWidth, thumbH);
+        var color = Interaction.ResolveAnimated(skin.Thumb,
+            new VisualState { Hovered = state.Thumb.Hovered, Pressed = state.Thumb.Held },
+            state.Thumb.HoverT, state.Thumb.PressT);
+        ui.Box(visual, new BoxStyle
+        {
+            Fill = color.WithAlpha(color.A / 255f * state.Visibility),
+            Border = Color.Transparent, BorderWidth = 0f, Radius = thumbH * 0.5f, Padding = 0f,
         });
     }
 }

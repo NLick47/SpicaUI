@@ -69,6 +69,64 @@ internal static class ImagePalette
         return Luma(a) >= Luma(b) ? (a, b) : (b, a);
     }
 
+    internal static void Blur(Span<byte> abgr, int width, int height, float radius)
+    {
+        int r = (int)MathF.Round(radius);
+        if (r <= 0 || width <= 0 || height <= 0) return;
+        if (r > Math.Max(width, height)) r = Math.Max(width, height);
+        var tmp = new byte[abgr.Length];
+        for (int pass = 0; pass < 2; pass++)
+        {
+            BlurHorizontal(abgr, tmp, width, height, r);
+            BlurVertical(tmp, abgr, width, height, r);
+        }
+    }
+
+    private static void BlurHorizontal(ReadOnlySpan<byte> src, Span<byte> dst, int width, int height, int r)
+    {
+        int window = r * 2 + 1;
+        for (int y = 0; y < height; y++)
+        {
+            int row = y * width * 4;
+            for (int c = 0; c < 4; c++)
+            {
+                int sum = 0;
+                for (int i = -r; i <= r; i++)
+                    sum += src[row + Math.Clamp(i, 0, width - 1) * 4 + c];
+                for (int x = 0; x < width; x++)
+                {
+                    dst[row + x * 4 + c] = (byte)(sum / window);
+                    int remove = Math.Max(0, x - r);
+                    int add = Math.Min(width - 1, x + r + 1);
+                    sum += src[row + add * 4 + c] - src[row + remove * 4 + c];
+                }
+            }
+        }
+    }
+
+    private static void BlurVertical(ReadOnlySpan<byte> src, Span<byte> dst, int width, int height, int r)
+    {
+        int window = r * 2 + 1;
+        int stride = width * 4;
+        for (int x = 0; x < width; x++)
+        {
+            int col = x * 4;
+            for (int c = 0; c < 4; c++)
+            {
+                int sum = 0;
+                for (int i = -r; i <= r; i++)
+                    sum += src[Math.Clamp(i, 0, height - 1) * stride + col + c];
+                for (int y = 0; y < height; y++)
+                {
+                    dst[y * stride + col + c] = (byte)(sum / window);
+                    int remove = Math.Max(0, y - r);
+                    int add = Math.Min(height - 1, y + r + 1);
+                    sum += src[add * stride + col + c] - src[remove * stride + col + c];
+                }
+            }
+        }
+    }
+
     internal static void RoundCorners(Span<byte> abgr, int width, int height, float ratio)
     {
         float r = Math.Clamp(ratio, 0f, 0.5f) * MathF.Min(width, height);

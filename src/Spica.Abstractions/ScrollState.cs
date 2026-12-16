@@ -2,22 +2,36 @@ using System;
 
 namespace Spica.Abstractions;
 
+public enum ScrollAxis : byte
+{
+    Vertical,
+    Horizontal,
+    Both,
+}
+
 public struct ScrollState
 {
     public float Velocity;
-
     public float Y;
-
     public float? Goal;
 
-    public double InputAt;
+    public float VelocityX;
+    public float X;
+    public float? GoalX;
 
+    public double InputAt;
     public double SteppedAt;
 
     public void ScrollBy(float delta)
     {
         Goal = (Goal ?? Y) + delta;
         Velocity = 0f;
+    }
+
+    public void ScrollByX(float delta)
+    {
+        GoalX = (GoalX ?? X) + delta;
+        VelocityX = 0f;
     }
 
     public void Follow(float delta)
@@ -27,10 +41,23 @@ public struct ScrollState
         Velocity = 0f;
     }
 
+    public void FollowX(float delta)
+    {
+        X += delta;
+        GoalX = null;
+        VelocityX = 0f;
+    }
+
     public void Fling(float velocity)
     {
         Velocity = velocity;
         Goal = null;
+    }
+
+    public void FlingX(float velocity)
+    {
+        VelocityX = velocity;
+        GoalX = null;
     }
 
     public void JumpTo(float y, float max)
@@ -40,11 +67,21 @@ public struct ScrollState
         Velocity = 0f;
     }
 
+    public void JumpToX(float x, float max)
+    {
+        X = Math.Clamp(x, 0f, max);
+        GoalX = null;
+        VelocityX = 0f;
+    }
+
     public void Reset()
     {
         Y = 0f;
         Goal = null;
         Velocity = 0f;
+        X = 0f;
+        GoalX = null;
+        VelocityX = 0f;
     }
 
     public void EnsureVisible(float top, float height, float viewport, float max)
@@ -56,41 +93,69 @@ public struct ScrollState
         Velocity = 0f;
     }
 
+    public void EnsureVisibleX(float left, float width, float viewport, float max)
+    {
+        float x = GoalX ?? X;
+        if (left < x) x = left;
+        else if (left + width > x + viewport) x = left + width - viewport;
+        GoalX = Math.Clamp(x, 0f, max);
+        VelocityX = 0f;
+    }
+
     public bool Step(in Motion motion, float dt, float max, double now)
     {
-        if (Velocity != 0f)
+        float gap = (float)(now - SteppedAt);
+        bool stale = SteppedAt > 0 && gap > 0.25;
+        StepAxis(ref Y, ref Velocity, ref Goal, motion, dt, max, stale);
+        SteppedAt = now;
+        return Velocity != 0f || Goal is not null;
+    }
+
+    public bool Step2D(in Motion motion, float dt, float maxX, float maxY, double now)
+    {
+        float gap = (float)(now - SteppedAt);
+        bool stale = SteppedAt > 0 && gap > 0.25;
+        StepAxis(ref X, ref VelocityX, ref GoalX, motion, dt, maxX, stale);
+        StepAxis(ref Y, ref Velocity, ref Goal, motion, dt, maxY, stale);
+        SteppedAt = now;
+        return VelocityX != 0f || GoalX is not null || Velocity != 0f || Goal is not null;
+    }
+
+    private static bool StepAxis(ref float pos, ref float velocity, ref float? goal,
+        in Motion motion, float dt, float max, bool stale)
+    {
+        if (velocity != 0f)
         {
             // 隔太久没推进时惯性早停，别等回来时自己滚
-            if (SteppedAt > 0 && now - SteppedAt > 0.25) Velocity = 0f;
+            if (stale) velocity = 0f;
             else
             {
-                Y += Velocity * dt;
-                Velocity *= MathF.Pow(0.5f, dt / MathF.Max(1e-4f, (float)motion.ScrollFlingHalfLife));
+                pos += velocity * dt;
+                velocity *= MathF.Pow(0.5f, dt / MathF.Max(1e-4f, (float)motion.ScrollFlingHalfLife));
                 // 一帧走不到半像素就停
-                if (MathF.Abs(Velocity) < 30f) Velocity = 0f;
+                if (MathF.Abs(velocity) < 30f) velocity = 0f;
             }
         }
-        SteppedAt = now;
 
-        if (Y <= 0f) { Y = 0f; Velocity = 0f; }
-        else if (Y >= max) { Y = max; Velocity = 0f; }
+        if (pos <= 0f) { pos = 0f; velocity = 0f; }
+        else if (pos >= max) { pos = max; velocity = 0f; }
 
-        if (Goal is not { } goal) return Velocity != 0f;
+        if (goal is not { } target) return velocity != 0f;
 
-        goal = Math.Clamp(goal, 0f, max);
-        Goal = goal;
-        float d = goal - Y;
+        target = Math.Clamp(target, 0f, max);
+        goal = target;
+        float d = target - pos;
         // 首帧就动，最后几像素定速收尾
         float half = MathF.Max(1e-4f, (float)motion.ScrollHalfLife);
         float move = d * (1f - MathF.Pow(0.5f, dt / half));
         float tail = (float)motion.ScrollTailSpeed * dt;
         if (MathF.Abs(move) < tail) move = MathF.Sign(d) * MathF.Min(MathF.Abs(d), tail);
-        Y += move;
+        pos += move;
 
-        if (MathF.Abs(goal - Y) < 0.5f)
+        if (MathF.Abs(target - pos) < 0.5f)
         {
-            Y = goal;
-            Goal = null;
+            pos = target;
+            goal = null;
             return false;
         }
         return true;

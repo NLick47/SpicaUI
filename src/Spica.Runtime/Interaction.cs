@@ -34,6 +34,40 @@ public static class WidgetId
         int result = (int)x;
         return result == 0 ? 1 : result;
     }
+
+    public static int Combine(int parent, ReadOnlySpan<char> local)
+        => Mix(parent, Hash(local));
+
+    public static int Combine(int parent, string local)
+        => Mix(parent, Hash(local));
+
+    public static int Combine(int parent, int local)
+        => Mix(parent, local);
+}
+
+public ref struct WidgetIdScope
+{
+    private readonly UiContext _ctx;
+    private readonly int _savedDepth;
+
+    public WidgetIdScope(UiContext ctx, int scopeId)
+    {
+        _ctx = ctx;
+        _savedDepth = ctx.IdScopeDepth;
+        ctx.PushIdScope(scopeId);
+    }
+
+    public readonly int Id(string local) => _ctx.ScopedHash(local);
+
+    public readonly int Id(ReadOnlySpan<char> local) => _ctx.ScopedId(WidgetId.Hash(local));
+
+    public readonly int Id(int local) => _ctx.ScopedId(local);
+
+    public readonly int Mix(string local, int part) => WidgetId.Mix(Id(local), part);
+
+    public readonly int Mix(int local, int part) => WidgetId.Mix(Id(local), part);
+
+    public readonly void Dispose() => _ctx.PopIdScope(_savedDepth);
 }
 
 public ref struct PriorityScope
@@ -49,6 +83,21 @@ public ref struct PriorityScope
     }
 
     public readonly void Dispose() => _ctx.PriorityOverId = _saved;
+}
+
+public ref struct ActionGroupScope
+{
+    private readonly UiContext _ctx;
+    private readonly int _savedPriority;
+
+    public ActionGroupScope(UiContext ctx, int id)
+    {
+        _ctx = ctx;
+        _savedPriority = ctx.PriorityOverId;
+        ctx.PriorityOverId = id;
+    }
+
+    public readonly void Dispose() => _ctx.PriorityOverId = _savedPriority;
 }
 
 public ref struct InteractionScope
@@ -97,6 +146,15 @@ public static class Interaction
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int Mix(int id, int part) => WidgetId.Mix(id, part);
 
+    public static int Combine(int parent, ReadOnlySpan<char> local)
+        => WidgetId.Mix(parent, WidgetId.Hash(local));
+
+    public static int Combine(int parent, string local)
+        => WidgetId.Mix(parent, WidgetId.Hash(local));
+
+    public static int Combine(int parent, int local)
+        => WidgetId.Mix(parent, local);
+
     public static bool HitTest(UiContext ctx, in Rect r) => HitTest(ctx, r, menuExempt: false);
 
     public static bool HitTest(UiContext ctx, in Rect r, bool menuExempt)
@@ -130,6 +188,7 @@ public static class Interaction
     public static WidgetState Hover(UiContext ctx, int id, in Rect r, bool hoverSuppressed = false)
     {
         if (ctx.MeasureOnly || ctx.InteractionDisabled) return default;
+        if (ctx.IdCollisionChecks) ctx.TrackInteractionId(id);
         bool hovered = !ctx.InputOccluded && HitTest(ctx, r, menuExempt: false);
         bool hoverVisual = hovered && !hoverSuppressed && !ctx.ScrollActive;
         ctx.Anim.Advance(ctx, id, hoverVisual, false, (float)(ctx.Now - ctx.PrevNow), ctx.Theme.Motion,
@@ -149,6 +208,7 @@ public static class Interaction
         ctx.Chrome.AddInteractiveRegion(screenRect);
 
         if (UiProbe.Enabled) ctx.Probe.Hit(id, in r);
+        if (ctx.IdCollisionChecks) ctx.TrackInteractionId(id);
 
         var input = ctx.Input;
         bool layerBlocked = ctx.InputOccluded;

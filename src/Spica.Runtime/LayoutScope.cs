@@ -30,6 +30,12 @@ public ref struct LayoutScope
         ref var f = ref _ctx.LayoutStack[_frameIndex];
         float usedW = f.MaxChildW;
         float usedH = f.MaxChildH;
+        if (f.Wrap)
+        {
+            usedH = f.CursorY - f.Content.Y + f.RowHeight;
+            if (_frameIndex > 0 && !_ctx.LayoutStack[_frameIndex - 1].IsRow)
+                usedW = f.Content.W;
+        }
 
         _ctx.LayoutDepth = _frameIndex;
 

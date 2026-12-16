@@ -64,6 +64,27 @@ public static class InputExtras
             ui.Text(tmp[..(fit + 1)], rect, style with { AlignY = style.AlignY > 0f ? style.AlignY : 0.5f });
         }
 
+        public void TextLine(ReadOnlySpan<char> text, float height, TextStyle style = default)
+        {
+            var ctx = ui.Context;
+            bool inRow = ctx.LayoutDepth > 0 && ctx.LayoutStack[ctx.LayoutDepth - 1].IsRow;
+            if (inRow)
+            {
+                float scale = style.Scale <= 0f ? 1f : style.Scale;
+                float width = ui.MeasureText(text, scale, style.LetterSpacing, style.Bold) + 1f;
+                Rect slot = ctx.Allocate(width, height);
+                ui.TextFit(text, slot, style);
+                return;
+            }
+            float w = ctx.LayoutDepth > 0 ? ctx.LayoutStack[ctx.LayoutDepth - 1].Content.W : ctx.ViewportW;
+            Rect line = ctx.Allocate(w, height, stretchWidth: true);
+            ui.TextFit(text, line, style);
+        }
+
+        public void TextLine([InterpolatedStringHandlerArgument("ui")] TextHandler h, float height,
+            TextStyle style = default)
+            => ui.TextLine(h.Text, height, style);
+
         public void ComboBox(string id, ref string value, ReadOnlyMemory<string> options,
             float width = 200f, string placeholder = "", bool enabled = true)
         {

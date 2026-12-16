@@ -22,6 +22,29 @@ public enum ImageState
     Failed,
 }
 
+public readonly record struct ImageOptions
+{
+    public ImageFit Fit { get; init; }
+    public float CornerRatio { get; init; }
+    public bool BakeCorners { get; init; }
+    public float BlurRadius { get; init; }
+    public float PixelRatio { get; init; }
+}
+
+public readonly struct ImageVariant
+{
+    public ImageVariant(string path, int width, int height)
+    {
+        Path = path;
+        Width = width;
+        Height = height;
+    }
+
+    public string Path { get; }
+    public int Width { get; }
+    public int Height { get; }
+}
+
 public readonly struct ImageHandle : IEquatable<ImageHandle>
 {
     internal readonly int Value;
@@ -91,6 +114,8 @@ public sealed class ImageStore : IDisposable
         public int H;
         public ImageFit Fit;
         public float CornerRatio;
+        public bool BakeCorners;
+        public float BlurRadius;
         public DecodeToken Token = new();
         public ImageState State;
         public int BlockId = -1;
@@ -187,6 +212,59 @@ public sealed class ImageStore : IDisposable
 
     public ImageHandle Request(string key, string path, int width, int height,
         ImageFit fit = ImageFit.Cover, float cornerRatio = 0f)
+        => RequestCore(key, path, width, height, fit, cornerRatio, bakeCorners: true, blurRadius: 0f);
+
+    public ImageHandle Request(string key, string path, int width, int height, in ImageOptions options)
+        => RequestCore(key, path, width, height, options.Fit, options.CornerRatio,
+            options.BakeCorners, options.BlurRadius);
+
+    public static int SelectVariant(ReadOnlySpan<ImageVariant> variants, int targetWidth, int targetHeight,
+        float pixelRatio = 1f)
+    {
+        if (variants.IsEmpty) return -1;
+        float scale = pixelRatio <= 0f ? 1f : pixelRatio;
+        int needW = Math.Max(1, (int)MathF.Ceiling(targetWidth * scale));
+        int needH = Math.Max(1, (int)MathF.Ceiling(targetHeight * scale));
+
+        int best = -1;
+        long bestArea = long.MaxValue;
+        int fallback = 0;
+        long fallbackArea = -1;
+        for (int i = 0; i < variants.Length; i++)
+        {
+            var v = variants[i];
+            if (string.IsNullOrEmpty(v.Path) || v.Width <= 0 || v.Height <= 0) continue;
+            long area = (long)v.Width * v.Height;
+            if (area > fallbackArea)
+            {
+                fallbackArea = area;
+                fallback = i;
+            }
+            if (v.Width >= needW && v.Height >= needH && area < bestArea)
+            {
+                bestArea = area;
+                best = i;
+            }
+        }
+        return best >= 0 ? best : fallback;
+    }
+
+    public ImageHandle RequestResponsive(string key, ReadOnlySpan<ImageVariant> variants,
+        int targetWidth, int targetHeight, in ImageOptions options)
+    {
+        int index = SelectVariant(variants, targetWidth, targetHeight, options.PixelRatio);
+        if (index < 0) return default;
+        var v = variants[index];
+        float scale = options.PixelRatio <= 0f ? 1f : options.PixelRatio;
+        int w = Math.Max(1, (int)MathF.Ceiling(targetWidth * scale));
+        int h = Math.Max(1, (int)MathF.Ceiling(targetHeight * scale));
+        string variantKey = $"{key}#{v.Width}x{v.Height}@{w}x{h}";
+        return RequestCore(variantKey, v.Path, w, h, options.Fit, options.CornerRatio,
+            options.BakeCorners, options.BlurRadius);
+    }
+
+    private ImageHandle RequestCore(string key, string path, int width, int height,
+        ImageFit fit, float cornerRatio, bool bakeCorners, float blurRadius)
     {
         if (_disposed || string.IsNullOrEmpty(key) || string.IsNullOrEmpty(path) || width <= 0 || height <= 0)
             return default;
@@ -210,6 +288,8 @@ public sealed class ImageStore : IDisposable
             H = height,
             Fit = fit,
             CornerRatio = cornerRatio,
+            BakeCorners = bakeCorners,
+            BlurRadius = blurRadius,
             State = ImageState.Pending,
             LastUsedFrame = _frameIndex,
             Gen = gen,
@@ -222,7 +302,7 @@ public sealed class ImageStore : IDisposable
             Slot = slot,
             Gen = gen,
             Path = path,
-            Spec = new DecodeSpec(width, height, fit, cornerRatio),
+            Spec = new DecodeSpec(width, height, fit, bakeCorners ? cornerRatio : 0f, blurRadius),
             Token = entry.Token,
         });
         return new ImageHandle(Pack(slot, gen));
@@ -248,7 +328,8 @@ public sealed class ImageStore : IDisposable
                 Slot = slot,
                 Gen = entry.Gen,
                 Path = entry.Path,
-                Spec = new DecodeSpec(entry.W, entry.H, entry.Fit, entry.CornerRatio),
+                Spec = new DecodeSpec(entry.W, entry.H, entry.Fit,
+                    entry.BakeCorners ? entry.CornerRatio : 0f, entry.BlurRadius),
                 Token = entry.Token,
             });
         }
@@ -299,15 +380,25 @@ public sealed class ImageStore : IDisposable
         _freeSlots[_freeSlotCount++] = slot;
     }
 
+    public int LastFrameDecodes { get; private set; }
+    public int LastFrameUploads { get; private set; }
+    public int LastFrameUploadBytes { get; private set; }
+    public int LastFrameEvictions { get; private set; }
+
     public void BeginFrame(long frameIndex)
     {
         if (_disposed) return;
         _frameIndex = frameIndex;
+        long decodes = _decodes, uploads = _uploads, uploadBytes = _uploadBytes, evictions = _evictions;
         SyncRegion();
         if (_synchronous) DrainJobsInline();
         SyncCompaction();
         PumpResults();
         SyncCompaction();
+        LastFrameDecodes = (int)(_decodes - decodes);
+        LastFrameUploads = (int)(_uploads - uploads);
+        LastFrameUploadBytes = (int)Math.Min(int.MaxValue, _uploadBytes - uploadBytes);
+        LastFrameEvictions = (int)(_evictions - evictions);
     }
 
     public ImageStoreStats Stats

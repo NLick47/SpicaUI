@@ -1,8 +1,17 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Spica.Abstractions;
 
 namespace Spica.Runtime;
+
+public enum FontSizePolicy
+{
+    Allow,
+    Warn,
+    Guard,
+    Snap,
+}
 
 // 可变状态放堆对象上，ref struct 持有 ref struct 会 CS9050
 public sealed class UiContext
@@ -72,8 +81,12 @@ public sealed class UiContext
     private FontSet? _fontCacheFonts;
     private GlyphTable? _fontCacheGlyphs;
 
+    public FontSizePolicy FontSizePolicy { get; set; } = FontSizePolicy.Warn;
+
     public GlyphTable? ResolveFont(float requestedSize, bool bold, out float residualScale)
     {
+        bool guardBake = IsGuardedSize(requestedSize);
+        requestedSize = GuardFontSize(requestedSize);
         float physical = requestedSize * DpiScale;
         if (_fontCacheValid && _fontCacheBold == bold && _fontCacheSize == requestedSize
             && _fontCacheDpi == DpiScale && ReferenceEquals(_fontCacheFonts, Fonts)
@@ -83,7 +96,7 @@ public sealed class UiContext
             return _fontCacheTable;
         }
 
-        var table = ResolveFontCore(requestedSize, physical, bold, out residualScale);
+        var table = ResolveFontCore(requestedSize, physical, bold, guardBake, out residualScale);
         if (table is not null && table.Size > 0f && MathF.Abs(table.Size - physical) <= 0.01f)
         {
             _fontCacheValid = true;
@@ -100,6 +113,8 @@ public sealed class UiContext
 
     public GlyphTable? ResolveFont(float requestedSize, out float residualScale)
     {
+        bool guardBake = IsGuardedSize(requestedSize);
+        requestedSize = GuardFontSize(requestedSize);
         float physical = requestedSize * DpiScale;
         if (_fontCacheValid && !_fontCacheBold && _fontCacheSize == requestedSize
             && _fontCacheDpi == DpiScale && ReferenceEquals(_fontCacheFonts, Fonts)
@@ -109,7 +124,7 @@ public sealed class UiContext
             return _fontCacheTable;
         }
 
-        var table = ResolveFontCore(requestedSize, physical, bold: false, out residualScale);
+        var table = ResolveFontCore(requestedSize, physical, bold: false, guardBake, out residualScale);
         if (table is not null && table.Size > 0f && MathF.Abs(table.Size - physical) <= 0.01f)
         {
             _fontCacheValid = true;
@@ -124,11 +139,65 @@ public sealed class UiContext
         return table;
     }
 
-    private GlyphTable? ResolveFontCore(float requestedSize, float physical, bool bold, out float residualScale)
+    private bool IsGuardedSize(float size)
+        => FontSizePolicy == FontSizePolicy.Guard && Fonts is not null && IsOffGridSize(size);
+
+    private bool IsOffGridSize(float size)
+    {
+        if (Fonts is null || size <= 0f) return false;
+        var type = Theme.TypeScale;
+        if (type is null || MathF.Abs(size - Theme.Metrics.FontSize) < 0.01f) return false;
+        float snapped = type.SnapLogical(size);
+        return MathF.Abs(snapped - size) > MathF.Max(0.01f, size * 0.0005f);
+    }
+
+    // 梯度外字号会触发整表重烘：可按需记录、复用最近表缩放，或直接吸附到梯度
+    private float GuardFontSize(float size)
+    {
+        if (FontSizePolicy == FontSizePolicy.Allow || !IsOffGridSize(size)) return size;
+        if (FontSizePolicy == FontSizePolicy.Snap)
+        {
+            Diagnostics.FontSizesSnapped++;
+            return Theme.TypeScale.SnapLogical(size);
+        }
+        if (FontSizePolicy == FontSizePolicy.Guard) Diagnostics.FontSizesGuarded++;
+        else Diagnostics.OffGridFontRequests++;
+        return size;
+    }
+
+    public int PrepareText(ReadOnlySpan<char> text, float scale = 1f, bool bold = false, int maxGlyphs = 64)
+    {
+        if (text.IsEmpty || maxGlyphs <= 0) return 0;
+        float s = scale <= 0f ? 1f : scale;
+        var glyphs = ResolveFont(Theme.Metrics.FontSize * s, bold, out _);
+        if (glyphs is null) return 0;
+
+        int baked = 0;
+        int i = 0;
+        while (i < text.Length && baked < maxGlyphs)
+        {
+            int cp = TextLayout.NextCodepoint(text, i, out int step);
+            i += step;
+            if (cp <= 32) continue;
+            bool ready = glyphs.Get(cp).IsBaked || glyphs.Get(cp).Missing;
+            if (ready) continue;
+            if (glyphs.TryGetBaked(cp))
+            {
+                baked++;
+                Diagnostics.GlyphsPrewarmed++;
+            }
+        }
+        return baked;
+    }
+
+    private GlyphTable? ResolveFontCore(float requestedSize, float physical, bool bold, bool guardBake,
+        out float residualScale)
     {
         if (bold && Fonts is not null)
         {
-            var boldTable = Fonts.ResolveBold(physical, out _);
+            var boldTable = guardBake
+                ? Fonts.ResolveBoldExisting(physical, out _)
+                : Fonts.ResolveBold(physical, out _);
             if (boldTable is not null && boldTable.IsBold)
             {
                 residualScale = boldTable.Size > 0f ? requestedSize / boldTable.Size : 1f;
@@ -137,7 +206,9 @@ public sealed class UiContext
         }
         if (Fonts is not null)
         {
-            var t = Fonts.Nearest(physical, out _);
+            var t = guardBake
+                ? Fonts.NearestExisting(physical, out _)
+                : Fonts.Nearest(physical, out _);
             residualScale = t.Size > 0f ? requestedSize / t.Size : 1f;
             return t;
         }
@@ -276,6 +347,96 @@ public sealed class UiContext
 
     public int InputLayer;
 
+    private int[] _idScopes = new int[8];
+    private int _idScopeDepth;
+
+    public int CurrentIdScope => _idScopeDepth > 0 ? _idScopes[_idScopeDepth - 1] : 0;
+
+    internal int IdScopeDepth => _idScopeDepth;
+
+    public int ScopedId(int localId)
+    {
+        if (_idScopeDepth == 0) return localId;
+        return WidgetId.Mix(_idScopes[_idScopeDepth - 1], localId);
+    }
+
+    public int ScopedHash(string id) => ScopedId(WidgetId.Hash(id));
+
+    internal void PushIdScope(int scopeId)
+    {
+        if (_idScopeDepth >= _idScopes.Length)
+            Array.Resize(ref _idScopes, _idScopes.Length * 2);
+        int parent = _idScopeDepth > 0 ? _idScopes[_idScopeDepth - 1] : 0;
+        _idScopes[_idScopeDepth++] = WidgetId.Mix(parent, scopeId);
+    }
+
+    internal void PopIdScope(int savedDepth) => _idScopeDepth = savedDepth;
+
+    public bool IdCollisionChecks { get; set; }
+
+    public int LastDuplicateId { get; private set; }
+
+    public long TotalDuplicateIds { get; private set; }
+
+    private int[]? _idTrackIds;
+    private int[]? _idTrackGens;
+    private int _idTrackGen = 1;
+    private int _idTrackCount;
+    private HashSet<int>? _idReported;
+
+    public void TrackInteractionId(int id)
+    {
+        if (!IdCollisionChecks) return;
+        _idTrackIds ??= new int[256];
+        _idTrackGens ??= new int[256];
+        if (_idTrackCount * 2 >= _idTrackIds.Length) GrowIdTrack();
+        int mask = _idTrackIds.Length - 1;
+        int slot = (int)((uint)id * 2654435761u) & mask;
+        for (int probe = 0; probe < _idTrackIds.Length; probe++)
+        {
+            int at = (slot + probe) & mask;
+            if (_idTrackGens[at] != _idTrackGen)
+            {
+                _idTrackGens[at] = _idTrackGen;
+                _idTrackIds[at] = id;
+                _idTrackCount++;
+                return;
+            }
+            if (_idTrackIds[at] == id)
+            {
+                LastDuplicateId = id;
+                TotalDuplicateIds++;
+                Diagnostics.DuplicateIds++;
+                _idReported ??= new HashSet<int>();
+                if (_idReported.Count < 256 && _idReported.Add(id))
+                    Console.WriteLine($"[id] duplicate interaction id 0x{id:X8}");
+                return;
+            }
+        }
+    }
+
+    private void GrowIdTrack()
+    {
+        int[] oldIds = _idTrackIds!;
+        int[] oldGens = _idTrackGens!;
+        int size = oldIds.Length * 2;
+        var ids = new int[size];
+        var gens = new int[size];
+        int gen = _idTrackGen;
+        int mask = size - 1;
+        for (int i = 0; i < oldIds.Length; i++)
+        {
+            if (oldGens[i] != gen) continue;
+            int id = oldIds[i];
+            int slot = (int)((uint)id * 2654435761u) & mask;
+            while (gens[slot] == gen) slot = (slot + 1) & mask;
+            ids[slot] = id;
+            gens[slot] = gen;
+        }
+        _idTrackIds = ids;
+        _idTrackGens = gens;
+    }
+
     private struct Occluder
     {
         public Rect Rect;
@@ -398,6 +559,7 @@ public sealed class UiContext
         LayerScale = 1f;
         LayerOffsetX = 0f;
         LayerOffsetY = 0f;
+        _idScopeDepth = 0;
     }
 
     private void CloseMenu()
@@ -411,6 +573,8 @@ public sealed class UiContext
     }
 
     public Rect CurrentClip => ClipDepth > 0 ? ClipStack[ClipDepth - 1] : default;
+
+    public int ClipStackDepth => ClipDepth;
 
     public bool NeedsAnotherFrame => !double.IsPositiveInfinity(NextWake);
 
@@ -507,6 +671,16 @@ public sealed class UiContext
         LayerOffsetX = 0f;
         LayerOffsetY = 0f;
         PriorityOverId = 0;
+        _idScopeDepth = 0;
+        if (IdCollisionChecks)
+        {
+            _idTrackCount = 0;
+            if (++_idTrackGen == 0)
+            {
+                if (_idTrackGens is not null) Array.Clear(_idTrackGens);
+                _idTrackGen = 1;
+            }
+        }
         var prev = _prevOccluders;
         _prevOccluders = _occluders;
         _occluders = prev;
@@ -602,6 +776,9 @@ public sealed class UiContext
         f.FixedMain = 0f;
         f.GrowTotal = 0f;
         f.GrowCount = 0;
+        f.Wrap = false;
+        f.WrapGapY = 0f;
+        f.RowHeight = 0f;
         return idx;
     }
 
@@ -647,8 +824,15 @@ public sealed class UiContext
         Rect slot;
         if (f.IsRow)
         {
-            slot = new Rect(f.CursorX, f.Content.Y, w, height);
+            if (f.Wrap && f.CursorX > f.Content.X && f.CursorX + w > f.Content.Right + 0.01f)
+            {
+                f.CursorX = f.Content.X;
+                f.CursorY += f.RowHeight + f.WrapGapY;
+                f.RowHeight = 0f;
+            }
+            slot = new Rect(f.CursorX, f.CursorY, w, height);
             f.CursorX += w + f.Gap;
+            if (height > f.RowHeight) f.RowHeight = height;
         }
         else
         {

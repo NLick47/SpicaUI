@@ -373,7 +373,12 @@ public static class AdvancedWidgets
             return result;
         }
 
-        public LayoutScope Group(string title, float height = -1f)
+        public LayoutScope Group(string title, float height = -1f) => ui.Group(title.AsSpan(), height);
+
+        public LayoutScope Group([InterpolatedStringHandlerArgument("ui")] TextHandler h, float height = -1f)
+            => ui.Group(h.Text, height);
+
+        public LayoutScope Group(ReadOnlySpan<char> title, float height = -1f)
         {
             var ctx = ui.Context;
             var t = ui.Theme;
@@ -399,6 +404,15 @@ public static class AdvancedWidgets
         }
 
         public LayoutScope Collapsible(string id, string title, ref bool expanded,
+            float collapsedHeight = -1f, float height = -1f)
+            => ui.Collapsible(id, title.AsSpan(), ref expanded, collapsedHeight, height);
+
+        public LayoutScope Collapsible(string id,
+            [InterpolatedStringHandlerArgument("ui")] TextHandler h, ref bool expanded,
+            float collapsedHeight = -1f, float height = -1f)
+            => ui.Collapsible(id, h.Text, ref expanded, collapsedHeight, height);
+
+        public LayoutScope Collapsible(string id, ReadOnlySpan<char> title, ref bool expanded,
             float collapsedHeight = -1f, float height = -1f)
         {
             var ctx = ui.Context;

@@ -20,4 +20,8 @@ public struct LayoutFrame
     public float FixedMain;
     public float GrowTotal;
     public int GrowCount;
+
+    public bool Wrap;
+    public float WrapGapY;
+    public float RowHeight;
 }

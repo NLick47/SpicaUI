@@ -38,6 +38,16 @@ public sealed class InputSnapshot
     private const double WheelKindLatchSeconds = 0.6;
     private const double WheelHoldSeconds = 0.04;
 
+    private float _gestureSumX;
+    private float _gestureSumY;
+    private double _gestureLastAt;
+    private sbyte _gestureAxis;
+
+    // 触摸板手势稍微斜一点就会在副轴上带出噪声，纵页里的横滑会被推得上下抖
+    private const double GestureIdleSeconds = 0.12;
+    private const float GestureAxisThreshold = 2f;
+    private const float GestureDominance = 1.5f;
+
     public bool WheelActive => _wheelHold;
 
     public bool MiddleDown;
@@ -105,6 +115,10 @@ public sealed class InputSnapshot
         if (kind == WheelKind.Unknown && now < _wheelKindUntil)
             kind = _wheelKindPrecise ? WheelKind.Trackpad : WheelKind.Mouse;
 
+        // 纵向分量为 0 的横向手势也会落进未知档，带横向分量时按触摸板处理
+        if (_wheelHold && kind != WheelKind.Trackpad && _wheelHoldX != 0f && _wheelHoldY == 0f)
+            kind = WheelKind.Trackpad;
+
         if (_wheelHold)
         {
             // 快速拨轮仍是按格算，乘放大倍数会反而滚得更少
@@ -142,11 +156,52 @@ public sealed class InputSnapshot
             WheelTrace.Log($"[in] now={now:F4} kind={kind} px=({x:F2},{y:F2}) notches={WheelNotches:F2}");
         if (_wheelKindPrecise)
         {
+            LockGestureAxis(ref x, ref y, now);
             // 触摸板的点数位移直接生效：再加一层平滑或补惯性都会有阻尼感
             WheelPixelsX += x;
             WheelPixelsY += y;
         }
-        else WheelNotches += y;
+        else
+        {
+            _gestureAxis = 0;
+            _gestureSumX = 0f;
+            _gestureSumY = 0f;
+            WheelNotches += y;
+        }
+    }
+
+    private void LockGestureAxis(ref float x, ref float y, double now)
+    {
+        if (now - _gestureLastAt > GestureIdleSeconds)
+        {
+            _gestureAxis = 0;
+            _gestureSumX = 0f;
+            _gestureSumY = 0f;
+        }
+        _gestureLastAt = now;
+
+        if (_gestureAxis == 0)
+        {
+            _gestureSumX += x;
+            _gestureSumY += y;
+            float ax = MathF.Abs(_gestureSumX);
+            float ay = MathF.Abs(_gestureSumY);
+            if (ax >= GestureAxisThreshold && ax >= ay * GestureDominance)
+                _gestureAxis = 1;
+            else if (ay >= GestureAxisThreshold && ay >= ax * GestureDominance)
+                _gestureAxis = -1;
+            else
+            {
+                float fx = MathF.Abs(x);
+                float fy = MathF.Abs(y);
+                if (fx > fy * GestureDominance) y = 0f;
+                else if (fy > fx * GestureDominance) x = 0f;
+                return;
+            }
+        }
+
+        if (_gestureAxis > 0) y = 0f;
+        else x = 0f;
     }
 
     public void BeginFrame() => BeginFrame(0.0);
@@ -162,6 +217,12 @@ public sealed class InputSnapshot
         WheelNotches = 0f;
         WheelPixelsY = 0f;
         WheelPixelsX = 0f;
+        if (now - _gestureLastAt > GestureIdleSeconds)
+        {
+            _gestureAxis = 0;
+            _gestureSumX = 0f;
+            _gestureSumY = 0f;
+        }
 
         if (_wheelHold && now - _wheelHoldAt >= WheelHoldSeconds)
         {
@@ -220,6 +281,9 @@ public sealed class InputSnapshot
         WheelPixelsY = other.WheelPixelsY;
         WheelPixelsX = other.WheelPixelsX;
         _wheelHold = false;
+        _gestureAxis = 0;
+        _gestureSumX = 0f;
+        _gestureSumY = 0f;
 
         Modifiers = other.Modifiers;
         ShiftDown = other.ShiftDown;

@@ -116,6 +116,31 @@ public readonly struct GridLayout
         return rows * _cellHeight + Math.Max(0, rows - 1) * _gap;
     }
 
+    public Rect Cell(int index, ReadOnlySpan<float> rowHeights)
+    {
+        int col = index % _columns;
+        int row = index / _columns;
+        float y = _area.Y;
+        for (int r = 0; r < row; r++)
+        {
+            float rh = r < rowHeights.Length ? rowHeights[r] : _cellHeight;
+            y += rh + _gap;
+        }
+        float h = row < rowHeights.Length ? rowHeights[row] : _cellHeight;
+        return new Rect(_area.X + col * (_cellWidth + _gap), y, _cellWidth, h);
+    }
+
+    public float ContentHeight(ReadOnlySpan<float> rowHeights)
+    {
+        float total = 0f;
+        for (int r = 0; r < rowHeights.Length; r++)
+        {
+            if (r > 0) total += _gap;
+            total += rowHeights[r];
+        }
+        return total;
+    }
+
     public static int FitColumns(float width, float minCell, float gap, int maxColumns)
         => Math.Clamp((int)((width + gap) / (minCell + gap)), 1, maxColumns);
 }

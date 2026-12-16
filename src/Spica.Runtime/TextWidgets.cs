@@ -29,6 +29,13 @@ public static class TextWidgets
             float letterSpacing = 0f, bool bold = false)
             => ui.Context.Shaper.Measure(h.Text, new TextShapeRequest(scale <= 0f ? 1f : scale, letterSpacing, bold));
 
+        public int PrepareText(ReadOnlySpan<char> text, float scale = 1f, bool bold = false, int maxGlyphs = 64)
+            => ui.Context.PrepareText(text, scale, bold, maxGlyphs);
+
+        public int PrepareText([InterpolatedStringHandlerArgument("ui")] TextHandler h, float scale = 1f,
+            bool bold = false, int maxGlyphs = 64)
+            => ui.Context.PrepareText(h.Text, scale, bold, maxGlyphs);
+
         public void Text(ReadOnlySpan<char> s, in Rect r, TextStyle style = default)
             => ui.Text(s, r, style, -1f, default);
 
@@ -59,10 +66,13 @@ public static class TextWidgets
 
             var lines = ui.Context.LineBuffer;
             float wrapW = style.NoWrap ? float.PositiveInfinity : r.W;
+            int wrapMisses = ui.Context.TextCache.Misses;
             // 连续缩放宽度进缓存会挤爆字符池，直接排版
             int lineCount = zoom == 1f
                 ? ui.Context.TextCache.Wrap(glyphs, s, wrapW, scale, style.LetterSpacing, lines)
                 : TextLayout.Wrap(glyphs, s, wrapW / zoom, scale, style.LetterSpacing, lines);
+            if (zoom == 1f && ui.Context.TextCache.Misses != wrapMisses)
+                ui.Context.Diagnostics.TextWrapMisses += ui.Context.TextCache.Misses - wrapMisses;
             if (lineCount <= 0) return;
             if (UiProbe.Enabled && !ui.Context.MeasureOnly)
                 ui.Context.Probe.Text(s, in r, style.Scale, style.Bold, lines, lineCount);

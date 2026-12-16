@@ -15,6 +15,20 @@ public sealed class FrameDiagnostics
     public int MeasureNodes;
     public double LayoutTicks;
 
+    public int FontTablesCreated;
+    public int GlyphsBaked;
+    public int GlyphsPrewarmed;
+    public int OffGridFontRequests;
+    public int FontSizesSnapped;
+    public int FontSizesGuarded;
+    public int TextMeasureMisses;
+    public int TextWrapMisses;
+    public int ImageDecodes;
+    public int ImageUploads;
+    public int ImageUploadBytes;
+    public int ImageEvictions;
+    public int DuplicateIds;
+
     public int PeakVertices;
     public int PeakTextRuns;
     public int PeakClipSpans;
@@ -41,6 +55,12 @@ public sealed class FrameDiagnostics
     public string GrowCounters
         => $"v={VertexBufferGrowths},text={TextArenaGrowths},layout={LayoutStackGrowths},focus={FocusOrderGrowths},clip={ClipStackGrowths},spans={ClipSpanGrowths},runs={TextRunGrowths}";
 
+    public string Attribution
+        => $"font=+{FontTablesCreated} glyph=+{GlyphsBaked} prewarm=+{GlyphsPrewarmed} " +
+           $"textMiss=+{TextMeasureMisses} wrapMiss=+{TextWrapMisses} " +
+           $"snap={FontSizesSnapped} guard={FontSizesGuarded} offgrid={OffGridFontRequests} " +
+           $"img={ImageDecodes}/{ImageUploads}/{ImageUploadBytes}B evict=+{ImageEvictions} dupId=+{DuplicateIds}";
+
     public void BeginFrame()
     {
         Frame++;
@@ -50,6 +70,19 @@ public sealed class FrameDiagnostics
         GlyphsDrawn = 0;
         AtlasAllocations = 0;
         TextRuns = 0;
+        FontTablesCreated = 0;
+        GlyphsBaked = 0;
+        GlyphsPrewarmed = 0;
+        OffGridFontRequests = 0;
+        FontSizesSnapped = 0;
+        FontSizesGuarded = 0;
+        TextMeasureMisses = 0;
+        TextWrapMisses = 0;
+        ImageDecodes = 0;
+        ImageUploads = 0;
+        ImageUploadBytes = 0;
+        ImageEvictions = 0;
+        DuplicateIds = 0;
     }
 
     public void ObservePeak(int vertices, int textRuns, int clipSpans, int focusOrder)
@@ -61,5 +94,5 @@ public sealed class FrameDiagnostics
     }
 
     public override string ToString()
-        => $"frame={Frame} verts={Vertices}/{PeakVertices} draws={DrawCalls} clips={ClipSpans}/{PeakClipSpans} glyphs={GlyphsDrawn} atlas={AtlasAllocations} textRuns={TextRuns}/{PeakTextRuns} animator={AnimatorEntries}/{AnimatorCapacity} layout={LayoutHits}/{LayoutMisses}/{MeasureNodes} layoutTicks={LayoutTicks:F3}";
+        => $"frame={Frame} verts={Vertices}/{PeakVertices} draws={DrawCalls} clips={ClipSpans}/{PeakClipSpans} glyphs={GlyphsDrawn} atlas={AtlasAllocations} textRuns={TextRuns}/{PeakTextRuns} animator={AnimatorEntries}/{AnimatorCapacity} layout={LayoutHits}/{LayoutMisses}/{MeasureNodes} layoutTicks={LayoutTicks:F3} {Attribution}";
 }
