@@ -50,6 +50,8 @@ public sealed unsafe class Window : IUiWindow
 
     public double Now => (double)(Sdl.SDL_GetPerformanceCounter() - _startCounter) / _freq;
 
+    public nint NativeWindowHandle => _disposed || _window == 0 ? 0 : _backend.NativeWindowHandle(_window);
+
     public int X
     {
         get { int x, y; Sdl.SDL_GetWindowPosition(_window, &x, &y); return x; }

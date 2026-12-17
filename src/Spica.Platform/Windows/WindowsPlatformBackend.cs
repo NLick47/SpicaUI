@@ -91,6 +91,8 @@ internal sealed unsafe class WindowsPlatformBackend : PlatformBackend
         SetForegroundWindow(hwnd);
     }
 
+    public override nint NativeWindowHandle(nint sdlWindow) => HwndOf(sdlWindow);
+
     public override bool SetClickThrough(nint sdlWindow, bool enabled)
     {
         nint hwnd = HwndOf(sdlWindow);

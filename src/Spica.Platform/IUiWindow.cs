@@ -29,6 +29,9 @@ public interface IUiWindow : IDisposable
     /// <summary>显示窗口并尝试激活到前台（托盘恢复窗口用）。</summary>
     void Activate() { }
 
+    /// <summary>平台原生顶层窗口句柄（Windows 上是 HWND）；没有时返回 0。</summary>
+    nint NativeWindowHandle => 0;
+
     IWindowChrome Chrome => NullWindowChrome.Instance;
 
     void PumpEvents(InputSnapshot input);

@@ -2598,6 +2598,7 @@ P Spica.Platform.IUiWindow.DisplayScale : System.Single
 P Spica.Platform.IUiWindow.DpiScale : System.Single
 P Spica.Platform.IUiWindow.LogicalHeight : System.Int32
 P Spica.Platform.IUiWindow.LogicalWidth : System.Int32
+P Spica.Platform.IUiWindow.NativeWindowHandle : System.IntPtr
 P Spica.Platform.IUiWindow.Now : System.Double
 P Spica.Platform.IUiWindow.OnCloseRequested : System.Func<System.Boolean>
 P Spica.Platform.IUiWindow.PixelHeight : System.Int32
@@ -2626,6 +2627,7 @@ P Spica.Platform.Window.DisplayScale : System.Single
 P Spica.Platform.Window.DpiScale : System.Single
 P Spica.Platform.Window.LogicalHeight : System.Int32
 P Spica.Platform.Window.LogicalWidth : System.Int32
+P Spica.Platform.Window.NativeWindowHandle : System.IntPtr
 P Spica.Platform.Window.Now : System.Double
 P Spica.Platform.Window.OnCloseRequested : System.Func<System.Boolean>
 P Spica.Platform.Window.PixelHeight : System.Int32

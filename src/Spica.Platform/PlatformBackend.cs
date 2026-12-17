@@ -39,6 +39,8 @@ internal abstract class PlatformBackend
     // 整窗鼠标穿透。返回 false 时 Window 退回 SDL_SetWindowShape 的通用实现。
     public virtual bool SetClickThrough(nint sdlWindow, bool enabled) => false;
 
+    public virtual nint NativeWindowHandle(nint sdlWindow) => 0;
+
     public abstract IWindowChrome CreateChrome(nint sdlWindow, Action afterApply,
         Func<float> getDpiScale, Func<int> getLogicalWidth, Func<int> getLogicalHeight);
 
