@@ -1,8 +1,8 @@
 using System;
 using System.IO;
-using System.IO.Compression;
 using Spica.Abstractions;
 using Spica.Render;
+using StbImageSharp;
 
 using Spica.Runtime;
 namespace Spica.Render;
@@ -65,89 +65,36 @@ public sealed class PngImage
 
     public static PngImage Load(string path)
     {
-        using var fs = File.OpenRead(path);
-        using var br = new BinaryReader(fs);
-        byte[] sig = br.ReadBytes(8);
-        if (sig.Length != 8 || sig[0] != 0x89 || sig[1] != (byte)'P' || sig[2] != (byte)'N' ||
-            sig[3] != (byte)'G' || sig[4] != 0x0D || sig[5] != 0x0A || sig[6] != 0x1A || sig[7] != 0x0A)
+        byte[] data = File.ReadAllBytes(path);
+        if (data.Length < 8 || data[0] != 0x89 || data[1] != (byte)'P' || data[2] != (byte)'N' ||
+            data[3] != (byte)'G' || data[4] != 0x0D || data[5] != 0x0A || data[6] != 0x1A || data[7] != 0x0A)
             throw new InvalidDataException("Not a PNG file: " + path);
 
-        int width = 0, height = 0, bitDepth = 0, colorType = 0;
-        var idat = new MemoryStream();
-        while (fs.Position < fs.Length)
+        ImageResult decoded;
+        try
         {
-            uint lenBE = br.ReadUInt32();
-            int len = (int)((lenBE >> 24) | (lenBE << 24) |
-                            ((lenBE & 0x0000FF00) << 8) | ((lenBE & 0x00FF0000) >> 8));
-            string type = System.Text.Encoding.ASCII.GetString(br.ReadBytes(4));
-            byte[] data = br.ReadBytes(len);
-            br.ReadUInt32();
-
-            if (type == "IHDR" && data.Length >= 13)
-            {
-                width = ReadBE32(data, 0);
-                height = ReadBE32(data, 4);
-                bitDepth = data[8];
-                colorType = data[9];
-                if (data[12] != 0) throw new InvalidDataException("Interlaced PNG is not supported");
-            }
-            else if (type == "IDAT")
-            {
-                idat.Write(data, 0, data.Length);
-            }
-            else if (type == "IEND")
-            {
-                break;
-            }
+            decoded = ImageResult.FromMemory(data, ColorComponents.RedGreenBlueAlpha);
         }
-
-        if (width <= 0 || height <= 0) throw new InvalidDataException("Missing IHDR");
-        if (bitDepth != 8) throw new InvalidDataException("Only 8-bit PNG is supported");
-        if (colorType != 6) throw new InvalidDataException("Only RGBA PNG is supported");
-
-        byte[] compressed = idat.ToArray();
-        byte[] raw;
-        using (var z = new ZLibStream(new MemoryStream(compressed), CompressionMode.Decompress))
-        using (var dst = new MemoryStream(width * height * 4 + height))
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            z.CopyTo(dst);
-            raw = dst.ToArray();
+            throw new InvalidDataException("Invalid PNG file: " + path, ex);
         }
-
-        int stride = width * 4;
-        var rgba = new byte[stride * height];
-        for (int y = 0; y < height; y++)
-        {
-            int filter = raw[y * (stride + 1)];
-            int src = y * (stride + 1) + 1;
-            int dst = y * stride;
-            for (int x = 0; x < stride; x++)
-            {
-                byte value = raw[src + x];
-                byte a = x >= 4 ? rgba[dst + x - 4] : (byte)0;
-                byte b = y > 0 ? rgba[dst - stride + x] : (byte)0;
-                byte c = (x >= 4 && y > 0) ? rgba[dst - stride + x - 4] : (byte)0;
-                rgba[dst + x] = filter switch
-                {
-                    0 => value,
-                    1 => (byte)(value + a),
-                    2 => (byte)(value + b),
-                    3 => (byte)(value + ((a + b) >> 1)),
-                    4 => (byte)(value + Paeth(a, b, c)),
-                    _ => value,
-                };
-            }
-        }
+        if (decoded.Width <= 0 || decoded.Height <= 0 || decoded.Data is null)
+            throw new InvalidDataException("Invalid PNG file: " + path);
+        int length = decoded.Width * decoded.Height * 4;
+        if (decoded.Data.Length < length)
+            throw new InvalidDataException("Invalid PNG file: " + path);
 
         // PNG 是 RGBA，Atlas.Blit 期望小端 ABGR，加载时转换一次
-        for (int i = 0; i < rgba.Length; i += 4)
+        var rgba = new byte[length];
+        for (int i = 0; i < length; i += 4)
         {
-            byte r = rgba[i], g = rgba[i + 1], b = rgba[i + 2], a = rgba[i + 3];
-            rgba[i] = a; rgba[i + 1] = b; rgba[i + 2] = g; rgba[i + 3] = r;
+            rgba[i] = decoded.Data[i + 3];
+            rgba[i + 1] = decoded.Data[i + 2];
+            rgba[i + 2] = decoded.Data[i + 1];
+            rgba[i + 3] = decoded.Data[i];
         }
-
-        var image = new PngImage(width, height, rgba);
-        return image;
+        return new PngImage(decoded.Width, decoded.Height, rgba);
     }
 
     public void RoundCorners(float radius)
@@ -185,17 +132,6 @@ public sealed class PngImage
             Buffer.BlockCopy(Rgba, ((y0 + y) * Width + x0) * 4, rgba, y * w * 4, w * 4);
         return new PngImage(w, h, rgba);
     }
-
-    private static byte Paeth(byte a, byte b, byte c)
-    {
-        int p = a + b - c;
-        int pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
-        if (pa <= pb && pa <= pc) return a;
-        return pb <= pc ? b : c;
-    }
-
-    private static int ReadBE32(byte[] data, int offset) =>
-        (data[offset] << 24) | (data[offset + 1] << 16) | (data[offset + 2] << 8) | data[offset + 3];
 }
 
 public sealed class ImageAtlas

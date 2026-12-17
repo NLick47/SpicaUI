@@ -21,33 +21,64 @@ internal static class ImageDecoder
         }
 
         if (PngDecoder.HasSignature(head[..read]))
-            return PngDecoder.TryDecode(path, in spec, token, out result);
-        if (JpegDecoder.HasSignature(head[..read]))
         {
+            bool decoded;
             try
             {
-                return JpegDecoder.TryDecode(path, in spec, token, out result);
+                decoded = PngDecoder.TryDecode(path, in spec, token, out result);
             }
-            catch (ProgressiveJpegException)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                return TryDecodeProgressiveJpeg(path, in spec, token, out result);
+                decoded = false;
+                result = default;
             }
+            if (decoded || token.Cancelled) return decoded;
+            // 内置 PNG 解码器只覆盖 8 位 RGBA 非隔行 PNG，其余格式交给 StbImageSharp
+            return TryDecodeWithStb(path, in spec, token, out result);
+        }
+        if (JpegDecoder.HasSignature(head[..read]))
+        {
+            bool decoded;
+            try
+            {
+                decoded = JpegDecoder.TryDecode(path, in spec, token, out result);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                decoded = false;
+                result = default;
+            }
+            if (decoded || token.Cancelled) return decoded;
+            // 内置 JPEG 解码器只覆盖 baseline，其他 JPEG 变体交给 StbImageSharp
+            return TryDecodeWithStb(path, in spec, token, out result);
         }
 
-        throw new InvalidDataException("Unsupported image format (expected PNG or JPEG)");
+        // 其他格式统一交给 StbImageSharp 尝试，失败时按解码失败处理（界面显示占位图）
+        return TryDecodeWithStb(path, in spec, token, out result);
     }
 
-    // 内置解码器只支持 baseline，progressive JPEG 走 StbImageSharp 兜底，只在图片线程解码
-    private static bool TryDecodeProgressiveJpeg(string path, in DecodeSpec spec, DecodeToken token,
+    // 兜底解码只在图片线程执行；不支持或损坏的图片统一抛 InvalidDataException，由 ImageStore 标记失败
+    private static bool TryDecodeWithStb(string path, in DecodeSpec spec, DecodeToken token,
         out DecodedImage result)
     {
         result = default;
         if (token.Cancelled) return false;
         byte[] data = File.ReadAllBytes(path);
-        var image = ImageResult.FromMemory(data, ColorComponents.RedGreenBlueAlpha);
-        if (token.Cancelled || image.Width <= 0 || image.Height <= 0) return false;
+        ImageResult image;
+        try
+        {
+            image = ImageResult.FromMemory(data, ColorComponents.RedGreenBlueAlpha);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            throw new InvalidDataException("Unsupported image format", ex);
+        }
+        if (token.Cancelled) return false;
+        if (image.Width <= 0 || image.Height <= 0)
+            throw new InvalidDataException("Invalid image dimensions");
         int needed = image.Width * image.Height * 4;
-        if (image.Data is null || image.Data.Length < needed) return false;
+        if (image.Data is null || image.Data.Length < needed)
+            throw new InvalidDataException("Invalid image data");
         return ResampleAndFinish(image.Data, image.Width, image.Height, in spec, token, out result);
     }
 

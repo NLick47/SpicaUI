@@ -199,6 +199,7 @@ internal static partial class Program
         try
         {
             DecoderChecks(dir);
+            PngFormatChecks(dir);
             JpegDecoderChecks(dir);
             AllocatorChecks(dir);
             AllocatorStressChecks();
@@ -363,6 +364,76 @@ internal static partial class Program
             Check("invalid PNG ends failed without throwing", store.State(bad) == ImageState.Failed
                 && !store.TryGet(bad, out _));
         }
+    }
+
+    private static void PngFormatChecks(string dir)
+    {
+        (string Name, string Base64, int Width, int Height, string ExpectedRgba)[] cases =
+        [
+            ("rgb8.png",
+                "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4nGP4z8DAAMIM/7lE5AAaWAM6VmOiPAAAAABJRU5ErkJggg==",
+                2, 2, "FF0000FF00FF00FF0000FFFF0A141EFF"),
+            ("palette8.png",
+                "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAMAAABFaP0WAAAACVBMVEX/AAAA/wAAAP8tSs2KAAAAAnRSTlP/gAgPs2oAAAAOSURBVHicY2BgZGBiAAAADgAExoh8+AAAAABJRU5ErkJggg==",
+                2, 2, "FF0000FF00FF00800000FFFFFF0000FF"),
+            ("gray4.png",
+                "iVBORw0KGgoAAAANSUhEUgAAAAQAAAABBAAAAAAZp70QAAAAAnRSTlMABQb5ObcAAAALSURBVHicY2BdDwAAvAC1gkGCnAAAAABJRU5ErkJggg==",
+                4, 1, "000000FF55555500AAAAAAFFFFFFFFFF"),
+            ("gray1.png",
+                "iVBORw0KGgoAAAANSUhEUgAAAAQAAAACAQAAAABX00DOAAAADElEQVR4nGNYwBAAAAI0APEWBLI/AAAAAElFTkSuQmCC",
+                4, 2, "FFFFFFFF000000FFFFFFFFFF000000FF000000FFFFFFFFFF000000FFFFFFFFFF"),
+            ("rgba16.png",
+                "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABEAYAAACksqPJAAAAGklEQVR4nGP4z9DAwMDw/7+QSVjFrD33PgAAN44HtiT/UaAAAAAASUVORK5CYII=",
+                2, 1, "FF8000FF12569ADE"),
+            ("interlaced.png",
+                "iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAIAAAF1CoEkAAAAOElEQVR4nBWJMREAMBDCkIMc5DBGClL7HbgQkIR20dhQruaokLAgi97o0G+j/zY2MTXzeXFJaVl5X1ocIVlXEoEAAAAASUVORK5CYII=",
+                5, 5,
+                "000080FF280080FF500080FF780080FFA00080FF" +
+                "002880FF282880FF502880FF782880FFA02880FF" +
+                "005080FF285080FF505080FF785080FFA05080FF" +
+                "007880FF287880FF507880FF787880FFA07880FF" +
+                "00A080FF28A080FF50A080FF78A080FFA0A080FF"),
+        ];
+
+        var backend = new FakeBackend();
+        using var atlas = new Atlas(backend, 64);
+        atlas.ReserveImages(48);
+        using var store = new ImageStore(atlas, synchronousDecode: true);
+        int frame = 0;
+        foreach (var (name, base64, width, height, expectedRgba) in cases)
+        {
+            string path = System.IO.Path.Combine(dir, name);
+            File.WriteAllBytes(path, Convert.FromBase64String(base64));
+            var handle = store.Request(name, path, width, height, ImageFit.Contain);
+            store.BeginFrame(++frame);
+            bool ready = store.TryGet(handle, out var rect);
+            string actual = ready ? Convert.ToHexString(ReadAtlasRgba(atlas, rect)) : "";
+            Check($"PNG format {name} decodes", ready && rect.W == width && rect.H == height,
+                $"ready={ready} rect={rect.W}x{rect.H}");
+            Check($"PNG format {name} pixels match", actual == expectedRgba,
+                $"actual={actual} expected={expectedRgba}");
+        }
+
+        string rgbPath = System.IO.Path.Combine(dir, "rgb8.png");
+        var loaded = PngImage.Load(rgbPath);
+        Check("PngImage.Load supports RGB PNG",
+            loaded.Width == 2 && loaded.Height == 2
+            && loaded.Pixel(0, 0).R == 255 && loaded.Pixel(0, 0).G == 0 && loaded.Pixel(0, 0).B == 0
+            && loaded.Pixel(1, 0).G == 255 && loaded.Pixel(0, 1).B == 255);
+
+        string gifPath = System.IO.Path.Combine(dir, "pixel.gif");
+        File.WriteAllBytes(gifPath, Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"));
+        var gifHandle = store.Request("pixel.gif", gifPath, 1, 1, ImageFit.Contain);
+        store.BeginFrame(++frame);
+        Check("fallback decodes non-PNG/JPEG image format", store.TryGet(gifHandle, out _));
+
+        string unknownPath = System.IO.Path.Combine(dir, "unknown.webp");
+        File.WriteAllBytes(unknownPath,
+            [0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x00]);
+        var unknownHandle = store.Request("unknown.webp", unknownPath, 1, 1, ImageFit.Contain);
+        store.BeginFrame(++frame);
+        Check("unsupported image fails gracefully",
+            store.State(unknownHandle) == ImageState.Failed && !store.TryGet(unknownHandle, out _));
     }
 
     private const string QuadJpegBase64 =
