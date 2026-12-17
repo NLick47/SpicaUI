@@ -145,8 +145,8 @@ public sealed class HostOptions
     // 内容就绪后再画这么多帧才截图：过渡动画走完，画面才是稳定后的样子。
     public int ShotSettleFrames { get; init; } = 40;
 
-    // 标题栏透明、内容铺满窗口（红灯由系统画）。
-    public bool OverlayChrome { get; init; } = true;
+    // 默认使用系统窗口边框和标题栏；需要透明/覆盖标题栏的应用自行设为 true。
+    public bool OverlayChrome { get; init; }
 
     // 0 = 读 SPICA_ATLAS_SIZE，再退回 4096。
     public int AtlasSize { get; init; }
