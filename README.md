@@ -1,24 +1,15 @@
 # SpicaUI
 
-SpicaUI 是一个用 C# 写的 immediate-mode UI 框架：每帧从状态重新构建，没有控件树，也没有 XAML
+SpicaUI 不是通用框架，而是为极致的渲染效率和极小的框架体积而设计，也无法取代通用框架的能力
 
-渲染后端目前是 SDL3，接口是独立的，后面可以换别的后端
+为此，它没有沿用 C# 生态 UI 框架中常见的控件树、XAML、MVVM、Skia 等成熟设计与生态，而是：
 
-以 AI 为先、人阅读为目标：让 AI 借助离屏脚本自己操作、自己截图，API 设计会往更直白、更好读的方向演化，目前还没到理想状态
+- 以 SDL 作为后端，每帧重建界面
+- 且支持离屏脚本，便于 agent 自动截图和回归测试
 
-目前只是雏形阶段，macOS 上正在开发一个用于验证框架的项目，API 暂未固定
+[![真实项目 Spica-Kg 运行效果](docs/demo.webp)](docs/demo.mp4)
 
-![控件演示](docs/screenshot.png)
-
-## 开始使用
-
-需要 .NET 10 SDK。克隆仓库后直接运行 Demo：
-
-```bash
-git clone https://github.com/NLick47/SpicaUI.git
-cd SpicaUI
-dotnet run --project src/Spica.Demo -c Release
-```
+画面来自真实项目 [Spica-Kg](https://github.com/NLick47/Spica-Kg)
 
 ## 和其他 UI 框架不一样的地方
 
