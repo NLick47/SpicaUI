@@ -45,6 +45,20 @@ internal sealed class WindowsFontPlatform : FontPlatform
             Font("SimsunExtG.ttf"),
             Font("seguisym.ttf"),
             Font("seguiemj.ttf"),
+            // 主字体和中文回退都不含韩文（Hangul），缺了会在歌词里画成空心方框
+            Font("malgun.ttf"),
+            Font("malgunbd.ttf"),
+            Font("gulim.ttc"),
+            Font("batang.ttc"),
+            // 日文假名与日文字形
+            Font("YuGothR.ttc"),
+            Font("YuGothM.ttc"),
+            Font("meiryo.ttc"),
+            Font("msgothic.ttc"),
+            // 其他常见文字：天城文等印度文字、泰文、阿拉伯/希伯来文
+            Font("Nirmala.ttc"),
+            Font("LeelawUI.ttf"),
+            Font("tahoma.ttf"),
         ];
     }
 

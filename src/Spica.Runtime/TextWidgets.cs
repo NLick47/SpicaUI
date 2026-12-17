@@ -190,7 +190,7 @@ public static class TextWidgets
                                 float sy = gy + style.ShadowOffsetY;
                                 DrawGlyphQuad(ref ui, gl, sx, sy, gs, style.ShadowColor);
                             }
-                            bool syntheticBold = style.Bold && !(glyphs?.IsBold ?? false);
+                            bool syntheticBold = style.Bold && !font.IsBold;
                             if (syntheticBold)
                             {
                                 float boldX = 0.5f / dpi;

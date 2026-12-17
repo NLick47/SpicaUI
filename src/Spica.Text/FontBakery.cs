@@ -74,11 +74,17 @@ public sealed unsafe class FontBakery : IDisposable
         }
     }
 
-    public GlyphTable? BakeFallback(string fontPath, float size, bool bakeCharset = false)
+    // 框架统一给字体配方挂当前平台的系统回退链，应用不需要关心具体回退字体
+    internal void AttachSystemFallbacks(int maxFallbacks = int.MaxValue)
     {
-        if (string.IsNullOrEmpty(fontPath) || size <= 0f) return null;
-        float key = PhysicalSize(size);
-        if (!_bySize.TryGetValue(key, out var primary)) return null;
+        string[] fontPaths = FontLocator.ResolveAll();
+        for (int i = 1; i < fontPaths.Length && i <= maxFallbacks; i++)
+            RegisterFallback(fontPaths[i], bakeCharset: false);
+    }
+
+    private void RegisterFallback(string fontPath, bool bakeCharset)
+    {
+        if (string.IsNullOrEmpty(fontPath)) return;
 
         bool registered = false;
         for (int i = 0; i < _fallbackSpecs.Count; i++)
@@ -88,7 +94,15 @@ public sealed unsafe class FontBakery : IDisposable
         // fallback 挂到所有已烘字号上，避免大字号缺生僻字时没有回退字体
         foreach (var pair in _bySize)
             AttachFallback(pair.Value.Table, fontPath, pair.Key, bakeCharset);
+    }
 
+    public GlyphTable? BakeFallback(string fontPath, float size, bool bakeCharset = false)
+    {
+        if (string.IsNullOrEmpty(fontPath) || size <= 0f) return null;
+        float key = PhysicalSize(size);
+        if (!_bySize.TryGetValue(key, out var primary)) return null;
+
+        RegisterFallback(fontPath, bakeCharset);
         return FindFallback(primary.Table, fontPath);
     }
 

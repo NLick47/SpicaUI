@@ -257,9 +257,11 @@ public sealed class GlyphTable
         return false;
     }
 
-    public GlyphTable ResolveFor(int codepoint)
+    public GlyphTable ResolveFor(int codepoint) => ResolveForCore(codepoint, record: true);
+
+    private GlyphTable ResolveForCore(int codepoint, bool record)
     {
-        GlyphRecorder.Record(codepoint);
+        if (record) GlyphRecorder.Record(codepoint);
         if ((uint)codepoint < (uint)_capacity)
         {
             var page = _pages[codepoint >> PageShift];
@@ -268,45 +270,34 @@ public sealed class GlyphTable
         for (int i = 0; i < _fallbackCount; i++)
         {
             var f = _fallbacks![i];
-            if ((uint)codepoint >= (uint)f._capacity) continue;
-            var page = f._pages[codepoint >> PageShift];
-            if (page is not null && page[codepoint & PageMask].IsBaked) return f;
+            if ((uint)codepoint < (uint)f._capacity)
+            {
+                var page = f._pages[codepoint >> PageShift];
+                if (page is not null && page[codepoint & PageMask].IsBaked) return f;
+            }
+            // 回退链可能有多层（粗体 -> 常规 -> 脚本回退字体），继续向下找
+            var nested = f.ResolveForCore(codepoint, record: false);
+            if (!ReferenceEquals(nested, f)) return nested;
         }
         return this;
     }
 
     public float ResolveAdvance(int codepoint)
     {
-        if ((uint)codepoint < (uint)_capacity)
-        {
-            var page = _pages[codepoint >> PageShift];
-            Glyph g = page is not null ? page[codepoint & PageMask] : default;
-            if (g.IsBaked || (g.Advance > 0f && !g.Missing)) return g.Advance;
-            // 量前先烘，否则按需字号量出 0 导致布局错位
-            if (!g.Missing) TryGetBaked(codepoint);
-            page = _pages[codepoint >> PageShift];
-            if (page is not null && page[codepoint & PageMask].IsBaked)
-                return page[codepoint & PageMask].Advance;
-        }
-        for (int i = 0; i < _fallbackCount; i++)
-        {
-            var f = _fallbacks![i];
-            if ((uint)codepoint >= (uint)f._capacity) continue;
-            var page = f._pages[codepoint >> PageShift];
-            var g = page is not null ? page[codepoint & PageMask] : default;
-            if (g.IsBaked || (g.Advance > 0f && !g.Missing)) return g.Advance;
-            if (!g.Missing) f.TryGetBaked(codepoint);
-            page = f._pages[codepoint >> PageShift];
-            if (page is not null && page[codepoint & PageMask].IsBaked)
-                return page[codepoint & PageMask].Advance;
-        }
+        Glyph own = Get(codepoint);
+        if (own.IsBaked || (own.Advance > 0f && !own.Missing)) return own.Advance;
+
+        // 量前先烘，否则按需字号量出 0 导致布局错位；TryGetBaked 会沿整条回退链按需烘焙
+        if (!own.Missing) TryGetBaked(codepoint);
+        own = Get(codepoint);
+        if (own.IsBaked || (own.Advance > 0f && !own.Missing)) return own.Advance;
+
+        var owner = ResolveFor(codepoint);
+        ref readonly var resolved = ref owner.Get(codepoint);
+        if (resolved.IsBaked || (resolved.Advance > 0f && !resolved.Missing)) return resolved.Advance;
+
         // 整条字体链都缺这个字：按主字表的占位宽度留位置，绘制和测量才不会错位
-        if ((uint)codepoint < (uint)_capacity)
-        {
-            var page = _pages[codepoint >> PageShift];
-            if (page is not null && page[codepoint & PageMask].Missing)
-                return page[codepoint & PageMask].Advance;
-        }
+        if (own.Missing) return own.Advance;
         return 0f;
     }
 

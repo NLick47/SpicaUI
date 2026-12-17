@@ -356,6 +356,37 @@ internal static partial class Program
         Check("draw pen matches fallback advance",
             quads.Count == 1 && MathF.Abs(quads[0].X - (100f + GeometryChecks.BearingX)) <= 0.01f,
             quads.Count == 1 ? quads[0].ToString() : "no quad");
+
+        // 粗体 -> 常规 -> 脚本回退字体：多层回退也要解析到真正持有字形的表
+        const char hangul = '\uC0AC';
+        var bold = GeometryChecks.Font();
+        var normal = GeometryChecks.Font();
+        var script = new GlyphTable(0x10000, GeometryChecks.LineHeight, GeometryChecks.Ascent,
+            Theme.Default.Metrics.FontSize);
+        script.Set(hangul, new Glyph
+        {
+            Advance = GeometryChecks.Advance * 1.5f,
+            Width = GeometryChecks.GlyphW,
+            Height = GeometryChecks.GlyphH,
+            BearingX = GeometryChecks.BearingX,
+            BearingY = GeometryChecks.BearingY,
+            Atlas = new AtlasRect(0, 0, GeometryChecks.GlyphW, GeometryChecks.GlyphH, 512, 512),
+        });
+        normal.AddFallback(script);
+        bold.AddFallback(normal);
+
+        Check("nested fallback resolves owner table", ReferenceEquals(bold.ResolveFor(hangul), script));
+        Check("nested fallback advance used by measure",
+            MathF.Abs(bold.Measure("\uC0AC".AsSpan()) - GeometryChecks.Advance * 1.5f) <= 0.01f,
+            bold.Measure("\uC0AC".AsSpan()).ToString("F2"));
+
+        var nestedCtx = new UiContext();
+        nestedCtx.Glyphs = bold;
+        nestedCtx.BeginFrame(0, 400f, 300f);
+        var nestedUi = new Ui(nestedCtx);
+        nestedUi.Text("\uC0AC", new Rect(100f, 50f, 300f, 100f), new TextStyle { Color = Color.White });
+        var nestedQuads = GeometryChecks.Quads(nestedUi);
+        Check("nested fallback glyph is drawn", nestedQuads.Count == 1, nestedQuads.Count.ToString());
     }
 
     private static void TextLayerChecks()

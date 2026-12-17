@@ -44,9 +44,19 @@ public readonly struct FontRecipeContext
         bool isBold = false)
         => new(Atlas, FontPath, logicalSize, codepointCapacity, PhaseCount, isBold, Dpi);
 
+    // 默认自动挂当前平台的系统回退链，自定义配方不需要自己拼字体
     public FontBakery CreateBakery(string fontPath, ReadOnlySpan<char> charset,
         int codepointCapacity = GlyphTable.UnicodeCapacity, bool isBold = false)
-        => new(Atlas, fontPath, charset, codepointCapacity, PhaseCount, isBold, Dpi);
+        => CreateBakeryCore(fontPath, charset, codepointCapacity, isBold,
+            systemFallbacks: true, maxFallbacks: int.MaxValue);
+
+    private readonly FontBakery CreateBakeryCore(string fontPath, ReadOnlySpan<char> charset,
+        int codepointCapacity, bool isBold, bool systemFallbacks, int maxFallbacks)
+    {
+        var bakery = new FontBakery(Atlas, fontPath, charset, codepointCapacity, PhaseCount, isBold, Dpi);
+        if (systemFallbacks) bakery.AttachSystemFallbacks(maxFallbacks);
+        return bakery;
+    }
 
     public readonly FontSession BuildDefault() => BuildDefault(TypeScale.Default);
 
@@ -61,13 +71,10 @@ public readonly struct FontRecipeContext
         baker.BakeText(Text);
         baker.EnableOnDemand();
 
-        var bakery = CreateBakery(FontPath, Text);
+        var bakery = CreateBakeryCore(FontPath, Text, GlyphTable.UnicodeCapacity, isBold: false,
+            systemFallbacks: true, maxFallbacks: maxFallbacks);
         foreach (float size in typeScale.Sizes)
             bakery.Bake(size, size < fullCharsetBelow ? Text : CoreText);
-
-        string[] fontPaths = FontLocator.ResolveAll();
-        for (int i = 1; i < fontPaths.Length && i <= maxFallbacks; i++)
-            bakery.BakeFallback(fontPaths[i], baseSize, bakeCharset: false);
 
         // 正文交给带回退链的正文表，单字号 baker 只当兜底底表
         var body = bakery.Bake(baseSize, Text) ?? baker.Table;
@@ -77,7 +84,9 @@ public readonly struct FontRecipeContext
         FontBakery? boldBakery = null;
         if (BoldFontPath is not null)
         {
-            boldBakery = CreateBakery(BoldFontPath, Text, isBold: true);
+            // 标准配方里粗体表通过常规表回退，不再重复挂一份系统回退字体
+            boldBakery = CreateBakeryCore(BoldFontPath, Text, GlyphTable.UnicodeCapacity, isBold: true,
+                systemFallbacks: false, maxFallbacks: 0);
             if (boldBakery.Bake(baseSize, bakeCharset: false) is not null)
             {
                 float fullCharsetBelowPhysical = bakery.PhysicalSize(fullCharsetBelow);

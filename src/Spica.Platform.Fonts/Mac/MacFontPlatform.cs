@@ -32,6 +32,8 @@ internal sealed class MacFontPlatform : FontPlatform
         "/System/Library/Fonts/STHeiti Light.ttc",
         "/System/Library/Fonts/Supplemental/Songti.ttc",
         "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+        "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
     ];
 
     public override string[] SearchRoots()
