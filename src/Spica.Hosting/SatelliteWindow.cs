@@ -91,6 +91,17 @@ public sealed class SatelliteWindow : IDisposable
 
     public bool PointerInside => _native?.PointerInside ?? false;
 
+    /// <summary>把当前全局鼠标位置换算成窗口逻辑坐标；指针在窗口内时返回 true。</summary>
+    public bool TryGetPointer(out float x, out float y)
+    {
+        if (_native is not null) return _native.TryGetPointer(out x, out y);
+        x = y = 0f;
+        return false;
+    }
+
+    /// <summary>窗口位置/全局鼠标坐标与逻辑坐标之间的倍率。</summary>
+    public float CoordinateScale => _native?.CoordinateScale ?? 1f;
+
     internal SatelliteWindow(SatelliteOptions options, ISatelliteApp app, bool headless, float scale,
         IPlatformServices? platform, string frameworkGlyphs, bool animationsEnabled,
         ImageDecodeCache? decodeCache = null)

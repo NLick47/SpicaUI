@@ -16,6 +16,9 @@ internal sealed class MacPlatformBackend : PlatformBackend
         SetSdlHint("SDL_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK", "1");
     }
 
+    public override bool SetClickThrough(nint sdlWindow, bool enabled)
+        => MacWindowChrome.TrySetIgnoresMouseEvents(sdlWindow, enabled);
+
     public override IWindowChrome CreateChrome(nint sdlWindow, Action afterApply,
         Func<float> getDpiScale, Func<int> getLogicalWidth, Func<int> getLogicalHeight)
         => MacWindowChrome.TryCreate(sdlWindow, afterApply) ?? NullWindowChrome.Instance;

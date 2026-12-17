@@ -31,7 +31,8 @@ public sealed unsafe class Window : IUiWindow
     private Sdl.Event[] _pending = new Sdl.Event[32];
     private string?[] _pendingText = new string?[32];
     private int _pendingCount;
-    private GCHandle _hitTest;
+    private Func<int, int, WindowHit>? _hitTest;
+    private GCHandle _hitTestHandle;
 
     public nint Renderer => _renderer;
     public int LogicalWidth { get; private set; }
@@ -60,15 +61,33 @@ public sealed unsafe class Window : IUiWindow
     }
 
     /// <summary>Whether the pointer is over the window. Polled: the system does not send enter and leave to every window.</summary>
-    public bool PointerInside
+    public bool PointerInside => TryGetPointer(out _, out _);
+
+    /// <summary>
+    /// 轮询全局鼠标并换算成窗口逻辑坐标（左上角为原点）。
+    /// 返回指针是否落在窗口范围内；即使窗口开了鼠标穿透也能用。
+    /// </summary>
+    public bool TryGetPointer(out float x, out float y)
+    {
+        x = y = 0f;
+        if (_disposed || _window == 0) return false;
+        float gx, gy;
+        Sdl.SDL_GetGlobalMouseState(&gx, &gy);
+        int wx, wy;
+        Sdl.SDL_GetWindowPosition(_window, &wx, &wy);
+        float scale = _backend.PointerScale(DpiScale, _lowDpi);
+        x = (gx - wx) * scale;
+        y = (gy - wy) * scale;
+        return x >= 0f && x < LogicalWidth && y >= 0f && y < LogicalHeight;
+    }
+
+    /// <summary>窗口位置/全局鼠标坐标与逻辑坐标之间的倍率（Windows 高 DPI 下大于 1）。</summary>
+    public float CoordinateScale
     {
         get
         {
-            float gx, gy;
-            Sdl.SDL_GetGlobalMouseState(&gx, &gy);
-            int x, y;
-            Sdl.SDL_GetWindowPosition(_window, &x, &y);
-            return gx >= x && gx < x + LogicalWidth && gy >= y && gy < y + LogicalHeight;
+            float scale = _backend.PointerScale(DpiScale, _lowDpi);
+            return scale > 0f ? 1f / scale : 1f;
         }
     }
 
@@ -244,26 +263,41 @@ public sealed unsafe class Window : IUiWindow
     // 系统在分发事件时回调：只读窗口里存的状态，不分配
     public void SetHitTest(Func<int, int, WindowHit>? test)
     {
-        if (_hitTest.IsAllocated) _hitTest.Free();
+        if (_disposed || _window == 0) return;
         if (test is null)
         {
+            _hitTest = null;
+            if (_hitTestHandle.IsAllocated) _hitTestHandle.Free();
             Sdl.SDL_SetWindowHitTest(_window, (delegate* unmanaged[Cdecl]<nint, nint, nint, int>)null, 0);
             return;
         }
-        _hitTest = GCHandle.Alloc(test);
-        Sdl.SDL_SetWindowHitTest(_window, &HitTestHook, GCHandle.ToIntPtr(_hitTest));
+        _hitTest = test;
+        if (!_hitTestHandle.IsAllocated) _hitTestHandle = GCHandle.Alloc(this);
+        Sdl.SDL_SetWindowHitTest(_window, &HitTestHook, GCHandle.ToIntPtr(_hitTestHandle));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int HitTestHook(nint window, nint area, nint data)
     {
-        var test = (Func<int, int, WindowHit>)GCHandle.FromIntPtr(data).Target!;
-        return test(*(int*)area, *((int*)area + 1)) == WindowHit.Draggable ? 1 : 0;
+        var target = (Window)GCHandle.FromIntPtr(data).Target!;
+        return target.HitTestAt(area);
+    }
+
+    private int HitTestAt(nint area)
+    {
+        if (_hitTest is null) return 0;
+        // SDL 把系统命中测试的原始坐标直接传进来（Windows 上是物理像素），
+        // 回调约定和界面绘制一样使用逻辑坐标。
+        float scale = _backend.PointerScale(DpiScale, _lowDpi);
+        int x = (int)MathF.Round(*(int*)area * scale);
+        int y = (int)MathF.Round(*((int*)area + 1) * scale);
+        return _hitTest(x, y) == WindowHit.Draggable ? 1 : 0;
     }
 
     public void SetClickThrough(bool enabled)
     {
-        if (OperatingSystem.IsMacOS() && MacWindowChrome.TrySetIgnoresMouseEvents(_window, enabled)) return;
+        if (_disposed || _window == 0) return;
+        if (_backend.SetClickThrough(_window, enabled)) return;
 
         // 其他平台退回窗口形状：全透明的形状不接收点击（要求创建时带透明标志）
         if (!enabled)
@@ -653,7 +687,8 @@ public sealed unsafe class Window : IUiWindow
     {
         if (_disposed) return;
         _disposed = true;
-        if (_hitTest.IsAllocated) _hitTest.Free();
+        _hitTest = null;
+        if (_hitTestHandle.IsAllocated) _hitTestHandle.Free();
         Windows.Remove(this);
         if (Chrome is IDisposable disposable) disposable.Dispose();
         if (_renderer != 0) { Sdl.SDL_DestroyRenderer(_renderer); _renderer = 0; }

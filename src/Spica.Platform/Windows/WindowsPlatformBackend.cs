@@ -9,8 +9,22 @@ internal sealed unsafe class WindowsPlatformBackend : PlatformBackend
 {
     private const uint SpiGetClientAreaAnimation = 0x1042;
 
+    private const int GwlExStyle = -20;
+    private const long WsExTransparent = 0x00000020L;
+    private const long WsExLayered = 0x00080000L;
+    private const uint LwaAlpha = 0x00000002;
+
     [DllImport("user32.dll")]
     private static extern bool SystemParametersInfoW(uint action, uint param, int* value, uint winIni);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern nint GetWindowLongPtrW(nint hwnd, int index);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern nint SetWindowLongPtrW(nint hwnd, int index, nint value);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetLayeredWindowAttributes(nint hwnd, uint colorKey, byte alpha, uint flags);
 
     public override string Name => "windows";
 
@@ -46,4 +60,25 @@ internal sealed unsafe class WindowsPlatformBackend : PlatformBackend
         Func<float> getDpiScale, Func<int> getLogicalWidth, Func<int> getLogicalHeight)
         => WindowsWindowChrome.TryCreate(sdlWindow, afterApply, getDpiScale, getLogicalWidth, getLogicalHeight)
             ?? NullWindowChrome.Instance;
+
+    private static nint HwndOf(nint sdlWindow)
+    {
+        uint props = Sdl.SDL_GetWindowProperties(sdlWindow);
+        return props != 0 ? Sdl.SDL_GetPointerProperty(props, "SDL.window.win32.hwnd", 0) : 0;
+    }
+
+    public override bool SetClickThrough(nint sdlWindow, bool enabled)
+    {
+        nint hwnd = HwndOf(sdlWindow);
+        if (hwnd == 0) return false;
+        long style = GetWindowLongPtrW(hwnd, GwlExStyle).ToInt64();
+        // WS_EX_TRANSPARENT 只在分层窗口上让鼠标消息穿透到下层；
+        // 透明窗口创建时 SDL 已经加了 WS_EX_LAYERED，这里保持它并用 LWA_ALPHA 不动内容。
+        long updated = enabled ? style | WsExTransparent | WsExLayered : style & ~WsExTransparent;
+        if (updated == style) return true;
+        SetWindowLongPtrW(hwnd, GwlExStyle, (nint)updated);
+        if ((updated & WsExLayered) != 0)
+            SetLayeredWindowAttributes(hwnd, 0, 255, LwaAlpha);
+        return true;
+    }
 }

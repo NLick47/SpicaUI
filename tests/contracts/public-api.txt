@@ -1275,6 +1275,7 @@ M Spica.Hosting.SatelliteWindow.Dispose() -> System.Void
 M Spica.Hosting.SatelliteWindow.SetClickThrough(System.Boolean) -> System.Void
 M Spica.Hosting.SatelliteWindow.SetHitTest(System.Func<System.Int32,System.Int32,Spica.Platform.WindowHit>) -> System.Void
 M Spica.Hosting.SatelliteWindow.SetPosition(System.Int32, System.Int32) -> System.Void
+M Spica.Hosting.SatelliteWindow.TryGetPointer(out System.Single, out System.Single) -> System.Boolean
 M Spica.Hosting.Timeline.CompileActions(System.String) -> Spica.Hosting.Timeline
 M Spica.Hosting.Timeline.StateAt(System.Int32) -> Spica.Hosting.InputState
 M Spica.Hosting.Timeline.TryLoad(System.String, out Spica.Hosting.Timeline, out System.String) -> System.Boolean
@@ -1305,6 +1306,7 @@ M Spica.Platform.Window.SetHitTest(System.Func<System.Int32,System.Int32,Spica.P
 M Spica.Platform.Window.SetPosition(System.Int32, System.Int32) -> System.Void
 M Spica.Platform.Window.SetTitle(System.String) -> System.Void
 M Spica.Platform.Window.SyncTextInput(in Spica.Runtime.InputSnapshot, System.Boolean) -> System.Void
+M Spica.Platform.Window.TryGetPointer(out System.Single, out System.Single) -> System.Boolean
 M Spica.Platform.WindowOptions.<Clone>$() -> Spica.Platform.WindowOptions
 M Spica.Platform.WindowOptions.Equals(Spica.Platform.WindowOptions) -> System.Boolean
 M Spica.Platform.WindowOptions.Equals(System.Object) -> System.Boolean
@@ -2542,6 +2544,7 @@ P Spica.Hosting.SatelliteOptions.Width : System.Int32
 P Spica.Hosting.SatelliteOptions.X : System.Nullable<System.Int32>
 P Spica.Hosting.SatelliteOptions.Y : System.Nullable<System.Int32>
 P Spica.Hosting.SatelliteWindow.Context : Spica.Runtime.UiContext
+P Spica.Hosting.SatelliteWindow.CoordinateScale : System.Single
 P Spica.Hosting.SatelliteWindow.ImageStore : Spica.Render.ImageStore
 P Spica.Hosting.SatelliteWindow.IsDisposed : System.Boolean
 P Spica.Hosting.SatelliteWindow.PointerInside : System.Boolean
@@ -2580,6 +2583,7 @@ P Spica.Platform.OffscreenWindow.ShouldClose : System.Boolean
 P Spica.Platform.PlatformServices.ColorScheme : Spica.Runtime.ColorScheme
 P Spica.Platform.PlatformServices.ReduceMotion : System.Boolean
 P Spica.Platform.Window.Chrome : Spica.Runtime.IWindowChrome
+P Spica.Platform.Window.CoordinateScale : System.Single
 P Spica.Platform.Window.DisplayScale : System.Single
 P Spica.Platform.Window.DpiScale : System.Single
 P Spica.Platform.Window.LogicalHeight : System.Int32
