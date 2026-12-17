@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.IO;
+using StbImageSharp;
 
 namespace Spica.Render;
 
@@ -22,9 +23,32 @@ internal static class ImageDecoder
         if (PngDecoder.HasSignature(head[..read]))
             return PngDecoder.TryDecode(path, in spec, token, out result);
         if (JpegDecoder.HasSignature(head[..read]))
-            return JpegDecoder.TryDecode(path, in spec, token, out result);
+        {
+            try
+            {
+                return JpegDecoder.TryDecode(path, in spec, token, out result);
+            }
+            catch (ProgressiveJpegException)
+            {
+                return TryDecodeProgressiveJpeg(path, in spec, token, out result);
+            }
+        }
 
         throw new InvalidDataException("Unsupported image format (expected PNG or JPEG)");
+    }
+
+    // 内置解码器只支持 baseline，progressive JPEG 走 StbImageSharp 兜底，只在图片线程解码
+    private static bool TryDecodeProgressiveJpeg(string path, in DecodeSpec spec, DecodeToken token,
+        out DecodedImage result)
+    {
+        result = default;
+        if (token.Cancelled) return false;
+        byte[] data = File.ReadAllBytes(path);
+        var image = ImageResult.FromMemory(data, ColorComponents.RedGreenBlueAlpha);
+        if (token.Cancelled || image.Width <= 0 || image.Height <= 0) return false;
+        int needed = image.Width * image.Height * 4;
+        if (image.Data is null || image.Data.Length < needed) return false;
+        return ResampleAndFinish(image.Data, image.Width, image.Height, in spec, token, out result);
     }
 
     internal static bool ResampleAndFinish(byte[] rgba, int sw, int sh, in DecodeSpec spec,

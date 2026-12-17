@@ -171,6 +171,7 @@ F Spica.Abstractions.IconId.Lyrics : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Maximize : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Mic : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Minimize : Spica.Abstractions.IconId
+F Spica.Abstractions.IconId.Moon : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.More : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Music : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Next : Spica.Abstractions.IconId
@@ -192,6 +193,7 @@ F Spica.Abstractions.IconId.Shuffle : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Sidebar : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Sparkle : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Star : Spica.Abstractions.IconId
+F Spica.Abstractions.IconId.Sun : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Text : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Trash : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.User : Spica.Abstractions.IconId

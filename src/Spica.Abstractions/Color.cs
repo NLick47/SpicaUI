@@ -39,11 +39,25 @@ public readonly struct Color : System.IEquatable<Color>
     {
         if (t <= 0f) return a;
         if (t >= 1f) return b;
+        if (a.A == b.A)
+        {
+            return new Color(
+                (byte)(a.R + (b.R - a.R) * t),
+                (byte)(a.G + (b.G - a.G) * t),
+                (byte)(a.B + (b.B - a.B) * t),
+                a.A);
+        }
+        // 透明度不同时按预乘 alpha 插值，否则透明淡入的中间帧会把 RGB 拉向黑色
+        float aA = a.A * (1f - t);
+        float bA = b.A * t;
+        float outA = aA + bA;
+        if (outA <= 0.0001f) return Transparent;
+        float inv = 1f / outA;
         return new Color(
-            (byte)(a.R + (b.R - a.R) * t),
-            (byte)(a.G + (b.G - a.G) * t),
-            (byte)(a.B + (b.B - a.B) * t),
-            (byte)(a.A + (b.A - a.A) * t));
+            (byte)((a.R * aA + b.R * bA) * inv + 0.5f),
+            (byte)((a.G * aA + b.G * bA) * inv + 0.5f),
+            (byte)((a.B * aA + b.B * bA) * inv + 0.5f),
+            (byte)(outA + 0.5f));
     }
 
     public Color Multiply(in Color other) => new(

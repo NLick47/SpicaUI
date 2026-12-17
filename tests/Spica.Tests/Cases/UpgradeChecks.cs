@@ -31,6 +31,17 @@ internal static partial class Program
         Check("MultiplyAlpha scales existing alpha",
             new Color(100, 100, 100, 200).MultiplyAlpha(0.5f).A == 100);
 
+        // 透明到浅色的淡入不能在中间帧把 RGB 拉向黑色（悬停淡入发黑的根源）。
+        var fadeIn = Color.Lerp(Color.Transparent, new Color(245, 245, 247), 0.5f);
+        Check("transparent fade-in keeps rgb",
+            fadeIn.R == 245 && fadeIn.G == 245 && fadeIn.B == 247 && fadeIn.A is 127 or 128, fadeIn.ToString());
+        var fadeOut = Color.Lerp(new Color(245, 245, 247), Color.Transparent, 0.5f);
+        Check("transparent fade-out keeps rgb",
+            fadeOut.R == 245 && fadeOut.A is 127 or 128, fadeOut.ToString());
+        var opaqueMid = Color.Lerp(new Color(10, 20, 30), new Color(110, 120, 130), 0.5f);
+        Check("opaque lerp stays exact",
+            opaqueMid.R == 60 && opaqueMid.G == 70 && opaqueMid.B == 80 && opaqueMid.A == 255, opaqueMid.ToString());
+
         float width = ui.MeasureText("AB", 1f);
         Check("FitLength exact width keeps all chars", ui.FitLength("AB", width) == 2);
         Check("FitLength narrower drops last char", ui.FitLength("AB", width - 0.1f) == 1);

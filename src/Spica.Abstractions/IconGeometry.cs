@@ -248,6 +248,23 @@ public static class IconGeometry
                 Line(shapes, ref n, 21f, 7.8f, 21f, 10.2f);
                 break;
 
+            case IconId.Sun:
+                Ring(shapes, ref n, 12f, 12f, 4f);
+                Line(shapes, ref n, 12f, 2.8f, 12f, 5.6f);
+                Line(shapes, ref n, 12f, 18.4f, 12f, 21.2f);
+                Line(shapes, ref n, 2.8f, 12f, 5.6f, 12f);
+                Line(shapes, ref n, 18.4f, 12f, 21.2f, 12f);
+                Line(shapes, ref n, 6.9f, 6.9f, 5.2f, 5.2f);
+                Line(shapes, ref n, 17.1f, 6.9f, 18.8f, 5.2f);
+                Line(shapes, ref n, 6.9f, 17.1f, 5.2f, 18.8f);
+                Line(shapes, ref n, 17.1f, 17.1f, 18.8f, 18.8f);
+                break;
+
+            case IconId.Moon:
+                Arc(shapes, ref n, 12f, 12f, 8.5f, 14.83f, 246.07f);
+                Arc(shapes, ref n, 16.2f, 8.2f, 7.2f, 219.64f, -163.55f);
+                break;
+
             case IconId.ChevronDown:
                 Line(shapes, ref n, 6f, 9.5f, 12f, 15.5f);
                 Line(shapes, ref n, 12f, 15.5f, 18f, 9.5f);

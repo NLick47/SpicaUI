@@ -3,6 +3,12 @@ using System.IO;
 
 namespace Spica.Render;
 
+// 内置解码器只处理 baseline，progressive 交给 ImageDecoder 兜底
+internal sealed class ProgressiveJpegException : Exception
+{
+    internal ProgressiveJpegException() : base("Progressive JPEG is not supported") { }
+}
+
 internal static class JpegDecoder
 {
     private static readonly byte[] ZigZag =
@@ -285,7 +291,7 @@ internal static class JpegDecoder
                     frame = ParseSof(data, start, end);
                     break;
                 case 0xC2:
-                    throw new InvalidDataException("Progressive JPEG is not supported");
+                    throw new ProgressiveJpegException();
                 case 0xC4:
                     ParseDht(data, start, end, dcTables, acTables);
                     break;

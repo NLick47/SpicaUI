@@ -371,6 +371,9 @@ internal static partial class Program
     private const string JpegVectorBase64 =
         "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUGBgYFBgYGBwkIBgcJBwYGCAsICQoKCgoKBggLDAsKDAkKCgr/2wBDAQICAgICAgUDAwUKBwYHCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgr/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD5noor6Ar86bsf1D9In6RP/EA/7M/4TPrn1z23/L72PJ7H2X/Tqrzc3tf7tuXrfT//2Q==";
 
+    private const string ProgressiveJpegVectorBase64 =
+        "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUGBgYFBgYGBwkIBgcJBwYGCAsICQoKCgoKBggLDAsKDAkKCgr/2wBDAQICAgICAgUDAwUKBwYHCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgr/wgARCAAQABADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAABwj/xAAVAQEBAAAAAAAAAAAAAAAAAAAEBv/aAAwDAQACEAMQAAABL1oFvydV/8QAFBABAAAAAAAAAAAAAAAAAAAAIP/aAAgBAQABBQIf/8QAIBEAAgEBCQAAAAAAAAAAAAAAERIUAAQGExchQWFjcv/aAAgBAwEBPwG+9pzYj6RozdjYi+AE5J2Ff//EACARAAECBQUAAAAAAAAAAAAAABIREwACBQdhFBYjMUH/2gAIAQIBAT8BujQNg6Tkeec8BADMyqWOo//EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAIAQEABj8CH//EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAIAQEAAT8hH//aAAwDAQACAAMAAAAQA//EABcRAAMBAAAAAAAAAAAAAAAAACGhsfD/2gAIAQMBAT8QsSg3gX//xAAYEQACAwAAAAAAAAAAAAAAAAARIVHw8f/aAAgBAgEBPxC31MSkV//EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAIAQEAAT8QH//Z";
+
     private static bool NearRgb(Atlas atlas, AtlasRect rect, int x, int y, int r, int g, int b, int tol = 16)
     {
         var px = ReadAtlasRgba(atlas, rect);
@@ -419,6 +422,23 @@ internal static partial class Program
                 && NearRgb(atlas, quadRect, 4, 27, 40, 60, 220, 30)
                 && NearRgb(atlas, quadRect, 27, 27, 230, 210, 50, 30),
                 $"ready={quadReady}");
+
+            string progPath = Path.Combine(dir, "progressive.jpg");
+            File.WriteAllBytes(progPath, Convert.FromBase64String(ProgressiveJpegVectorBase64));
+            var prog = store.Request("jpeg-progressive", progPath, 16, 16, ImageFit.Stretch);
+            store.BeginFrame(4);
+            bool progReady = store.TryGet(prog, out var progRect);
+            Check("progressive jpeg decodes through fallback decoder",
+                progReady && progRect.W == 16 && progRect.H == 16,
+                $"ready={progReady} rect={progRect.W}x{progRect.H}");
+            if (progReady)
+            {
+                Check("progressive jpeg colors decoded",
+                    NearRgb(atlas, progRect, 3, 3, 220, 30, 40, 30)
+                    && NearRgb(atlas, progRect, 12, 3, 30, 200, 60, 30)
+                    && NearRgb(atlas, progRect, 3, 12, 40, 60, 220, 30)
+                    && NearRgb(atlas, progRect, 12, 12, 230, 210, 50, 30));
+            }
         }
     }
 

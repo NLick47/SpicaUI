@@ -7,5 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="../Spica.Abstractions/Spica.Abstractions.csproj" />
     <ProjectReference Include="../Spica.Runtime/Spica.Runtime.csproj" />
+    <!-- 内置解码器只处理 baseline，progressive JPEG 走 StbImageSharp 兜底 -->
+    <PackageReference Include="StbImageSharp" Version="2.30.15" />
   </ItemGroup>
 </Project>

@@ -62,6 +62,8 @@ public enum IconId
     Lock,
     DesktopLyrics,
     Playlist,
+    Sun,
+    Moon,
 }
 
 public interface IIconAtlas
@@ -140,6 +142,8 @@ public sealed class IconSet
         IconId.Lock => "锁",
         IconId.DesktopLyrics => "词",
         IconId.Playlist => "☰♪",
+        IconId.Sun => "☀",
+        IconId.Moon => "☾",
         _ => "",
     };
 }
