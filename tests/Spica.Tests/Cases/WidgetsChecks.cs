@@ -686,7 +686,7 @@ internal static partial class Program
             if (y > maxY) maxY = y;
         }
         Check("filled circle covers full vertical diameter",
-            MathF.Abs(minY - 40f) < 0.01f && MathF.Abs(maxY - 60f) < 0.01f,
+            minY <= 40f && minY >= 39f && maxY >= 60f && maxY <= 61f,
             $"y={minY}..{maxY}");
 
         // ---- Switch / 滚动条交互 ----

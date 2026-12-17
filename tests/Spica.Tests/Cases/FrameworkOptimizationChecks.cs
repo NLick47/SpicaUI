@@ -507,6 +507,8 @@ internal static partial class Program
     {
         public int SubmittedVertices;
         public int DrawCalls;
+        public float MinAlpha = 1f;
+        public float MaxAlpha;
 
         public BackendCaps Caps => BackendCaps.Standard;
         public string Name => "recording";
@@ -527,6 +529,12 @@ internal static partial class Program
         {
             DrawCalls++;
             SubmittedVertices += vertices.Length;
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                float a = vertices[i].A;
+                if (a < MinAlpha) MinAlpha = a;
+                if (a > MaxAlpha) MaxAlpha = a;
+            }
             return true;
         }
 
@@ -576,6 +584,17 @@ internal static partial class Program
         renderer.Submit(ui);
         Check("empty nested clip inside rounded clip submits nothing", backend.SubmittedVertices == 0,
             backend.SubmittedVertices.ToString());
+
+        ctx.BeginFrame(0.032, 400f, 300f);
+        ui = new Ui(ctx);
+        using (ui.ClipRounded(new Rect(10f, 10f, 28f, 28f), 14f))
+            ui.Fill(new Rect(0f, 0f, 100f, 100f), Color.White);
+        backend.MinAlpha = 1f;
+        backend.MaxAlpha = 0f;
+        renderer.Submit(ui);
+        Check("rounded clip edge emits feather alpha for antialiasing",
+            backend.MinAlpha < 0.01f && backend.MaxAlpha > 0.99f,
+            $"min={backend.MinAlpha:F2} max={backend.MaxAlpha:F2}");
     }
 
     private static void OptimizationDiagnosticsChecks()

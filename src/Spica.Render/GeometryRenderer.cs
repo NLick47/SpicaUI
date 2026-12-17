@@ -20,9 +20,16 @@ public sealed unsafe class GeometryRenderer : IDisposable
     private Vertex[] _bandVertices = new Vertex[1 << 15];
     private int _bandVertexCount = 0;
 
-    private static readonly bool FastClipBands =
-        Environment.GetEnvironmentVariable("SPICA_CLIP_QUALITY") == "fast"
-        || Environment.GetEnvironmentVariable("SPICA_CLIP_FAST") is not null;
+    private struct ClipPoint
+    {
+        public float X, Y;
+
+        public ClipPoint(float x, float y)
+        {
+            X = x;
+            Y = y;
+        }
+    }
 
     public Atlas Atlas => _atlas;
     public StyleAtlas StyleAtlas => _styleAtlas;
@@ -180,11 +187,16 @@ public sealed unsafe class GeometryRenderer : IDisposable
         }
     }
 
+    // 圆角裁剪没有 stencil/MSAA：把圆角矩形拆成内缩 0.5 物理像素的实心区
+    // 加一圈 1 物理像素宽的羽化环，CPU 裁内容时给环上顶点乘覆盖率 alpha，
+    // 让光栅化在边缘插值出抗锯齿；所有块合并成一次提交。
     private void EmitRounded(ReadOnlySpan<Vertex> verts, int start, int count, in Rect clip, float radius)
     {
         if (clip.W <= 0f || clip.H <= 0f) return;
         float r = MathF.Min(radius, MathF.Min(clip.W, clip.H) * 0.5f);
-        if (r <= 0.5f) { Emit(verts, start, count, clip); return; }
+        float dpi = _styleAtlas.Dpi > 0f ? _styleAtlas.Dpi : 1f;
+        float inset = 0.5f / dpi;
+        if (r <= inset) { Emit(verts, start, count, clip); return; }
 
         if (!TouchesCornerArcs(verts, start, count, in clip, r))
         {
@@ -192,45 +204,130 @@ public sealed unsafe class GeometryRenderer : IDisposable
             return;
         }
 
-        // 横带只决定圆角轮廓，裁剪在 CPU 上做，所有带合并成一次提交
-        // 否则每带一次 DrawGeometry，大圆角会拆出大量 draw call
-        // SPICA_CLIP_QUALITY=fast 退回粗带
-        // 带的边界落在整数逻辑像素，否则半透明重叠处会出现细横纹
-        // 缩进取带的中线，弧线上下误差对半分
-        float strip = FastClipBands ? Math.Max(4f, r * 0.5f) : 2f;
-        float top = MathF.Floor(clip.Y);
-        float midTop = MathF.Round(clip.Y + r);
-        float midBottom = MathF.Round(clip.Bottom - r);
-        float bottom = MathF.Ceiling(clip.Bottom);
+        float ix = clip.X + inset, iy = clip.Y + inset;
+        float iw = clip.W - inset * 2f, ih = clip.H - inset * 2f;
+        if (iw <= 0f || ih <= 0f)
+        {
+            Emit(verts, start, count, clip);
+            return;
+        }
+
+        float ri = r - inset;
+        if (ri <= 0f)
+        {
+            Emit(verts, start, count, clip);
+            return;
+        }
+        float ro = r + inset;
+
+        float arcPx = MathF.PI * 0.5f * ri * dpi;
+        int segs = Math.Clamp((int)MathF.Ceiling(arcPx / 2f), 1, 256);
 
         _bandVertexCount = 0;
         _bandIndexCount = 0;
 
-        var mid = new Rect(clip.X, midTop, clip.W, MathF.Max(0f, midBottom - midTop));
-        AppendBand(verts, start, count, mid);
+        Span<Vertex> poly = stackalloc Vertex[12];
+        Span<Vertex> tmp = stackalloc Vertex[12];
+        Span<ClipPoint> cell = stackalloc ClipPoint[4];
 
-        float next = top;
-        for (float y = top; y < midTop; y = next)
+        float cxL = clip.X + r, cxR = clip.Right - r;
+        float cyT = clip.Y + r, cyB = clip.Bottom - r;
+
+        // 内缩实心区：上下圆角区按 <=2 物理像素弧段分带，中段合并成整块
+        for (int k = 0; k < segs; k++)
         {
-            float cy = clip.Y + r;
-            bool steep = MathF.Abs(y + 1f - cy) > r * 0.7f;
-            next = MathF.Min(y + (!FastClipBands && steep ? 1f : strip), midTop);
-            float v = MathF.Min(1f, MathF.Abs((y + next) * 0.5f - cy) / r);
-            float dx = r - r * MathF.Sqrt(MathF.Max(0f, 1f - v * v));
-            var band = new Rect(clip.X + dx, y, MathF.Max(0f, clip.W - dx * 2f), next - y);
-            AppendBand(verts, start, count, band);
+            QuarterArc(k, segs, out float s0, out float c0);
+            QuarterArc(k + 1, segs, out float s1, out float c1);
+            float y0 = cyT - ri * c0, y1 = cyT - ri * c1;
+            cell[0] = new ClipPoint(cxL - ri * s0, y0);
+            cell[1] = new ClipPoint(cxR + ri * s0, y0);
+            cell[2] = new ClipPoint(cxR + ri * s1, y1);
+            cell[3] = new ClipPoint(cxL - ri * s1, y1);
+            AppendClippedCell(verts, start, count, cell, feather: false, in clip, r, dpi, poly, tmp);
         }
 
-        float prev = bottom;
-        for (float y = bottom; y > midBottom; y = prev)
+        if (clip.H - r * 2f > 1e-4f)
         {
-            float cy = clip.Bottom - r;
-            bool steep = MathF.Abs(y - 1f - cy) > r * 0.7f;
-            prev = MathF.Max(y - (!FastClipBands && steep ? 1f : strip), midBottom);
-            float v = MathF.Min(1f, MathF.Abs((prev + y) * 0.5f - cy) / r);
-            float dx = r - r * MathF.Sqrt(MathF.Max(0f, 1f - v * v));
-            var band = new Rect(clip.X + dx, prev, MathF.Max(0f, clip.W - dx * 2f), y - prev);
-            AppendBand(verts, start, count, band);
+            cell[0] = new ClipPoint(ix, cyT);
+            cell[1] = new ClipPoint(ix + iw, cyT);
+            cell[2] = new ClipPoint(ix + iw, cyB);
+            cell[3] = new ClipPoint(ix, cyB);
+            AppendClippedCell(verts, start, count, cell, feather: false, in clip, r, dpi, poly, tmp);
+        }
+
+        for (int k = 0; k < segs; k++)
+        {
+            QuarterArc(k, segs, out float s0, out float c0);
+            QuarterArc(k + 1, segs, out float s1, out float c1);
+            float y0 = cyB + ri * s0, y1 = cyB + ri * s1;
+            cell[0] = new ClipPoint(cxL - ri * c0, y0);
+            cell[1] = new ClipPoint(cxR + ri * c0, y0);
+            cell[2] = new ClipPoint(cxR + ri * c1, y1);
+            cell[3] = new ClipPoint(cxL - ri * c1, y1);
+            AppendClippedCell(verts, start, count, cell, feather: false, in clip, r, dpi, poly, tmp);
+        }
+
+        // 羽化环：四条直边各一块，四个圆角按同样弧段分块，外沿 alpha=0 内沿 alpha=1
+        float ox = clip.X - inset, oy = clip.Y - inset;
+        float orx = clip.Right + inset, oby = clip.Bottom + inset;
+        if (clip.W - r * 2f > 1e-4f)
+        {
+            cell[0] = new ClipPoint(cxL, oy);
+            cell[1] = new ClipPoint(cxR, oy);
+            cell[2] = new ClipPoint(cxR, iy);
+            cell[3] = new ClipPoint(cxL, iy);
+            AppendClippedCell(verts, start, count, cell, feather: true, in clip, r, dpi, poly, tmp);
+
+            cell[0] = new ClipPoint(cxL, iy + ih);
+            cell[1] = new ClipPoint(cxR, iy + ih);
+            cell[2] = new ClipPoint(cxR, oby);
+            cell[3] = new ClipPoint(cxL, oby);
+            AppendClippedCell(verts, start, count, cell, feather: true, in clip, r, dpi, poly, tmp);
+        }
+
+        if (clip.H - r * 2f > 1e-4f)
+        {
+            cell[0] = new ClipPoint(ox, cyT);
+            cell[1] = new ClipPoint(ix, cyT);
+            cell[2] = new ClipPoint(ix, cyB);
+            cell[3] = new ClipPoint(ox, cyB);
+            AppendClippedCell(verts, start, count, cell, feather: true, in clip, r, dpi, poly, tmp);
+
+            cell[0] = new ClipPoint(ix + iw, cyT);
+            cell[1] = new ClipPoint(orx, cyT);
+            cell[2] = new ClipPoint(orx, cyB);
+            cell[3] = new ClipPoint(ix + iw, cyB);
+            AppendClippedCell(verts, start, count, cell, feather: true, in clip, r, dpi, poly, tmp);
+        }
+
+        for (int k = 0; k < segs; k++)
+        {
+            QuarterArc(k, segs, out float s0, out float c0);
+            QuarterArc(k + 1, segs, out float s1, out float c1);
+
+            cell[0] = new ClipPoint(cxL - ri * s0, cyT - ri * c0);
+            cell[1] = new ClipPoint(cxL - ro * s0, cyT - ro * c0);
+            cell[2] = new ClipPoint(cxL - ro * s1, cyT - ro * c1);
+            cell[3] = new ClipPoint(cxL - ri * s1, cyT - ri * c1);
+            AppendClippedCell(verts, start, count, cell, feather: true, in clip, r, dpi, poly, tmp);
+
+            cell[0] = new ClipPoint(cxR + ri * s0, cyT - ri * c0);
+            cell[1] = new ClipPoint(cxR + ro * s0, cyT - ro * c0);
+            cell[2] = new ClipPoint(cxR + ro * s1, cyT - ro * c1);
+            cell[3] = new ClipPoint(cxR + ri * s1, cyT - ri * c1);
+            AppendClippedCell(verts, start, count, cell, feather: true, in clip, r, dpi, poly, tmp);
+
+            cell[0] = new ClipPoint(cxL - ri * c0, cyB + ri * s0);
+            cell[1] = new ClipPoint(cxL - ro * c0, cyB + ro * s0);
+            cell[2] = new ClipPoint(cxL - ro * c1, cyB + ro * s1);
+            cell[3] = new ClipPoint(cxL - ri * c1, cyB + ri * s1);
+            AppendClippedCell(verts, start, count, cell, feather: true, in clip, r, dpi, poly, tmp);
+
+            cell[0] = new ClipPoint(cxR + ri * c0, cyB + ri * s0);
+            cell[1] = new ClipPoint(cxR + ro * c0, cyB + ro * s0);
+            cell[2] = new ClipPoint(cxR + ro * c1, cyB + ro * s1);
+            cell[3] = new ClipPoint(cxR + ri * c1, cyB + ri * s1);
+            AppendClippedCell(verts, start, count, cell, feather: true, in clip, r, dpi, poly, tmp);
         }
 
         if (_bandVertexCount == 0) return;
@@ -255,6 +352,27 @@ public sealed unsafe class GeometryRenderer : IDisposable
                 Console.WriteLine($"[Render] DrawGeometry failed: {_backend.LastError}");
             }
         }
+    }
+
+    private static void QuarterArc(int index, int segments, out float sin, out float cos)
+    {
+        if (index <= 0) { sin = 0f; cos = 1f; return; }
+        if (index >= segments) { sin = 1f; cos = 0f; return; }
+        float angle = MathF.PI * 0.5f * index / segments;
+        sin = MathF.Sin(angle);
+        cos = MathF.Cos(angle);
+    }
+
+    private static float RoundedMaskAlpha(float x, float y, in Rect clip, float radius, float dpi)
+    {
+        float cx = clip.X + clip.W * 0.5f, cy = clip.Y + clip.H * 0.5f;
+        float hx = MathF.Max(0f, clip.W * 0.5f - radius);
+        float hy = MathF.Max(0f, clip.H * 0.5f - radius);
+        float qx = MathF.Abs(x - cx) - hx;
+        float qy = MathF.Abs(y - cy) - hy;
+        float ox = MathF.Max(qx, 0f), oy = MathF.Max(qy, 0f);
+        float dist = MathF.Sqrt(ox * ox + oy * oy) + MathF.Min(MathF.Max(qx, qy), 0f) - radius;
+        return Math.Clamp(0.5f - dist * dpi, 0f, 1f);
     }
 
     private static bool TouchesCornerArcs(ReadOnlySpan<Vertex> verts, int start, int count,
@@ -287,7 +405,7 @@ public sealed unsafe class GeometryRenderer : IDisposable
     }
 
     // 视口外的裁剪矩形会让 SDL 关掉裁剪，整块画出来
-    // 圆角横带会把同一块内容叠画多遍，裁剪前先夹进视口
+    // 圆角分块提交也需要一个有效的整体 scissor，裁剪前先夹进视口
     private bool ClampToViewport(ref Rect clip)
     {
         if (_viewW <= 0f || _viewH <= 0f) return true;
@@ -324,48 +442,61 @@ public sealed unsafe class GeometryRenderer : IDisposable
         return maxDistSq > r2;
     }
 
-    private void AppendBand(ReadOnlySpan<Vertex> verts, int start, int count, in Rect band)
+    private void AppendClippedCell(ReadOnlySpan<Vertex> verts, int start, int count,
+        ReadOnlySpan<ClipPoint> cell, bool feather, in Rect clip, float radius, float dpi,
+        Span<Vertex> poly, Span<Vertex> tmp)
     {
-        if (band.W <= 0f || band.H <= 0f) return;
         if (start < 0 || count <= 0 || start + count > verts.Length) return;
-
-        var clipped = band;
-        if (!ClampToViewport(ref clipped)) return;
-
-        // 和原 scissor 一样按像素取整，保证边缘覆盖与之前一致
-        float x0 = MathF.Floor(clipped.X), y0 = MathF.Floor(clipped.Y);
-        float x1 = MathF.Ceiling(clipped.Right), y1 = MathF.Ceiling(clipped.Bottom);
-        if (x1 <= x0 || y1 <= y0) return;
-
         int quads = count / 4;
-        if (quads == 0) return;
+        if (quads == 0 || cell.Length != 4) return;
 
-        Span<Vertex> poly = stackalloc Vertex[12];
-        Span<Vertex> tmp = stackalloc Vertex[12];
+        float area2 = 0f;
+        float minX = cell[0].X, maxX = cell[0].X;
+        float minY = cell[0].Y, maxY = cell[0].Y;
+        for (int i = 0; i < 4; i++)
+        {
+            var a = cell[i];
+            var b = cell[(i + 1) & 3];
+            area2 += a.X * b.Y - b.X * a.Y;
+            if (a.X < minX) minX = a.X;
+            if (a.X > maxX) maxX = a.X;
+            if (a.Y < minY) minY = a.Y;
+            if (a.Y > maxY) maxY = a.Y;
+        }
+        if (MathF.Abs(area2) < 1e-7f) return;
+        float sign = area2 > 0f ? 1f : -1f;
+        var bounds = new Rect(minX, minY, maxX - minX, maxY - minY);
 
         for (int q = 0; q < quads; q++)
         {
             int vi = start + q * 4;
-            if (!QuadIntersects(verts, vi, in band)) continue;
+            if (!QuadIntersects(verts, vi, in bounds)) continue;
 
             poly[0] = verts[vi + 0];
             poly[1] = verts[vi + 1];
             poly[2] = verts[vi + 2];
             poly[3] = verts[vi + 3];
             int n = 4;
-
-            n = ClipPlane(poly, tmp, n, 0, x0, keepGreater: true);
-            if (n < 3) continue;
-            n = ClipPlane(tmp, poly, n, 0, x1, keepGreater: false);
-            if (n < 3) continue;
-            n = ClipPlane(poly, tmp, n, 1, y0, keepGreater: true);
-            if (n < 3) continue;
-            n = ClipPlane(tmp, poly, n, 1, y1, keepGreater: false);
+            for (int e = 0; e < 4; e++)
+            {
+                var a = cell[e];
+                var b = cell[(e + 1) & 3];
+                float dx = b.X - a.X, dy = b.Y - a.Y;
+                n = (e & 1) == 0
+                    ? ClipEdge(poly, tmp, n, a.X, a.Y, dx, dy, sign)
+                    : ClipEdge(tmp, poly, n, a.X, a.Y, dx, dy, sign);
+                if (n < 3) break;
+            }
             if (n < 3) continue;
 
             EnsureBandVertexCapacity(_bandVertexCount + n);
             int baseVertex = _bandVertexCount;
-            for (int i = 0; i < n; i++) _bandVertices[baseVertex + i] = poly[i];
+            for (int i = 0; i < n; i++)
+            {
+                var v = poly[i];
+                if (feather) v.A *= RoundedMaskAlpha(v.X, v.Y, in clip, radius, dpi);
+                _bandVertices[baseVertex + i] = v;
+            }
             _bandVertexCount += n;
 
             EnsureBandIndexCapacity(_bandIndexCount + (n - 2) * 3);
@@ -378,22 +509,22 @@ public sealed unsafe class GeometryRenderer : IDisposable
         }
     }
 
-    private static int ClipPlane(ReadOnlySpan<Vertex> src, Span<Vertex> dst, int count,
-        int axis, float bound, bool keepGreater)
+    private static int ClipEdge(ReadOnlySpan<Vertex> src, Span<Vertex> dst, int count,
+        float ax, float ay, float dx, float dy, float sign)
     {
         int outCount = 0;
         for (int i = 0; i < count; i++)
         {
             var a = src[i];
             var b = src[i + 1 == count ? 0 : i + 1];
-            float av = axis == 0 ? a.X : a.Y;
-            float bv = axis == 0 ? b.X : b.Y;
-            bool aIn = keepGreater ? av >= bound : av <= bound;
-            bool bIn = keepGreater ? bv >= bound : bv <= bound;
+            float sa = (dx * (a.Y - ay) - dy * (a.X - ax)) * sign;
+            float sb = (dx * (b.Y - ay) - dy * (b.X - ax)) * sign;
+            bool aIn = sa >= 0f;
+            bool bIn = sb >= 0f;
             if (aIn) dst[outCount++] = a;
             if (aIn != bIn)
             {
-                float t = (bound - av) / (bv - av);
+                float t = sa / (sa - sb);
                 dst[outCount++] = LerpVertex(in a, in b, t);
             }
         }

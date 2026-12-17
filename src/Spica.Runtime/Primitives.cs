@@ -154,6 +154,39 @@ public static class Primitives
             var atlas = ui.Context.StyleAtlas;
             if (s.Radius > 0f && atlas is not null)
             {
+                // 正圆用按物理像素烘的圆贴图，避开九宫格角块缩放贴图时的重采样锯齿
+                float minSide = MathF.Min(r.W, r.H);
+                if (s.BorderWidth <= 0f && MathF.Abs(r.W - r.H) <= 0.01f
+                    && s.Radius >= minSide * 0.5f - 0.01f)
+                {
+                    float dpi = ui.Context.DpiScale > 0f ? ui.Context.DpiScale : 1f;
+                    float diameterPx = minSide * dpi;
+                    int d = (int)MathF.Round(diameterPx);
+                    if (d >= 2 && atlas.CircleSprite(d) is { IsValid: true } disc)
+                    {
+                        float size = (d + 2) * (diameterPx / d) / dpi;
+                        var dst = new Rect(r.CenterX - size * 0.5f, r.CenterY - size * 0.5f, size, size);
+                        if (s.Gradient is { } circleGrad)
+                        {
+                            float pad = (size - minSide) * 0.5f;
+                            float u0 = -pad / r.W, u1 = 1f + pad / r.W;
+                            float v0 = -pad / r.H, v1 = 1f + pad / r.H;
+                            bool flip = ui.Context.Caps.FlipU;
+                            float su0 = flip ? disc.U1 : disc.U0;
+                            float su1 = flip ? disc.U0 : disc.U1;
+                            ui.PushQuadGradient(dst, su0, disc.V0, su1, disc.V1,
+                                circleGrad.At(u0, v0), circleGrad.At(u1, v0),
+                                circleGrad.At(u1, v1), circleGrad.At(u0, v1));
+                            return;
+                        }
+                        if (s.Fill.A > 0)
+                        {
+                            ui.PushTexture(disc, dst, s.Fill);
+                            return;
+                        }
+                    }
+                }
+
                 bool drewFill = false, drewBorder = false;
                 if (s.Gradient is { } grad)
                 {
