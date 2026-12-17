@@ -88,7 +88,7 @@ public sealed class UiContext
     {
         bool guardBake = IsGuardedSize(requestedSize);
         requestedSize = GuardFontSize(requestedSize);
-        float physical = requestedSize * DpiScale;
+        float physical = TypeScale.SnapPhysical(requestedSize * DpiScale);
         if (_fontCacheValid && _fontCacheBold == bold && _fontCacheSize == requestedSize
             && _fontCacheDpi == DpiScale && ReferenceEquals(_fontCacheFonts, Fonts)
             && ReferenceEquals(_fontCacheGlyphs, Glyphs))
@@ -116,7 +116,7 @@ public sealed class UiContext
     {
         bool guardBake = IsGuardedSize(requestedSize);
         requestedSize = GuardFontSize(requestedSize);
-        float physical = requestedSize * DpiScale;
+        float physical = TypeScale.SnapPhysical(requestedSize * DpiScale);
         if (_fontCacheValid && !_fontCacheBold && _fontCacheSize == requestedSize
             && _fontCacheDpi == DpiScale && ReferenceEquals(_fontCacheFonts, Fonts)
             && ReferenceEquals(_fontCacheGlyphs, Glyphs))
@@ -201,7 +201,7 @@ public sealed class UiContext
                 : Fonts.ResolveBold(physical, out _);
             if (boldTable is not null && boldTable.IsBold)
             {
-                residualScale = boldTable.Size > 0f ? requestedSize / boldTable.Size : 1f;
+                residualScale = ResidualFor(boldTable, requestedSize, physical);
                 return boldTable;
             }
         }
@@ -210,14 +210,32 @@ public sealed class UiContext
             var t = guardBake
                 ? Fonts.NearestExisting(physical, out _)
                 : Fonts.Nearest(physical, out _);
-            residualScale = t.Size > 0f ? requestedSize / t.Size : 1f;
+            residualScale = ResidualFor(t, requestedSize, physical);
             return t;
         }
 
-        residualScale = Glyphs is { Size: > 0f } g && requestedSize > 0f
-            ? requestedSize / g.Size
+        residualScale = Glyphs is { Size: > 0f } g
+            ? ResidualFor(g, requestedSize, physical)
             : 1f;
         return Glyphs;
+    }
+
+    // 命中的物理字号表按 1/dpi 绘制，字形 texel 与物理像素保持 1:1；
+    // Guard 策略或表已满而未命中时，才按 requested/table 缩放绘制。
+    private float ResidualFor(GlyphTable table, float requestedSize, float physical)
+    {
+        if (table.Size <= 0f) return 1f;
+        if (MathF.Abs(table.Size - physical) <= 0.01f && DpiScale > 0f)
+            return 1f / DpiScale;
+        return requestedSize / table.Size;
+    }
+
+    // 逻辑行高：字形表度量按物理像素存，这里按当前 DPI 与请求字号换算回逻辑单位
+    public float LineHeight(float scale = 1f, bool bold = false)
+    {
+        float s = scale <= 0f ? 1f : scale;
+        var table = ResolveFont(Theme.Metrics.FontSize * s, bold, out float residual);
+        return table is { LineHeight: > 0 } ? table.LineHeight * residual : 16f * s;
     }
     public IStyleAtlas? StyleAtlas { get; set; }
 

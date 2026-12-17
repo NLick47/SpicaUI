@@ -231,8 +231,7 @@ public static class TextWidgets
                 if (scale > maxScale) maxScale = scale;
             }
 
-            var g = ui.Glyphs;
-            float lineH = g is null ? 16f : g.LineHeight * maxScale;
+            float lineH = ui.Context.LineHeight() * maxScale;
             bool stretch = ui.Context.LayoutDepth == 0 || !ui.Context.LayoutStack[ui.Context.LayoutDepth - 1].IsRow;
             var slot = ui.Context.Allocate(width, lineH, stretchWidth: stretch);
             return ui.RichText(runs, slot, baseStyle);
@@ -277,9 +276,8 @@ public static class TextWidgets
 
         public void Text(ReadOnlySpan<char> s, TextStyle style = default)
         {
-            var g = ui.Glyphs;
             float scale = style.Scale <= 0f ? 1f : style.Scale;
-            float lineH = g is null ? 16f : g.LineHeight * scale;
+            float lineH = ui.Context.LineHeight() * scale;
 
             // Row 里按内容宽度，否则 Text 吃掉整行挤掉后续控件
             bool stretch = ui.Context.LayoutDepth == 0 || !ui.Context.LayoutStack[ui.Context.LayoutDepth - 1].IsRow;
@@ -296,9 +294,8 @@ public static class TextWidgets
         {
             if (string.IsNullOrEmpty(s)) return;
 
-            var g = ui.Glyphs;
             float scale = style.Scale <= 0f ? 1f : style.Scale;
-            float lineH = g is null ? 16f : g.LineHeight * scale;
+            float lineH = ui.Context.LineHeight() * scale;
 
             bool stretch = ui.Context.LayoutDepth == 0 || !ui.Context.LayoutStack[ui.Context.LayoutDepth - 1].IsRow;
             var slot = ui.Context.Allocate(ui.MeasureText(s.AsSpan(), scale), lineH, stretchWidth: stretch);
@@ -315,9 +312,8 @@ public static class TextWidgets
         public void Text(string s, in Rect r, TextStyle style = default)
         {
             if (string.IsNullOrEmpty(s)) return;
-            var g = ui.Glyphs;
             float scale = style.Scale <= 0f ? 1f : style.Scale;
-            float lineH = g is null ? 16f : g.LineHeight * scale;
+            float lineH = ui.Context.LineHeight() * scale;
             if (!ui.Context.MeasureOnly)
             {
                 ui.Context.TextRuns.Add(s, r, 0, s.Length, lineH);

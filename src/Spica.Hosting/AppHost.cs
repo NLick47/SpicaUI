@@ -170,8 +170,8 @@ public static class AppHost
 
         string? shotPath = Environment.GetEnvironmentVariable("SPICA_SHOT");
         bool headless = Environment.GetEnvironmentVariable("SPICA_HEADLESS") is not null;
-        int scale = 2;
-        if (int.TryParse(Environment.GetEnvironmentVariable("SPICA_SCALE"), out int requestedScale) && requestedScale > 0)
+        float scale = 2f;
+        if (float.TryParse(Environment.GetEnvironmentVariable("SPICA_SCALE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float requestedScale) && requestedScale > 0f)
             scale = requestedScale;
 
         int windowW = app.Width;

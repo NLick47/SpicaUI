@@ -35,13 +35,19 @@ public sealed unsafe class OffscreenWindow : IUiWindow
     public HeadlessRendering Rendering { get; init; } = HeadlessRendering.Offscreen;
 
     public OffscreenWindow(string title, int width, int height, int scale = 2)
+        : this(title, width, height, (float)scale)
     {
-        if (scale < 1) scale = 1;
+    }
+
+    // 分数缩放（Windows 125%/150% 等）也能离屏复现，不依赖真窗口
+    public OffscreenWindow(string title, int width, int height, float scale)
+    {
+        if (scale < 1f) scale = 1f;
         LogicalWidth = Math.Max(1, width);
         LogicalHeight = Math.Max(1, height);
-        PixelWidth = LogicalWidth * scale;
-        PixelHeight = LogicalHeight * scale;
-        DpiScale = scale;
+        PixelWidth = Math.Max(1, (int)MathF.Round(LogicalWidth * scale));
+        PixelHeight = Math.Max(1, (int)MathF.Round(LogicalHeight * scale));
+        DpiScale = (float)PixelWidth / LogicalWidth;
 
         Sdl.AcquireVideo();
         try

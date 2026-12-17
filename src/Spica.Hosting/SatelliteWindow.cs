@@ -91,7 +91,7 @@ public sealed class SatelliteWindow : IDisposable
 
     public bool PointerInside => _native?.PointerInside ?? false;
 
-    internal SatelliteWindow(SatelliteOptions options, ISatelliteApp app, bool headless, int scale,
+    internal SatelliteWindow(SatelliteOptions options, ISatelliteApp app, bool headless, float scale,
         IPlatformServices? platform, string frameworkGlyphs, bool animationsEnabled,
         ImageDecodeCache? decodeCache = null)
     {

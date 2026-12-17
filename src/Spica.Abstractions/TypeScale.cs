@@ -94,11 +94,15 @@ public sealed class TypeScale
         return new TypeScale(BaseSize * scale, sizes);
     }
 
+    // 物理字号取整：125%/150% 等分数缩放下，分数像素的 em 会让字形发虚
+    public static float SnapPhysical(float size)
+        => size <= 0f ? size : MathF.Floor(size + 0.5f);
+
     public float[] PhysicalSizes(float dpiScale)
     {
         float s = dpiScale <= 0f ? 1f : dpiScale;
         var result = new float[_sizes.Length];
-        for (int i = 0; i < _sizes.Length; i++) result[i] = _sizes[i] * s;
+        for (int i = 0; i < _sizes.Length; i++) result[i] = SnapPhysical(_sizes[i] * s);
         return result;
     }
 }

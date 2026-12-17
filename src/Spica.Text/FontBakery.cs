@@ -13,6 +13,7 @@ public sealed unsafe class FontBakery : IDisposable
     private readonly int _capacity;
     private readonly int _phaseCount;
     private readonly bool _isBold;
+    private readonly float _dpi;
     private readonly List<FontBaker> _bakers = new();
     private readonly Dictionary<float, FontBaker> _bySize = new();
     private readonly HashSet<float> _failed = new();
@@ -20,17 +21,23 @@ public sealed unsafe class FontBakery : IDisposable
     private readonly List<(string Path, bool BakeCharset)> _fallbackSpecs = new();
     private readonly List<(GlyphTable Primary, string Path, GlyphTable Fallback)> _attachedFallbacks = new();
 
+    // Bake 系列接收逻辑字号，框架按 dpi 换算物理像素；运行时字体回调收到物理字号，用 BakePhysical
     public FontBakery(Atlas atlas, string fontPath, ReadOnlySpan<char> charset,
-        int codepointCapacity = GlyphTable.UnicodeCapacity, int phaseCount = GlyphTable.PhaseCount, bool isBold = false)
+        int codepointCapacity = GlyphTable.UnicodeCapacity, int phaseCount = GlyphTable.PhaseCount,
+        bool isBold = false, float dpi = 1f)
     {
         _atlas = atlas;
         _fontPath = fontPath;
         _isBold = isBold;
+        _dpi = dpi > 0f ? dpi : 1f;
         _ = codepointCapacity;
         _capacity = GlyphTable.UnicodeCapacity;
         _phaseCount = Math.Clamp(phaseCount, 1, GlyphTable.PhaseCount);
         _charset = charset.ToArray();
     }
+
+    // 逻辑字号对应的取整物理字号：供回调里按物理字号判断档位
+    public float PhysicalSize(float logicalSize) => TypeScale.SnapPhysical(logicalSize * _dpi);
 
     public int BakedSizes => _bakers.Count;
 
@@ -69,8 +76,8 @@ public sealed unsafe class FontBakery : IDisposable
 
     public GlyphTable? BakeFallback(string fontPath, float size, bool bakeCharset = false)
     {
-        if (string.IsNullOrEmpty(fontPath)) return null;
-        float key = MathF.Round(size * 4f) / 4f;
+        if (string.IsNullOrEmpty(fontPath) || size <= 0f) return null;
+        float key = PhysicalSize(size);
         if (!_bySize.TryGetValue(key, out var primary)) return null;
 
         bool registered = false;
@@ -120,18 +127,26 @@ public sealed unsafe class FontBakery : IDisposable
         return null;
     }
 
+    // size 是逻辑字号
     public GlyphTable? Bake(float size, bool bakeCharset = true)
-        => BakeSize(size, bakeCharset ? _charset.AsSpan() : ReadOnlySpan<char>.Empty, bakeAscii: bakeCharset);
+        => BakeSize(PhysicalSize(size), bakeCharset ? _charset.AsSpan() : ReadOnlySpan<char>.Empty, bakeAscii: bakeCharset);
 
     // 大字号只烘高频字：整套字表在 2x 下会把字形区吃满
     public GlyphTable? Bake(float size, ReadOnlySpan<char> charset)
-        => BakeSize(size, charset, bakeAscii: true);
+        => BakeSize(PhysicalSize(size), charset, bakeAscii: true);
+
+    // 物理字号版本：FontSet 的 SetFactory 回调传的是物理字号，直接用它，不再乘 dpi
+    public GlyphTable? BakePhysical(float size, bool bakeCharset = true)
+        => BakeSize(TypeScale.SnapPhysical(size), bakeCharset ? _charset.AsSpan() : ReadOnlySpan<char>.Empty, bakeAscii: bakeCharset);
+
+    public GlyphTable? BakePhysical(float size, ReadOnlySpan<char> charset)
+        => BakeSize(TypeScale.SnapPhysical(size), charset, bakeAscii: true);
 
     private GlyphTable? BakeSize(float size, ReadOnlySpan<char> charset, bool bakeAscii)
     {
         if (size <= 0f) return null;
 
-        float key = MathF.Round(size * 4f) / 4f;
+        float key = TypeScale.SnapPhysical(size);
         if (_bySize.TryGetValue(key, out var existing)) return existing.Table;
         // 失败过就不重试，否则每帧重烘整个字符集会卡死
         if (_failed.Contains(key)) return null;
@@ -180,7 +195,7 @@ public sealed unsafe class FontBakery : IDisposable
 
     public bool BakeAscii(float size)
     {
-        float key = MathF.Round(size * 4f) / 4f;
+        float key = PhysicalSize(size);
         if (!_bySize.TryGetValue(key, out var baker)) return false;
         baker.BakeRange(32, 126);
         return true;

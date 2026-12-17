@@ -95,8 +95,7 @@ public static class BasicWidgets
             var ctx = ui.Context;
             var t = ui.Theme;
             var m = t.Metrics;
-            var g = ui.Glyphs;
-            float lineH = g is null ? 16f : g.LineHeight;
+            float lineH = ui.Context.LineHeight();
             float boxSize = m.CheckboxSize > 0f ? m.CheckboxSize : lineH;
             float gap = m.Spacing * 0.75f;
 
@@ -173,8 +172,7 @@ public static class BasicWidgets
             var ctx = ui.Context;
             var t = ui.Theme;
             var m = t.Metrics;
-            var g = ui.Glyphs;
-            float lineH = g is null ? 16f : g.LineHeight;
+            float lineH = ui.Context.LineHeight();
             float size = lineH;
             float gap = m.Spacing * 0.75f;
 
@@ -407,9 +405,8 @@ public static class BasicWidgets
 
         public void Heading(ReadOnlySpan<char> text)
         {
-            var g = ui.Glyphs;
             float scale = ui.Theme.SnapScale(1.35f);
-            float lineH = (g is null ? 16f : g.LineHeight) * scale;
+            float lineH = ui.Context.LineHeight(scale);
             bool stretch = ui.Context.LayoutDepth == 0 || !ui.Context.LayoutStack[ui.Context.LayoutDepth - 1].IsRow;
             var slot = ui.Context.Allocate(ui.MeasureText(text, scale), lineH, stretchWidth: stretch);
             ui.Text(text, slot, ui.Theme.TextStyle with { Scale = scale });
@@ -420,8 +417,7 @@ public static class BasicWidgets
 
         public void Label(ReadOnlySpan<char> text, bool dim = false)
         {
-            var g = ui.Glyphs;
-            float lineH = g is null ? 16f : g.LineHeight;
+            float lineH = ui.Context.LineHeight();
             bool stretch = ui.Context.LayoutDepth == 0 || !ui.Context.LayoutStack[ui.Context.LayoutDepth - 1].IsRow;
             var slot = ui.Context.Allocate(ui.MeasureText(text), lineH, stretchWidth: stretch);
             ui.Text(text, slot, dim ? ui.Theme.TextDimStyle : ui.Theme.TextStyle);
@@ -430,8 +426,7 @@ public static class BasicWidgets
         public void Badge(ReadOnlySpan<char> text, in Color color)
         {
             var m = ui.Theme.Metrics;
-            var g = ui.Glyphs;
-            float lineH = g is null ? 16f : g.LineHeight;
+            float lineH = ui.Context.LineHeight();
             float scale = ui.Theme.SnapScale(0.92f);
             float padX = m.PaddingX * 0.6f;
             float h = lineH * scale;

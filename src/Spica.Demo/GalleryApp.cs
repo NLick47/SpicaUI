@@ -2,7 +2,6 @@ using System;
 using Spica.Abstractions;
 using Spica.Hosting;
 using Spica.Runtime;
-using Spica.Text;
 
 namespace Spica.Demo;
 
@@ -48,48 +47,7 @@ internal sealed class GalleryApp : IHostedApp
 
     // 字体配方：按像素密度重建时烘哪些字号、哪些字符集；Dispose 与图集回收由主机负责
     public FontSession BuildFonts(in FontRecipeContext recipe)
-    {
-        float scale = recipe.Dpi <= 0f ? 1f : recipe.Dpi;
-
-        var baker = new FontBaker(recipe.Atlas, recipe.FontPath, 14f, GlyphTable.UnicodeCapacity, recipe.PhaseCount);
-        baker.BakeRange(32, 126);
-        baker.BakeText(recipe.Text);
-        baker.EnableOnDemand();
-
-        var bakery = new FontBakery(recipe.Atlas, recipe.FontPath, recipe.Text, GlyphTable.UnicodeCapacity, recipe.PhaseCount);
-        // 小字号承担列表和正文，整套烘；22/28 只画标题，只烘高频字，别把字形区挤满
-        foreach (float size in GalleryTheme.Type.Sizes)
-            bakery.Bake(size * scale, size < 18f ? recipe.Text : recipe.CoreText);
-
-        string[] chain = FontLocator.ResolveAll();
-        for (int i = 1; i < chain.Length; i++)
-            bakery.BakeFallback(chain[i], 14f * scale, bakeCharset: false);
-
-        // 正文交给带回退链的 14 号表，单字号 baker 只当字形底表
-        var body = bakery.Bake(14f * scale, recipe.Text) ?? baker.Table;
-        var fonts = new FontSet(body);
-        fonts.SetFactory(size => bakery.Bake(size));
-
-        FontBakery? bold = null;
-        if (recipe.BoldFontPath is { } boldPath)
-        {
-            bold = new FontBakery(recipe.Atlas, boldPath, recipe.Text, GlyphTable.UnicodeCapacity, recipe.PhaseCount, isBold: true);
-            if (bold.Bake(14f * scale, bakeCharset: false) is not null)
-            {
-                fonts.SetBoldFactory(size =>
-                {
-                    var table = bold.Bake(size, bakeCharset: false);
-                    if (table is null) return null;
-                    // 粗体字库常缺中日韩字形，缺字退回常规链
-                    var normal = bakery.Bake(size);
-                    if (normal is not null) table.AddFallback(normal);
-                    return table;
-                });
-            }
-        }
-
-        return new FontSession(baker, bakery, bold, fonts);
-    }
+        => recipe.BuildDefault(GalleryTheme.Type);
 
     public void Update(in HostFrame frame)
     {

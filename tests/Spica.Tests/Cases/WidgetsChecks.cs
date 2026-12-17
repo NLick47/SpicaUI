@@ -306,8 +306,8 @@ internal static partial class Program
         Check("look selected wins over press", lookPriority.Resolve(VisualState.Normal.WithPressed().WithSelected()) == 4);
 
         var uvRect = new Spica.Abstractions.AtlasRect(0, 0, 16, 16, 256, 256);
-        Check("atlas UV half-texel inset", uvRect.U0 > 0f && uvRect.U1 < 16f / 256f,
-            $"{uvRect.U0:F6}/{uvRect.U1:F6}");
+        Check("atlas UV spans full texel cells", MathF.Abs(uvRect.U0) < 1e-6f
+            && MathF.Abs(uvRect.U1 - 16f / 256f) < 1e-6f, $"{uvRect.U0:F6}/{uvRect.U1:F6}");
     }
 
     /// <summary>

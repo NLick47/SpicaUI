@@ -441,6 +441,7 @@ internal static class GeometryChecks
         var g2 = ctx.ResolveFont(Theme.Default.Metrics.FontSize, out float residual2);
         Check("DPI 2 selects 42pt table", ReferenceEquals(g2, font42), g2?.Size.ToString() ?? "null");
         Check("DPI 2 draws at half scale", Near(residual2, 0.5f), residual2.ToString("F3"));
+        Check("DPI 2 logical line height stays 16", Near(ctx.LineHeight(), 16f), ctx.LineHeight().ToString("F2"));
 
         // 工厂必须收到物理字号（42），而不是逻辑字号（21）。
         var ctxFactory = NewCtx(Font());

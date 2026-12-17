@@ -228,8 +228,7 @@ public static class AdvancedWidgets
             var ctx = ui.Context;
             var t = ui.Theme;
             var m = t.Metrics;
-            var g = ui.Glyphs;
-            float lineH = g is null ? 16f : g.LineHeight;
+            float lineH = ctx.LineHeight();
 
             Rect r = ctx.Allocate(width, m.ControlHeight);
             int wid = WidgetId.Hash(id);
@@ -310,8 +309,7 @@ public static class AdvancedWidgets
             var ctx = ui.Context;
             var t = ui.Theme;
             var m = t.Metrics;
-            var g = ui.Glyphs;
-            float lineH = g is null ? 16f : g.LineHeight;
+            float lineH = ctx.LineHeight();
 
             float w = ctx.LayoutDepth > 0 ? ctx.LayoutStack[ctx.LayoutDepth - 1].Content.W : 200f;
             Rect outer = ctx.Allocate(w, height);
@@ -383,8 +381,7 @@ public static class AdvancedWidgets
             var ctx = ui.Context;
             var t = ui.Theme;
             var m = t.Metrics;
-            var g = ui.Glyphs;
-            float lineH = g is null ? 16f : g.LineHeight;
+            float lineH = ctx.LineHeight();
 
             float w = ctx.LayoutDepth > 0 ? ctx.LayoutStack[ctx.LayoutDepth - 1].Content.W : ctx.ViewportW;
             float h = height > 0f ? height : m.ControlHeight * 4;

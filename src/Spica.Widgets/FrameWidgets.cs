@@ -18,8 +18,7 @@ public static class FrameWidgets
             var t = ctx.Theme;
             var p = t.Palette;
             var m = t.Metrics;
-            var g = ctx.Glyphs;
-            float lineH = g is null ? 16f : g.LineHeight;
+            float lineH = ctx.LineHeight();
 
             var host = ctx.OverlayHost;
             var overlays = host.Queue.Items;

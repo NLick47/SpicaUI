@@ -18,9 +18,9 @@ public sealed unsafe class FontBaker : IDisposable
 
     public static FontBaker CreateSibling(Atlas atlas, string fontPath, float size,
         ReadOnlySpan<char> textToBake, int codepointCapacity = GlyphTable.UnicodeCapacity,
-        int phaseCount = GlyphTable.PhaseCount)
+        int phaseCount = GlyphTable.PhaseCount, float dpi = 1f)
     {
-        var b = new FontBaker(atlas, fontPath, size, codepointCapacity, phaseCount);
+        var b = new FontBaker(atlas, fontPath, size, codepointCapacity, phaseCount, dpi: dpi);
         b.BakeText(textToBake);
         b.BakeKerning();
         b.EnableOnDemand();
@@ -90,20 +90,22 @@ public sealed unsafe class FontBaker : IDisposable
         _evictable.RemoveRange(_startupCount, _evictable.Count - _startupCount);
     }
 
+    // size 是逻辑字号，框架按 dpi 换算成整数物理像素烘焙，调用方不再自己乘缩放
     public FontBaker(Atlas atlas, string fontPath, float size, int codepointCapacity = GlyphTable.UnicodeCapacity,
-        int phaseCount = GlyphTable.PhaseCount, bool isBold = false)
+        int phaseCount = GlyphTable.PhaseCount, bool isBold = false, float dpi = 1f)
     {
         _atlas = atlas;
         _isBold = isBold;
-        Size = size;
+        // 物理字号取整烘焙，避免 Windows 分数缩放下字形发虚
+        Size = TypeScale.SnapPhysical(size * (dpi > 0f ? dpi : 1f));
         _phaseCount = Math.Clamp(phaseCount, 1, GlyphTable.PhaseCount);
 
-        _rasterizer = FontRasterizers.Create(fontPath, size);
+        _rasterizer = FontRasterizers.Create(fontPath, Size);
         // 字形表按页稀疏存储，统一覆盖完整 Unicode；参数保留用于兼容旧调用
         _ = codepointCapacity;
         int capacity = GlyphTable.UnicodeCapacity;
         _table = new GlyphTable(capacity, _rasterizer.LineHeight, _rasterizer.Ascent,
-            size, _phaseCount, _isBold);
+            Size, _phaseCount, _isBold);
     }
 
     public void BakeKerning()

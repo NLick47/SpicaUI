@@ -68,7 +68,7 @@ public static class AdaptiveWidgets
             if (subtitleStyle.Color == default(Color)) subtitleStyle = subtitleStyle with { Color = ui.Theme.TextDim };
             subtitleStyle = subtitleStyle with { AlignY = subtitleStyle.AlignY > 0f ? subtitleStyle.AlignY : 0.5f };
 
-            float baseLine = ui.Glyphs?.LineHeight ?? 16f;
+            float baseLine = ctx.LineHeight();
             float titleScale = titleStyle.Scale <= 0f ? 1f : titleStyle.Scale;
             float subScale = subtitleStyle.Scale <= 0f ? 1f : subtitleStyle.Scale;
             float titleH = style.TitleHeight > 0f ? style.TitleHeight : baseLine * titleScale;

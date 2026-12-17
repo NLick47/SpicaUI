@@ -38,6 +38,62 @@ public readonly struct FontRecipeContext
     public Atlas Atlas { get; }
 
     public bool Retina => Dpi > 1.01f;
+
+    // 配方里只用逻辑字号；Dpi 换算由框架在这里做，应用不再手写 * uiScale
+    public FontBaker CreateBaker(float logicalSize, int codepointCapacity = GlyphTable.UnicodeCapacity,
+        bool isBold = false)
+        => new(Atlas, FontPath, logicalSize, codepointCapacity, PhaseCount, isBold, Dpi);
+
+    public FontBakery CreateBakery(string fontPath, ReadOnlySpan<char> charset,
+        int codepointCapacity = GlyphTable.UnicodeCapacity, bool isBold = false)
+        => new(Atlas, fontPath, charset, codepointCapacity, PhaseCount, isBold, Dpi);
+
+    public readonly FontSession BuildDefault() => BuildDefault(TypeScale.Default);
+
+    // 标准字体配方：正文底表 + 各档预烘表 + 系统回退链 + 粗体回退。
+    // 字号全部传逻辑字号；fullCharsetBelow 以下的字号烘完整 Text，其余只烘 CoreText。
+    public readonly FontSession BuildDefault(TypeScale typeScale, float fullCharsetBelow = 18f, int maxFallbacks = int.MaxValue)
+    {
+        float baseSize = typeScale.BaseSize > 0f ? typeScale.BaseSize : 14f;
+
+        var baker = CreateBaker(baseSize);
+        baker.BakeRange(32, 126);
+        baker.BakeText(Text);
+        baker.EnableOnDemand();
+
+        var bakery = CreateBakery(FontPath, Text);
+        foreach (float size in typeScale.Sizes)
+            bakery.Bake(size, size < fullCharsetBelow ? Text : CoreText);
+
+        string[] fontPaths = FontLocator.ResolveAll();
+        for (int i = 1; i < fontPaths.Length && i <= maxFallbacks; i++)
+            bakery.BakeFallback(fontPaths[i], baseSize, bakeCharset: false);
+
+        // 正文交给带回退链的正文表，单字号 baker 只当兜底底表
+        var body = bakery.Bake(baseSize, Text) ?? baker.Table;
+        var fonts = new FontSet(body);
+        fonts.SetFactory(size => bakery.BakePhysical(size));
+
+        FontBakery? boldBakery = null;
+        if (BoldFontPath is not null)
+        {
+            boldBakery = CreateBakery(BoldFontPath, Text, isBold: true);
+            if (boldBakery.Bake(baseSize, bakeCharset: false) is not null)
+            {
+                float fullCharsetBelowPhysical = bakery.PhysicalSize(fullCharsetBelow);
+                fonts.SetBoldFactory(size =>
+                {
+                    var boldTable = boldBakery.BakePhysical(size, bakeCharset: false);
+                    if (boldTable is null) return null;
+                    var normal = bakery.BakePhysical(size, bakeCharset: size < fullCharsetBelowPhysical);
+                    if (normal is not null) boldTable.AddFallback(normal);
+                    return boldTable;
+                });
+            }
+        }
+
+        return new FontSession(baker, bakery, boldBakery, fonts);
+    }
 }
 
 // 一次字体重建的产物。主机负责整套生命周期：

@@ -75,8 +75,7 @@ public static class OverlayWidgets
             }
 
             var m = ui.Theme.Metrics;
-            var g = ui.Glyphs;
-            float lineH = g is null ? 16f : g.LineHeight;
+            float lineH = ctx.LineHeight();
             float tw = ui.MeasureText(text) + m.Padding * 1.6f;
             float th = lineH + m.Padding * 1.2f;
 
@@ -116,8 +115,7 @@ public static class OverlayWidgets
 
             var t = ui.Theme;
             var m = t.Metrics;
-            var g = ui.Glyphs;
-            float lineH = g is null ? 16f : g.LineHeight;
+            float lineH = ctx.LineHeight();
             ref readonly var modal = ref ctx.Styles.Modal();
 
             float appear = FrameWidgets.Appear(ctx, wid, t.Motion);
@@ -190,8 +188,7 @@ public static class OverlayWidgets
             var ctx = ui.Context;
             var t = ui.Theme;
             var m = t.Metrics;
-            var g = ui.Glyphs;
-            float lineH = g is null ? 16f : g.LineHeight;
+            float lineH = ctx.LineHeight();
             ref readonly var menu = ref ctx.Styles.Menu();
 
             float w = ctx.MenuWidth;

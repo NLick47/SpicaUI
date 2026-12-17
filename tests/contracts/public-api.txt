@@ -23,6 +23,7 @@ C Spica.Hosting.HostOptions()
 C Spica.Hosting.SatelliteOptions()
 C Spica.Hosting.TimelinePlayer(Spica.Hosting.Timeline, System.Boolean, System.String)
 C Spica.Platform.OffscreenWindow(System.String, System.Int32, System.Int32, System.Int32)
+C Spica.Platform.OffscreenWindow(System.String, System.Int32, System.Int32, System.Single)
 C Spica.Platform.PlatformServices()
 C Spica.Platform.Window(Spica.Platform.WindowOptions)
 C Spica.Platform.Window(System.String, System.Int32, System.Int32, System.Int32, System.Int32)
@@ -80,8 +81,8 @@ C Spica.Runtime.UiProbe()
 C Spica.Runtime.ValueAnimator(System.Int32)
 C Spica.Runtime.WidgetIdScope(Spica.Runtime.UiContext, System.Int32)
 C Spica.Runtime.WidgetState(System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.Single, System.Single, System.Boolean)
-C Spica.Text.FontBaker(Spica.Render.Atlas, System.String, System.Single, System.Int32, System.Int32, System.Boolean)
-C Spica.Text.FontBakery(Spica.Render.Atlas, System.String, System.ReadOnlySpan<System.Char>, System.Int32, System.Int32, System.Boolean)
+C Spica.Text.FontBaker(Spica.Render.Atlas, System.String, System.Single, System.Int32, System.Int32, System.Boolean, System.Single)
+C Spica.Text.FontBakery(Spica.Render.Atlas, System.String, System.ReadOnlySpan<System.Char>, System.Int32, System.Int32, System.Boolean, System.Single)
 C Spica.Text.SystemFontProvider()
 C Spica.Widgets.ChoiceStripPainter(System.Object, System.IntPtr)
 C Spica.Widgets.DialogContent(System.Object, System.IntPtr)
@@ -1223,6 +1224,7 @@ M Spica.Abstractions.TypeScale.ScaleFor(System.Single) -> System.Single
 M Spica.Abstractions.TypeScale.Scaled(System.Single) -> Spica.Abstractions.TypeScale
 M Spica.Abstractions.TypeScale.SizeAt(System.Int32) -> System.Single
 M Spica.Abstractions.TypeScale.SnapLogical(System.Single) -> System.Single
+M Spica.Abstractions.TypeScale.SnapPhysical(System.Single) -> System.Single
 M Spica.Abstractions.TypeScale.SnapScale(System.Single) -> System.Single
 M Spica.Abstractions.Variant.Equals(Spica.Abstractions.Variant) -> System.Boolean
 M Spica.Abstractions.Variant.Equals(System.Object) -> System.Boolean
@@ -1243,6 +1245,10 @@ M Spica.Abstractions.VisualState.WithSelected(System.Boolean) -> Spica.Abstracti
 M Spica.Abstractions.VisualState.op_Equality(Spica.Abstractions.VisualState, Spica.Abstractions.VisualState) -> System.Boolean
 M Spica.Abstractions.VisualState.op_Inequality(Spica.Abstractions.VisualState, Spica.Abstractions.VisualState) -> System.Boolean
 M Spica.Hosting.AppHost.Run(Spica.Hosting.IHostedApp, Spica.Hosting.HostOptions, Spica.Hosting.IInputSource, Spica.Hosting.IInputSink) -> System.Void
+M Spica.Hosting.FontRecipeContext.BuildDefault() -> Spica.Hosting.FontSession
+M Spica.Hosting.FontRecipeContext.BuildDefault(Spica.Abstractions.TypeScale, System.Single, System.Int32) -> Spica.Hosting.FontSession
+M Spica.Hosting.FontRecipeContext.CreateBaker(System.Single, System.Int32, System.Boolean) -> Spica.Text.FontBaker
+M Spica.Hosting.FontRecipeContext.CreateBakery(System.String, System.ReadOnlySpan<System.Char>, System.Int32, System.Boolean) -> Spica.Text.FontBakery
 M Spica.Hosting.FontSession.Dispose() -> System.Void
 M Spica.Hosting.HostServices.OpenSatellite(Spica.Hosting.SatelliteOptions, Spica.Hosting.ISatelliteApp) -> Spica.Hosting.SatelliteWindow
 M Spica.Hosting.IHostedApp.BuildFonts(in Spica.Hosting.FontRecipeContext) -> Spica.Hosting.FontSession
@@ -1752,6 +1758,7 @@ M Spica.Runtime.UiContext.BeginFrame(System.Double, System.Single, System.Single
 M Spica.Runtime.UiContext.EnterVariant(Spica.Abstractions.Variant) -> Spica.Runtime.VariantScope
 M Spica.Runtime.UiContext.FlushDeferred() -> System.Void
 M Spica.Runtime.UiContext.InvalidateLayout() -> System.Void
+M Spica.Runtime.UiContext.LineHeight(System.Single, System.Boolean) -> System.Single
 M Spica.Runtime.UiContext.NextSlot() -> Spica.Abstractions.Rect
 M Spica.Runtime.UiContext.PopClip(System.Int32) -> System.Void
 M Spica.Runtime.UiContext.Post(System.Action) -> System.Void
@@ -1818,7 +1825,7 @@ M Spica.Text.FontBaker.Bake(System.Int32) -> System.Boolean
 M Spica.Text.FontBaker.BakeKerning() -> System.Void
 M Spica.Text.FontBaker.BakeRange(System.Int32, System.Int32) -> System.Void
 M Spica.Text.FontBaker.BakeText(System.ReadOnlySpan<System.Char>) -> System.Void
-M Spica.Text.FontBaker.CreateSibling(Spica.Render.Atlas, System.String, System.Single, System.ReadOnlySpan<System.Char>, System.Int32, System.Int32) -> Spica.Text.FontBaker
+M Spica.Text.FontBaker.CreateSibling(Spica.Render.Atlas, System.String, System.Single, System.ReadOnlySpan<System.Char>, System.Int32, System.Int32, System.Single) -> Spica.Text.FontBaker
 M Spica.Text.FontBaker.Dispose() -> System.Void
 M Spica.Text.FontBaker.EnableOnDemand() -> System.Void
 M Spica.Text.FontBaker.EvictDemand(System.Int32) -> System.Int32
@@ -1828,9 +1835,12 @@ M Spica.Text.FontBakery.Bake(System.Single, System.Boolean) -> Spica.Abstraction
 M Spica.Text.FontBakery.Bake(System.Single, System.ReadOnlySpan<System.Char>) -> Spica.Abstractions.GlyphTable
 M Spica.Text.FontBakery.BakeAscii(System.Single) -> System.Boolean
 M Spica.Text.FontBakery.BakeFallback(System.String, System.Single, System.Boolean) -> Spica.Abstractions.GlyphTable
+M Spica.Text.FontBakery.BakePhysical(System.Single, System.Boolean) -> Spica.Abstractions.GlyphTable
+M Spica.Text.FontBakery.BakePhysical(System.Single, System.ReadOnlySpan<System.Char>) -> Spica.Abstractions.GlyphTable
 M Spica.Text.FontBakery.Dispose() -> System.Void
 M Spica.Text.FontBakery.EvictDemand(System.Int32) -> System.Int32
 M Spica.Text.FontBakery.MarkStartup() -> System.Void
+M Spica.Text.FontBakery.PhysicalSize(System.Single) -> System.Single
 M Spica.Text.FontBakery.RewindOnDemand() -> System.Void
 M Spica.Text.FontLocator.Resolve() -> System.String
 M Spica.Text.FontLocator.ResolveAll() -> System.String[]
