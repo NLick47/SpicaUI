@@ -130,8 +130,8 @@ public sealed unsafe class GeometryRenderer : IDisposable
         if (_backdrop.HasRequests) _backdrop.Capture(ui.Context.ViewportW, ui.Context.ViewportH, DpiScale);
     }
 
-    // 场景提交后的整帧过渡层：不经过裁剪段，直接叠加在画面最上层
-    internal bool SubmitOverlay(TextureHandle texture, ReadOnlySpan<Vertex> vertices, ReadOnlySpan<int> indices)
+    /// <summary>场景提交后的整帧叠加层：不经过裁剪段，直接叠加在画面最上层</summary>
+    public bool SubmitOverlay(TextureHandle texture, ReadOnlySpan<Vertex> vertices, ReadOnlySpan<int> indices)
     {
         if (vertices.IsEmpty || indices.IsEmpty) return true;
         bool ok = _backend.DrawGeometry(texture, vertices, indices, null);

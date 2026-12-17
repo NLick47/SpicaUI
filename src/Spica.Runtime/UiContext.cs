@@ -704,7 +704,6 @@ public sealed class UiContext
             FocusGen = 1;
         }
         NextWake = double.PositiveInfinity;
-        _themeWipeRequested = false;
         // 控件消失后残留 HotId 会让焦点清不掉、提示误触发
         if (!HotIdTouched) HotId = 0;
         HotIdTouched = false;
@@ -757,29 +756,6 @@ public sealed class UiContext
     }
 
     public void RequestWakeAt(double at) => RequestWake(at);
-
-    private bool _themeWipeRequested;
-    private float _themeWipeSeconds = 0.9f;
-    private ThemeWipeDirection _themeWipeDirection = ThemeWipeDirection.TopLeftToBottomRight;
-
-    /// <summary>请求一次主题切换扫描过渡：当前帧作为旧画面，下一帧起新主题从指定角扫向对角</summary>
-    public void RequestThemeWipe(float seconds = 0.9f,
-        ThemeWipeDirection direction = ThemeWipeDirection.TopLeftToBottomRight)
-    {
-        if (!AnimationsEnabled || SystemReduceMotion || seconds <= 0f) return;
-        _themeWipeSeconds = seconds;
-        _themeWipeDirection = direction;
-        _themeWipeRequested = true;
-    }
-
-    public bool TryTakeThemeWipeRequest(out float seconds, out ThemeWipeDirection direction)
-    {
-        seconds = _themeWipeSeconds;
-        direction = _themeWipeDirection;
-        if (!_themeWipeRequested) return false;
-        _themeWipeRequested = false;
-        return true;
-    }
 
     public int PushLayout(Rect content, float gap, bool isRow)
         => PushLayout(content, gap, isRow, 0f, float.MaxValue, 0f, float.MaxValue);

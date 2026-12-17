@@ -52,7 +52,7 @@ internal static partial class Program
         ("infra/choice-strip", ChoiceStripChecks),
         ("infra/transitions", TransitionChecks),
         ("infra/graphics-extras", GraphicsExtrasChecks),
-        ("infra/theme-wipe", ThemeWipeChecks),
+        ("infra/frame-transition", FrameSnapshotChecks),
         ("infra/image-palette", ImagePaletteChecks),
         ("infra/image-store", ImageStoreChecks),
         ("ui/capabilities", ModernUiCapabilitiesChecks),

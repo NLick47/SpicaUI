@@ -30,6 +30,7 @@ C Spica.Platform.Window(System.String, System.Int32, System.Int32, System.Int32,
 C Spica.Platform.WindowOptions()
 C Spica.Render.Atlas(Spica.Abstractions.IRenderBackend, System.Int32)
 C Spica.Render.BackdropBlur(Spica.Render.Atlas, Spica.Abstractions.IRenderBackend)
+C Spica.Render.FrameSnapshot()
 C Spica.Render.GeometryRenderer(Spica.Abstractions.IRenderBackend, System.Int32, System.Single)
 C Spica.Render.IconAtlas(Spica.Render.Atlas)
 C Spica.Render.ImageAtlas(Spica.Render.Atlas)
@@ -38,7 +39,6 @@ C Spica.Render.ImageStore(Spica.Render.Atlas, System.Int32, System.Boolean, Spic
 C Spica.Render.ImageVariant(System.String, System.Int32, System.Int32)
 C Spica.Render.Sdl.SdlRenderBackend(System.IntPtr, System.Boolean)
 C Spica.Render.StyleAtlas(Spica.Render.Atlas, System.Single)
-C Spica.Render.ThemeWipe()
 C Spica.Runtime.ActionGroupScope(Spica.Runtime.UiContext, System.Int32)
 C Spica.Runtime.ClipScope(Spica.Runtime.UiContext, System.Int32)
 C Spica.Runtime.CodePointShaper(Spica.Runtime.UiContext)
@@ -698,11 +698,6 @@ F Spica.Runtime.Theme.Default : Spica.Runtime.Theme
 F Spica.Runtime.Theme.Light : Spica.Runtime.Theme
 F Spica.Runtime.Theme.Midnight : Spica.Runtime.Theme
 F Spica.Runtime.Theme.Relaxed : Spica.Runtime.Theme
-F Spica.Runtime.ThemeWipeDirection.BottomLeftToTopRight : Spica.Runtime.ThemeWipeDirection
-F Spica.Runtime.ThemeWipeDirection.BottomRightToTopLeft : Spica.Runtime.ThemeWipeDirection
-F Spica.Runtime.ThemeWipeDirection.TopLeftToBottomRight : Spica.Runtime.ThemeWipeDirection
-F Spica.Runtime.ThemeWipeDirection.TopRightToBottomLeft : Spica.Runtime.ThemeWipeDirection
-F Spica.Runtime.ThemeWipeDirection.value__ : System.Int32
 F Spica.Runtime.TitleBarStyle.Native : Spica.Runtime.TitleBarStyle
 F Spica.Runtime.TitleBarStyle.Overlay : Spica.Runtime.TitleBarStyle
 F Spica.Runtime.TitleBarStyle.Transparent : Spica.Runtime.TitleBarStyle
@@ -1257,6 +1252,7 @@ M Spica.Hosting.IHostedApp.Draw(ref Spica.Runtime.Ui) -> System.Void
 M Spica.Hosting.IHostedApp.Prepare(in Spica.Hosting.HostFrame) -> System.Void
 M Spica.Hosting.IHostedApp.Setup(Spica.Hosting.HostServices) -> System.Void
 M Spica.Hosting.IHostedApp.Shutdown() -> System.Void
+M Spica.Hosting.IHostedApp.TakeTransitionRequest() -> Spica.Render.IFrameTransition
 M Spica.Hosting.IHostedApp.Update(in Spica.Hosting.HostFrame) -> System.Void
 M Spica.Hosting.IInputSink.Finish() -> System.Void
 M Spica.Hosting.IInputSink.Write(Spica.Runtime.InputSnapshot, System.Int64, System.Double) -> System.Void
@@ -1339,8 +1335,14 @@ M Spica.Render.Atlas.Upload() -> System.Void
 M Spica.Render.BackdropBlur.Capture(System.Single, System.Single, System.Single) -> System.Void
 M Spica.Render.BackdropBlur.Request(in Spica.Abstractions.Rect) -> System.Void
 M Spica.Render.BackdropBlur.TryGet(in Spica.Abstractions.Rect, out Spica.Abstractions.AtlasRect, out Spica.Abstractions.Rect) -> System.Boolean
+M Spica.Render.FrameSnapshot.Capture(Spica.Abstractions.IRenderBackend, in Spica.Abstractions.Rect, System.Int32, System.Int32) -> System.Boolean
+M Spica.Render.FrameSnapshot.Dispose() -> System.Void
+M Spica.Render.FrameSnapshot.Release() -> System.Void
 M Spica.Render.GeometryRenderer.Dispose() -> System.Void
 M Spica.Render.GeometryRenderer.Submit(in Spica.Runtime.Ui) -> System.Void
+M Spica.Render.GeometryRenderer.SubmitOverlay(Spica.Abstractions.TextureHandle, System.ReadOnlySpan<Spica.Abstractions.Vertex>, System.ReadOnlySpan<System.Int32>) -> System.Boolean
+M Spica.Render.IFrameTransition.Capture(Spica.Abstractions.IRenderBackend, in Spica.Abstractions.Rect, System.Int32, System.Int32, System.Double) -> System.Boolean
+M Spica.Render.IFrameTransition.Draw(Spica.Render.GeometryRenderer, System.Single, System.Single, in Spica.Abstractions.Color, System.Double) -> System.Void
 M Spica.Render.IconAtlas.Clear() -> System.Void
 M Spica.Render.IconAtlas.TryGet(Spica.Abstractions.IconId, System.Int32, out Spica.Abstractions.AtlasRect) -> System.Boolean
 M Spica.Render.ImageAtlas.Clear() -> System.Void
@@ -1403,9 +1405,6 @@ M Spica.Render.StyleAtlas.RoundedFill(System.Single, System.Single) -> Spica.Abs
 M Spica.Render.StyleAtlas.Shadow(System.Single, System.Single) -> Spica.Abstractions.NineSlice
 M Spica.Render.StyleAtlas.Shadow(System.Single, System.Single, out System.Single) -> Spica.Abstractions.NineSlice
 M Spica.Render.StyleAtlas.ShadowSpread(System.Single) -> System.Single
-M Spica.Render.ThemeWipe.Capture(Spica.Abstractions.IRenderBackend, in Spica.Abstractions.Rect, System.Int32, System.Int32, System.Double, System.Single, Spica.Runtime.ThemeWipeDirection) -> System.Boolean
-M Spica.Render.ThemeWipe.Dispose() -> System.Void
-M Spica.Render.ThemeWipe.Draw(Spica.Render.GeometryRenderer, System.Single, System.Single, in Spica.Abstractions.Color, System.Double) -> System.Void
 M Spica.Runtime.ActionGroupScope.Dispose() -> System.Void
 M Spica.Runtime.ClipScope.Dispose() -> System.Void
 M Spica.Runtime.CodePointShaper.Measure(System.ReadOnlySpan<System.Char>, in Spica.Runtime.TextShapeRequest) -> System.Single
@@ -1752,7 +1751,6 @@ M Spica.Runtime.Ui.PushQuadGradient(in Spica.Abstractions.Rect, System.Single, S
 M Spica.Runtime.Ui.PushTexture(in Spica.Abstractions.AtlasRect, in Spica.Abstractions.Rect, in Spica.Abstractions.Color) -> System.Void
 M Spica.Runtime.Ui.PushTextureCorners(in Spica.Abstractions.AtlasRect, System.Single, System.Single, System.Single, System.Single, System.Single, System.Single, System.Single, System.Single, in Spica.Abstractions.Color) -> System.Void
 M Spica.Runtime.Ui.RentText(System.Int32) -> System.Span<System.Char>
-M Spica.Runtime.Ui.RequestThemeWipe(System.Single, Spica.Runtime.ThemeWipeDirection) -> System.Void
 M Spica.Runtime.Ui.WakeAt(System.Double) -> System.Void
 M Spica.Runtime.UiContext.AddOccluder(in Spica.Abstractions.Rect, System.Int32, System.Boolean) -> System.Void
 M Spica.Runtime.UiContext.Allocate(System.Single, System.Single, System.Boolean) -> Spica.Abstractions.Rect
@@ -1772,7 +1770,6 @@ M Spica.Runtime.UiContext.PushLayout(Spica.Abstractions.Rect, System.Single, Sys
 M Spica.Runtime.UiContext.PushLayout(Spica.Abstractions.Rect, System.Single, System.Boolean, System.Single, System.Single, System.Single, System.Single) -> System.Int32
 M Spica.Runtime.UiContext.RentText(System.Int32) -> System.Span<System.Char>
 M Spica.Runtime.UiContext.RentTextMemory(System.Int32) -> System.ReadOnlyMemory<System.Char>
-M Spica.Runtime.UiContext.RequestThemeWipe(System.Single, Spica.Runtime.ThemeWipeDirection) -> System.Void
 M Spica.Runtime.UiContext.RequestWake(System.Double) -> System.Void
 M Spica.Runtime.UiContext.RequestWakeAt(System.Double) -> System.Void
 M Spica.Runtime.UiContext.ResetFrameContent() -> System.Void
@@ -1782,7 +1779,6 @@ M Spica.Runtime.UiContext.ScopedHash(System.String) -> System.Int32
 M Spica.Runtime.UiContext.ScopedId(System.Int32) -> System.Int32
 M Spica.Runtime.UiContext.ToScreen(in Spica.Abstractions.Rect) -> Spica.Abstractions.Rect
 M Spica.Runtime.UiContext.TrackInteractionId(System.Int32) -> System.Void
-M Spica.Runtime.UiContext.TryTakeThemeWipeRequest(out System.Single, out Spica.Runtime.ThemeWipeDirection) -> System.Boolean
 M Spica.Runtime.UiFrame.BeginInvoke(ref Spica.Runtime.Ui, System.AsyncCallback, System.Object) -> System.IAsyncResult
 M Spica.Runtime.UiFrame.EndInvoke(ref Spica.Runtime.Ui, System.IAsyncResult) -> System.Void
 M Spica.Runtime.UiFrame.Invoke(ref Spica.Runtime.Ui) -> System.Void
@@ -2624,6 +2620,10 @@ P Spica.Render.Atlas.Texture : Spica.Abstractions.TextureHandle
 P Spica.Render.Atlas.UploadCount : System.Int64
 P Spica.Render.Atlas.UploadedBytes : System.Int64
 P Spica.Render.BackdropBlur.HasRequests : System.Boolean
+P Spica.Render.FrameSnapshot.Height : System.Int32
+P Spica.Render.FrameSnapshot.Texture : Spica.Abstractions.TextureHandle
+P Spica.Render.FrameSnapshot.Valid : System.Boolean
+P Spica.Render.FrameSnapshot.Width : System.Int32
 P Spica.Render.GeometryRenderer.Atlas : Spica.Render.Atlas
 P Spica.Render.GeometryRenderer.Backdrop : Spica.Render.BackdropBlur
 P Spica.Render.GeometryRenderer.Backend : Spica.Abstractions.IRenderBackend
@@ -2637,6 +2637,8 @@ P Spica.Render.GeometryRenderer.LastVertexCount : System.Int32
 P Spica.Render.GeometryRenderer.StyleAtlas : Spica.Render.StyleAtlas
 P Spica.Render.GeometryRenderer.WhiteU : System.Single
 P Spica.Render.GeometryRenderer.WhiteV : System.Single
+P Spica.Render.IFrameTransition.Active : System.Boolean
+P Spica.Render.IFrameTransition.EndAt : System.Double
 P Spica.Render.IconAtlas.Count : System.Int32
 P Spica.Render.ImageAtlas.BudgetBytes : System.Int32
 P Spica.Render.ImageAtlas.Evictions : System.Int64
@@ -2679,8 +2681,6 @@ P Spica.Render.Sdl.SdlRenderBackend.NativeRenderer : System.IntPtr
 P Spica.Render.Sdl.SdlRenderBackend.SupportsShaderBlur : System.Boolean
 P Spica.Render.Sdl.SdlRenderBackend.SupportsStencil : System.Boolean
 P Spica.Render.StyleAtlas.Dpi : System.Single
-P Spica.Render.ThemeWipe.Active : System.Boolean
-P Spica.Render.ThemeWipe.EndAt : System.Double
 P Spica.Runtime.ColorAnimator.Capacity : System.Int32
 P Spica.Runtime.ColorAnimator.Count : System.Int32
 P Spica.Runtime.FontRequest.LanguageTag : System.String
@@ -3175,7 +3175,9 @@ T Spica.Platform.WindowHit
 T Spica.Platform.WindowOptions
 T Spica.Render.Atlas
 T Spica.Render.BackdropBlur
+T Spica.Render.FrameSnapshot
 T Spica.Render.GeometryRenderer
+T Spica.Render.IFrameTransition
 T Spica.Render.IconAtlas
 T Spica.Render.ImageAtlas
 T Spica.Render.ImageDecodeCache
@@ -3189,7 +3191,6 @@ T Spica.Render.ImageVariant
 T Spica.Render.PngImage
 T Spica.Render.Sdl.SdlRenderBackend
 T Spica.Render.StyleAtlas
-T Spica.Render.ThemeWipe
 T Spica.Runtime.ActionGroupScope
 T Spica.Runtime.CaptionButtonKind
 T Spica.Runtime.ClipScope
@@ -3274,7 +3275,6 @@ T Spica.Runtime.TextWidgets
 T Spica.Runtime.Theme
 T Spica.Runtime.ThemeScope
 T Spica.Runtime.ThemeStyles
-T Spica.Runtime.ThemeWipeDirection
 T Spica.Runtime.TitleBarStyle
 T Spica.Runtime.Toast
 T Spica.Runtime.ToastQueue

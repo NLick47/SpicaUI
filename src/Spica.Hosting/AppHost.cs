@@ -59,6 +59,9 @@ public interface IHostedApp
 
     void Draw(ref Ui ui);
 
+    /// <summary>取走应用排队的帧末过渡效果；没有返回 null，重复请求时新过渡替换旧过渡</summary>
+    IFrameTransition? TakeTransitionRequest() => null;
+
     // 内容就绪：脚本从这里开始推进，基准从这里开始预热。
     bool ContentReady => true;
 
@@ -212,7 +215,7 @@ public static class AppHost
         var backend = new SdlRenderBackend(window.Renderer, logicalPresentation: true);
 #pragma warning restore CS0618
         var renderer = new GeometryRenderer(backend, atlasSize, window.DpiScale);
-        ThemeWipe? themeWipe = null;
+        IFrameTransition? transition = null;
         // 封面和字形各占图集的一块行区：封面再多也挤不掉字形（反过来也一样）。
         renderer.Atlas.ReserveImages(atlasSize * 9 / 16);
         var images = new ImageAtlas(renderer.Atlas);
@@ -417,17 +420,33 @@ public static class AppHost
             if (benchFrames > 0) benchWatch.Restart();
             renderer.Submit(ui);
 
-            // 主题切换的扫描过渡叠在场景最上层；再次切换时把当前合成画面作为新的旧画面
-            if (themeWipe is { Active: true })
-                themeWipe.Draw(renderer, ctx.ViewportW, ctx.ViewportH, ctx.Theme.Palette.Accent, now);
-            if (ctx.TryTakeThemeWipeRequest(out float wipeSeconds, out ThemeWipeDirection wipeDirection))
+            // 帧末过渡叠在场景最上层；再次请求时把当前合成画面作为新的旧画面
+            if (transition is { Active: true })
             {
-                themeWipe ??= new ThemeWipe();
-                themeWipe.Capture(renderer.Backend, new Rect(0f, 0f, ctx.ViewportW, ctx.ViewportH),
-                    window.PixelWidth, window.PixelHeight, now, wipeSeconds, wipeDirection);
+                transition.Draw(renderer, ctx.ViewportW, ctx.ViewportH, ctx.Theme.Palette.Accent, now);
+                if (!transition.Active)
+                {
+                    transition.Dispose();
+                    transition = null;
+                }
             }
-            if (themeWipe is { Active: true })
-                ctx.RequestWakeAt(themeWipe.EndAt);
+            if (app.TakeTransitionRequest() is { } request)
+            {
+                bool captured = ctx.AnimationsEnabled && !ctx.SystemReduceMotion
+                    && request.Capture(renderer.Backend, new Rect(0f, 0f, ctx.ViewportW, ctx.ViewportH),
+                        window.PixelWidth, window.PixelHeight, now);
+                if (captured)
+                {
+                    transition?.Dispose();
+                    transition = request;
+                }
+                else
+                {
+                    request.Dispose();
+                }
+            }
+            if (transition is { Active: true })
+                ctx.RequestWakeAt(transition.EndAt);
 
             // 透明窗口：帧末把四角之外按抗锯齿圆角裁掉，过渡层也在裁切之前画完
             if (transparentWindow && options.WindowCornerRadius > 0f)
@@ -538,7 +557,7 @@ public static class AppHost
         for (int i = 0; i < satellites.Count; i++) satellites[i].Dispose();
         font?.Dispose();
         imageStore.Dispose();
-        themeWipe?.Dispose();
+        transition?.Dispose();
         renderer.Dispose();
         platform?.Dispose();
         window.Dispose();
