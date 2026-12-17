@@ -1,11 +1,9 @@
 <Project>
-  <!-- SDL 原生库按 RID 取用：osx 用 universal dylib，其余平台按 RID 目录 -->
+  <!-- SDL 原生库按 RID 取用：osx-arm64 / osx-x64 / linux-x64 / win-x64 -->
   <PropertyGroup>
     <SpicaNativeRoot>$(MSBuildThisFileDirectory)../native</SpicaNativeRoot>
     <SpicaNativeRid Condition="'$(SpicaNativeRid)' == '' and '$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</SpicaNativeRid>
     <SpicaNativeRid Condition="'$(SpicaNativeRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</SpicaNativeRid>
-
-    <SpicaNativeDir Condition="$(SpicaNativeRid.StartsWith('osx'))">$(SpicaNativeRoot)/osx</SpicaNativeDir>
     <SpicaNativeDir Condition="'$(SpicaNativeDir)' == ''">$(SpicaNativeRoot)/$(SpicaNativeRid)</SpicaNativeDir>
   </PropertyGroup>
 

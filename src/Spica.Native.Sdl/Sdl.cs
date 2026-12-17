@@ -353,8 +353,6 @@ internal static unsafe class Sdl
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern nint SDL_GetRenderDriver(int index);
 
-    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern nint SDL_GetRenderDriverName(nint renderer);
 
     internal const int SystemCursorDefault = 0;
     internal const int SystemCursorText = 1;
