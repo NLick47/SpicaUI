@@ -21,7 +21,7 @@ internal static class NativeLoader
     {
         _ = assembly;
         _ = searchPath;
-        if (libraryName is not ("SDL3" or "SDL3_ttf")) return 0;
+        if (libraryName is not "SDL3") return 0;
 
         lock (Cache)
         {

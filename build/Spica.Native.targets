@@ -19,7 +19,7 @@
       <_SpicaNativeFound Include="$(SpicaNativeDir)/*" />
     </ItemGroup>
     <Warning Condition="'@(_SpicaNativeFound)' == ''"
-             Text="找不到 $(SpicaNativeRid) 的原生库：把 SDL3 与 SDL3_ttf 放进 $(SpicaNativeDir)/，或设置 SpicaSkipNativeCheck=true 关闭检查" />
+             Text="找不到 $(SpicaNativeRid) 的原生库：把 SDL3 放进 $(SpicaNativeDir)/，或设置 SpicaSkipNativeCheck=true 关闭检查" />
   </Target>
 
   <!-- macOS 按「链接时的 SDK 版本」画窗口外观：.NET 预编译的 apphost 标的是 15.5，系统按旧外观画

@@ -2,7 +2,7 @@ using System;
 
 namespace Spica.Platform.Fonts;
 
-// 平台原生文本光栅器（CoreText / DirectWrite / SDL_ttf）的统一契约
+// 平台原生文本光栅器（CoreText / DirectWrite）的统一契约
 internal interface IFontRasterizer : IDisposable
 {
     int Ascent { get; }

@@ -33,7 +33,7 @@ SpicaUI 不是通用框架，而是为极致的渲染效率和极小的框架体
 
 常用文字在启动时先画成一张字形图，运行时只查位置、写四边形；顶点数据 32 字节，和 SDL 的顶点格式一致，不需要临时转换
 
-macOS 下默认由 CoreText 生成字形图，Windows 用 DirectWrite，其他平台用 SDL_ttf，加 `SPICA_RASTER=ttf` 可以强制走 SDL_ttf
+macOS 下由 CoreText 生成字形图，Windows 用 DirectWrite
 
 最后字形图作为图片交给 SDL3 画到屏幕上
 
@@ -70,7 +70,7 @@ dotnet run --project src/Spica.Demo -c Release
 ## 现在有什么
 
 - 常用控件：按钮、输入框、滑块、下拉选择器、列表、表格、菜单、模态框
-- 中文排版：CoreText（macOS）/ DirectWrite（Windows）/ SDL_ttf（跨平台回退）字形后端，支持换行、高 DPI、输入法，以及 UTF-16 代理对（扩展区生僻字和单码位 emoji，彩色 emoji / 组合序列暂不支持）
+- 中文排版：CoreText（macOS）/ DirectWrite（Windows）字形后端，支持换行、高 DPI、输入法，以及 UTF-16 代理对（扩展区生僻字和单码位 emoji，彩色 emoji / 组合序列暂不支持）
 - 布局：Row / Column、Flex、Grid、Dock、滚动容器，按窗口宽度响应
 - 自定义控件：框架提供命中、焦点和过渡状态，绘制自己写
 - 主题和样式变体：Dark / Light / Midnight，按变体切换整套控件样式
