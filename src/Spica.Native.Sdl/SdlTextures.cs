@@ -16,7 +16,16 @@ internal static unsafe class SdlTextures
     // 所有颜色 = 源色 + 背景色，深色面板整块发亮。
     internal const int BlendModeBlend = 0x1;
 
+    // SDL_BlendFactor / SDL_BlendOperation（SDL3 枚举从 1 开始）
+    internal const int BlendFactorZero = 0x1;
+    internal const int BlendFactorOneMinusSrcAlpha = 0x6;
+    internal const int BlendOperationAdd = 0x1;
+
     internal const int ScaleModeLinear = 1;
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int SDL_ComposeCustomBlendMode(int srcColorFactor, int dstColorFactor, int colorOperation,
+        int srcAlphaFactor, int dstAlphaFactor, int alphaOperation);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern nint SDL_CreateTexture(nint renderer, uint format, int access, int w, int h);

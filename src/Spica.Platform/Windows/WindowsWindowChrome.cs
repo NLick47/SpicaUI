@@ -23,6 +23,8 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
     private const uint WmNcMouseLeave = 0x02A2;
     private const uint WmNcHitTest = 0x0084;
     private const uint WmCaptureChanged = 0x0215;
+    private const uint WmLButtonUp = 0x0202;
+    private const uint WmCancelMode = 0x001F;
     private const uint WmClose = 0x0010;
 
     private const uint TmeLeave = 0x0002;
@@ -141,6 +143,7 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
     private readonly Func<float> _getDpiScale;
     private readonly Func<int> _getLogicalWidth;
     private readonly Func<int> _getLogicalHeight;
+    private readonly bool _transparent;
 
     private List<Rect> _captionRegions = new(4);
     private List<Rect> _nextCaptionRegions = new(4);
@@ -170,6 +173,7 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
         _getDpiScale = getDpiScale;
         _getLogicalWidth = getLogicalWidth;
         _getLogicalHeight = getLogicalHeight;
+        _transparent = (Sdl.SDL_GetWindowFlags(sdlWindow) & Sdl.WindowTransparent) != 0;
     }
 
     public static IWindowChrome? TryCreate(nint sdlWindow, Action afterApply,
@@ -222,13 +226,16 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
             InstallSubclass();
             if (options.CornerRadius > 0f)
             {
-                // 系统自带的 Win11 圆角半径固定约 8px；这里按应用给定半径裁剪窗口区域。
+                // 圆角由应用/主机在透明窗口上按像素遮罩抗锯齿；不透明窗口退回系统区域裁剪。
                 SetCornerPreference(DwmCornerDoNotRound);
-                _regionActive = false;
-                _regionWidth = 0;
-                _regionHeight = 0;
-                _regionRadius = 0;
-                UpdateRoundedRegion();
+                ClearRoundedRegion();
+                if (!_transparent)
+                {
+                    _regionWidth = 0;
+                    _regionHeight = 0;
+                    _regionRadius = 0;
+                    UpdateRoundedRegion();
+                }
             }
             else
             {
@@ -326,8 +333,9 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
         {
             if (msg == WmNcHitTest) return chrome.HitTest(lParam);
             if (msg == WmNcLButtonDown && chrome.HandleNcButtonDown((int)wParam)) return 0;
-            if (msg == WmNcLButtonUp && chrome.HandleNcButtonUp(lParam)) return 0;
-            if (msg == WmCaptureChanged) chrome._pressedButton = CaptionButtonKind.None;
+            if (msg == WmNcLButtonUp && chrome.HandleButtonUp(lParam, nonClient: true)) return 0;
+            if (msg == WmLButtonUp && chrome.HandleButtonUp(lParam, nonClient: false)) return 0;
+            if (msg == WmCaptureChanged || msg == WmCancelMode) chrome._pressedButton = CaptionButtonKind.None;
             // 非客户区拿不到 SDL 的鼠标移动事件，进入/离开系统按钮时补一条给界面
             if (msg == WmNcMouseMove) chrome.UpdateNonClientHover(lParam);
             else if (msg == WmNcMouseLeave) chrome.ClearNonClientHover();
@@ -463,6 +471,20 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
     private CaptionButtonKind SystemButtonAtScreen(nint lParam)
     {
         if (!TryGetLogicalPoint(lParam, out float x, out float y)) return CaptionButtonKind.None;
+        return SystemButtonAt(x, y);
+    }
+
+    private CaptionButtonKind SystemButtonAtClient(nint lParam)
+    {
+        int px = (short)(lParam & 0xFFFF);
+        int py = (short)((lParam >> 16) & 0xFFFF);
+        float scale = _getDpiScale();
+        if (scale <= 0f) scale = 1f;
+        return SystemButtonAt(px / scale, py / scale);
+    }
+
+    private CaptionButtonKind SystemButtonAt(float x, float y)
+    {
         for (int i = 0; i < _systemButtons.Count; i++)
             if (_systemButtons[i].Rect.Contains(x, y)) return _systemButtons[i].Kind;
         return CaptionButtonKind.None;
@@ -477,13 +499,16 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
         return true;
     }
 
-    private bool HandleNcButtonUp(nint lParam)
+    private bool HandleButtonUp(nint lParam, bool nonClient)
     {
         if (_pressedButton == CaptionButtonKind.None) return false;
         CaptionButtonKind pressed = _pressedButton;
         _pressedButton = CaptionButtonKind.None;
         ReleaseCapture();
-        if (SystemButtonAtScreen(lParam) != pressed) return true;
+        // 系统按钮在 NC 命中下先收到 WM_NCLBUTTONDOWN；SetCapture 后抬起可能以
+        // 客户区 WM_LBUTTONUP 或 WM_NCLBUTTONUP 到达，两种坐标都要能判定落点。
+        CaptionButtonKind at = nonClient ? SystemButtonAtScreen(lParam) : SystemButtonAtClient(lParam);
+        if (at != pressed) return true;
         switch (pressed)
         {
             case CaptionButtonKind.Minimize: Minimize(); break;
@@ -535,7 +560,7 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
 
     private void UpdateRoundedRegion()
     {
-        if (_disposed || _updatingRegion) return;
+        if (_disposed || _updatingRegion || _transparent) return;
         if (Options.TitleBar == TitleBarStyle.Native || Options.CornerRadius <= 0f)
         {
             ClearRoundedRegion();

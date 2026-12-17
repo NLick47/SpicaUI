@@ -10,6 +10,9 @@ public sealed unsafe class SdlRenderBackend : IRenderBackend
     private readonly nint _renderer;
     private readonly string _rendererName;
     private bool _disposed;
+    private nint _cornerMaskTexture;
+    private int _cornerMaskRadius;
+    private int _cornerMaskBlendMode;
 
     public Action<Color>? FrameBeginOverride { get; set; }
     public Action? FrameEndOverride { get; set; }
@@ -260,6 +263,133 @@ public sealed unsafe class SdlRenderBackend : IRenderBackend
         }
     }
 
+    /// <summary>
+    /// 透明窗口帧末擦掉四个圆角外的像素，圆角边缘按像素覆盖率抗锯齿。
+    /// 用物理像素坐标绘制（临时关闭逻辑缩放），避免系统窗口区域裁剪产生锯齿。
+    /// </summary>
+    public bool ApplyRoundedWindowMask(float viewportWidth, float viewportHeight, float radiusLogical)
+    {
+        if (_disposed || radiusLogical <= 0f || viewportWidth <= 0f || viewportHeight <= 0f) return false;
+
+        int outW, outH;
+        if (!SdlTextures.SDL_GetCurrentRenderOutputSize(_renderer, &outW, &outH)) return false;
+        if (outW <= 0 || outH <= 0) return false;
+
+        float scale = MathF.Min(outW / viewportWidth, outH / viewportHeight);
+        if (scale <= 0f) return false;
+        int radius = Math.Max(1, (int)MathF.Round(radiusLogical * scale));
+        radius = Math.Min(radius, Math.Min(outW, outH) / 2);
+        if (radius <= 0 || !EnsureCornerMask(radius)) return false;
+
+        int logicalW = 0, logicalH = 0, logicalMode = SdlTextures.LogicalPresentationDisabled;
+        bool hadLogical = SdlTextures.SDL_GetRenderLogicalPresentation(_renderer, &logicalW, &logicalH, &logicalMode);
+        bool disableLogical = hadLogical && logicalMode != SdlTextures.LogicalPresentationDisabled;
+        if (disableLogical)
+            SdlTextures.SDL_SetRenderLogicalPresentation(_renderer, 0, 0, SdlTextures.LogicalPresentationDisabled);
+
+        Span<Vertex> vertices = stackalloc Vertex[16];
+        Span<int> indices = stackalloc int[24];
+        bool flipU = Caps.FlipU, flipV = Caps.FlipV;
+        float r = radius;
+        AddCornerQuad(vertices, indices, 0, 0f, 0f, r, r, flipU, flipV, mirrorX: false, mirrorY: false);
+        AddCornerQuad(vertices, indices, 1, outW - r, 0f, outW, r, flipU, flipV, mirrorX: true, mirrorY: false);
+        AddCornerQuad(vertices, indices, 2, 0f, outH - r, r, outH, flipU, flipV, mirrorX: false, mirrorY: true);
+        AddCornerQuad(vertices, indices, 3, outW - r, outH - r, outW, outH, flipU, flipV, mirrorX: true, mirrorY: true);
+
+        SdlTextures.SDL_SetRenderClipRect(_renderer, null);
+        SdlTextures.SDL_SetRenderDrawBlendMode(_renderer, _cornerMaskBlendMode);
+        bool ok;
+        fixed (Vertex* vp = vertices)
+        fixed (int* ip = indices)
+        {
+            // 每个角 4 个顶点 / 6 个索引
+            ok = SdlTextures.SDL_RenderGeometry(_renderer, _cornerMaskTexture, vp, vertices.Length, ip, indices.Length);
+        }
+        SdlTextures.SDL_SetRenderDrawBlendMode(_renderer, SdlTextures.BlendModeBlend);
+        if (disableLogical)
+            SdlTextures.SDL_SetRenderLogicalPresentation(_renderer, logicalW, logicalH, logicalMode);
+        return ok;
+    }
+
+    private bool EnsureCornerMask(int radius)
+    {
+        if (_cornerMaskTexture != 0 && _cornerMaskRadius == radius) return true;
+
+        if (_cornerMaskTexture != 0)
+        {
+            SdlTextures.SDL_DestroyTexture(_cornerMaskTexture);
+            _cornerMaskTexture = 0;
+            _cornerMaskRadius = 0;
+        }
+
+        if (_cornerMaskBlendMode == 0)
+        {
+            // 目标 -= 源（destination-out）：RGB 与 Alpha 都乘以 1 - 源 Alpha
+            _cornerMaskBlendMode = SdlTextures.SDL_ComposeCustomBlendMode(
+                SdlTextures.BlendFactorZero, SdlTextures.BlendFactorOneMinusSrcAlpha, SdlTextures.BlendOperationAdd,
+                SdlTextures.BlendFactorZero, SdlTextures.BlendFactorOneMinusSrcAlpha, SdlTextures.BlendOperationAdd);
+            if (_cornerMaskBlendMode == 0) return false;
+        }
+
+        nint texture = SdlTextures.SDL_CreateTexture(_renderer, SdlTextures.PixelFormatRGBA8888,
+            SdlTextures.TextureAccessStatic, radius, radius);
+        if (texture == 0) return false;
+
+        byte[] pixels = GC.AllocateUninitializedArray<byte>(radius * radius * 4);
+        for (int y = 0; y < radius; y++)
+        for (int x = 0; x < radius; x++)
+        {
+            float dx = x + 0.5f - radius;
+            float dy = y + 0.5f - radius;
+            float coverage = Math.Clamp(radius - MathF.Sqrt(dx * dx + dy * dy) + 0.5f, 0f, 1f);
+            byte cut = (byte)MathF.Round((1f - coverage) * 255f);
+            int o = (y * radius + x) * 4;
+            // PixelFormatRGBA8888 在小端内存顺序是 A、B、G、R；这里只关心 Alpha
+            pixels[o] = cut;
+            pixels[o + 1] = 255;
+            pixels[o + 2] = 255;
+            pixels[o + 3] = 255;
+        }
+
+        bool updated;
+        fixed (byte* p = pixels)
+            updated = SdlTextures.SDL_UpdateTexture(texture, null, p, radius * 4);
+        if (!updated)
+        {
+            SdlTextures.SDL_DestroyTexture(texture);
+            return false;
+        }
+
+        SdlTextures.SDL_SetTextureBlendMode(texture, _cornerMaskBlendMode);
+        SdlTextures.SDL_SetTextureScaleMode(texture, SdlTextures.ScaleModeLinear);
+        _cornerMaskTexture = texture;
+        _cornerMaskRadius = radius;
+        return true;
+    }
+
+    private static void AddCornerQuad(Span<Vertex> vertices, Span<int> indices, int corner,
+        float x0, float y0, float x1, float y1, bool flipU, bool flipV, bool mirrorX, bool mirrorY)
+    {
+        float tx0 = mirrorX ? 1f : 0f, tx1 = mirrorX ? 0f : 1f;
+        float ty0 = mirrorY ? 1f : 0f, ty1 = mirrorY ? 0f : 1f;
+        if (flipU) (tx0, tx1) = (1f - tx0, 1f - tx1);
+        if (flipV) (ty0, ty1) = (1f - ty0, 1f - ty1);
+
+        int v = corner * 4;
+        vertices[v + 0] = new Vertex { X = x0, Y = y0, R = 1f, G = 1f, B = 1f, A = 1f, U = tx0, V = ty0 };
+        vertices[v + 1] = new Vertex { X = x1, Y = y0, R = 1f, G = 1f, B = 1f, A = 1f, U = tx1, V = ty0 };
+        vertices[v + 2] = new Vertex { X = x1, Y = y1, R = 1f, G = 1f, B = 1f, A = 1f, U = tx1, V = ty1 };
+        vertices[v + 3] = new Vertex { X = x0, Y = y1, R = 1f, G = 1f, B = 1f, A = 1f, U = tx0, V = ty1 };
+
+        int idx = corner * 6;
+        indices[idx + 0] = v;
+        indices[idx + 1] = v + 1;
+        indices[idx + 2] = v + 2;
+        indices[idx + 3] = v;
+        indices[idx + 4] = v + 2;
+        indices[idx + 5] = v + 3;
+    }
+
     private void ApplyClip(Rect? clip)
     {
         if (clip is not { } c || c.W <= 0f || c.H <= 0f)
@@ -294,5 +424,10 @@ public sealed unsafe class SdlRenderBackend : IRenderBackend
     {
         if (_disposed) return;
         _disposed = true;
+        if (_cornerMaskTexture != 0)
+        {
+            SdlTextures.SDL_DestroyTexture(_cornerMaskTexture);
+            _cornerMaskTexture = 0;
+        }
     }
 }

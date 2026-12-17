@@ -148,6 +148,12 @@ public sealed class HostOptions
     // 默认使用系统窗口边框和标题栏；需要透明/覆盖标题栏的应用自行设为 true。
     public bool OverlayChrome { get; init; }
 
+    // 使用逐像素 alpha 的透明窗口；自绘圆角时开启才能在系统合成层得到抗锯齿边缘。
+    public bool TransparentWindow { get; init; }
+
+    // 应用自绘窗口圆角半径（逻辑像素）。0 表示使用系统默认或直角。
+    public float WindowCornerRadius { get; init; }
+
     // 0 = 读 SPICA_ATLAS_SIZE，再退回 4096。
     public int AtlasSize { get; init; }
 
@@ -182,11 +188,21 @@ public static class AppHost
             windowH = requestedH;
         }
 
+        bool transparentWindow = !headless && options.TransparentWindow;
         var offscreen = headless ? new OffscreenWindow(app.Title, windowW, windowH, scale) : null;
         IUiWindow window = offscreen is not null
             ? offscreen
-            : new Window(app.Title, windowW, windowH, options.MinWindowWidth, options.MinWindowHeight);
-        if (!headless && options.OverlayChrome) window.Chrome.Apply(WindowChromeOptions.Overlay);
+            : new Window(new WindowOptions
+            {
+                Title = app.Title,
+                Width = windowW,
+                Height = windowH,
+                MinWidth = options.MinWindowWidth,
+                MinHeight = options.MinWindowHeight,
+                Transparent = transparentWindow,
+            });
+        if (!headless && options.OverlayChrome)
+            window.Chrome.Apply(WindowChromeOptions.Overlay with { CornerRadius = MathF.Max(0f, options.WindowCornerRadius) });
 
         int atlasSize = options.AtlasSize > 0 ? options.AtlasSize : 4096;
         if (int.TryParse(Environment.GetEnvironmentVariable("SPICA_ATLAS_SIZE"), out int requestedAtlas) && requestedAtlas >= 512)
@@ -370,7 +386,9 @@ public static class AppHost
             ctx.Theme = ThemeFor(app, scheme);
             platform?.ResetCursor();
 
-            backend.BeginFrame(ctx.Theme.Palette.Background);
+            backend.BeginFrame(transparentWindow
+                ? new Color(0, 0, 0, 0)
+                : ctx.Theme.Palette.Background);
 
             var ui = new Ui(ctx);
             long tDraw = frameWatch.ElapsedMilliseconds;
@@ -411,6 +429,10 @@ public static class AppHost
             }
             if (themeWipe is { Active: true })
                 ctx.RequestWakeAt(themeWipe.EndAt);
+
+            // 透明窗口：帧末把四角之外按抗锯齿圆角裁掉，过渡层也在裁切之前画完
+            if (transparentWindow && options.WindowCornerRadius > 0f)
+                backend.ApplyRoundedWindowMask(ctx.ViewportW, ctx.ViewportH, options.WindowCornerRadius);
 
             long tPresent = frameWatch.ElapsedMilliseconds;
             double submitMs = benchFrames > 0 ? benchWatch.Elapsed.TotalMilliseconds : 0;

@@ -1383,6 +1383,7 @@ M Spica.Render.PngImage.Load(System.String) -> Spica.Render.PngImage
 M Spica.Render.PngImage.Pixel(System.Int32, System.Int32) -> Spica.Abstractions.Color
 M Spica.Render.PngImage.RoundCorners(System.Single) -> System.Void
 M Spica.Render.PngImage.ToRgba() -> System.Byte[]
+M Spica.Render.Sdl.SdlRenderBackend.ApplyRoundedWindowMask(System.Single, System.Single, System.Single) -> System.Boolean
 M Spica.Render.Sdl.SdlRenderBackend.BeginFrame(in Spica.Abstractions.Color) -> System.Void
 M Spica.Render.Sdl.SdlRenderBackend.Capture(System.String, System.Int32, System.Int32) -> System.Boolean
 M Spica.Render.Sdl.SdlRenderBackend.CreateTexture(System.Int32, System.Int32, System.Boolean) -> Spica.Abstractions.TextureHandle
@@ -2506,6 +2507,8 @@ P Spica.Hosting.HostOptions.MinWindowHeight : System.Int32
 P Spica.Hosting.HostOptions.MinWindowWidth : System.Int32
 P Spica.Hosting.HostOptions.OverlayChrome : System.Boolean
 P Spica.Hosting.HostOptions.ShotSettleFrames : System.Int32
+P Spica.Hosting.HostOptions.TransparentWindow : System.Boolean
+P Spica.Hosting.HostOptions.WindowCornerRadius : System.Single
 P Spica.Hosting.HostServices.Context : Spica.Runtime.UiContext
 P Spica.Hosting.HostServices.Headless : System.Boolean
 P Spica.Hosting.HostServices.ImageDecodeCache : Spica.Render.ImageDecodeCache
