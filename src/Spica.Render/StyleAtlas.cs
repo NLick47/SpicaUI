@@ -126,6 +126,7 @@ internal sealed class ShadowBake
                 float dist = RoundedDistance(x + 0.5f, y + 0.5f, w, h, r, blur);
                 float a = 1f - dist / blur;
                 if (a < 0f) a = 0f;
+                else if (a > 1f) a = 1f;
                 a *= a;
 
                 int o = (y * w + x) * 4;
