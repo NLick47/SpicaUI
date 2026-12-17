@@ -37,6 +37,7 @@ C Spica.Render.ImageStore(Spica.Render.Atlas, System.Int32, System.Boolean, Spic
 C Spica.Render.ImageVariant(System.String, System.Int32, System.Int32)
 C Spica.Render.Sdl.SdlRenderBackend(System.IntPtr, System.Boolean)
 C Spica.Render.StyleAtlas(Spica.Render.Atlas, System.Single)
+C Spica.Render.ThemeWipe()
 C Spica.Runtime.ActionGroupScope(Spica.Runtime.UiContext, System.Int32)
 C Spica.Runtime.ClipScope(Spica.Runtime.UiContext, System.Int32)
 C Spica.Runtime.CodePointShaper(Spica.Runtime.UiContext)
@@ -695,6 +696,11 @@ F Spica.Runtime.Theme.Default : Spica.Runtime.Theme
 F Spica.Runtime.Theme.Light : Spica.Runtime.Theme
 F Spica.Runtime.Theme.Midnight : Spica.Runtime.Theme
 F Spica.Runtime.Theme.Relaxed : Spica.Runtime.Theme
+F Spica.Runtime.ThemeWipeDirection.BottomLeftToTopRight : Spica.Runtime.ThemeWipeDirection
+F Spica.Runtime.ThemeWipeDirection.BottomRightToTopLeft : Spica.Runtime.ThemeWipeDirection
+F Spica.Runtime.ThemeWipeDirection.TopLeftToBottomRight : Spica.Runtime.ThemeWipeDirection
+F Spica.Runtime.ThemeWipeDirection.TopRightToBottomLeft : Spica.Runtime.ThemeWipeDirection
+F Spica.Runtime.ThemeWipeDirection.value__ : System.Int32
 F Spica.Runtime.TitleBarStyle.Native : Spica.Runtime.TitleBarStyle
 F Spica.Runtime.TitleBarStyle.Overlay : Spica.Runtime.TitleBarStyle
 F Spica.Runtime.TitleBarStyle.Transparent : Spica.Runtime.TitleBarStyle
@@ -1389,6 +1395,9 @@ M Spica.Render.StyleAtlas.RoundedFill(System.Single, System.Single) -> Spica.Abs
 M Spica.Render.StyleAtlas.Shadow(System.Single, System.Single) -> Spica.Abstractions.NineSlice
 M Spica.Render.StyleAtlas.Shadow(System.Single, System.Single, out System.Single) -> Spica.Abstractions.NineSlice
 M Spica.Render.StyleAtlas.ShadowSpread(System.Single) -> System.Single
+M Spica.Render.ThemeWipe.Capture(Spica.Abstractions.IRenderBackend, in Spica.Abstractions.Rect, System.Int32, System.Int32, System.Double, System.Single, Spica.Runtime.ThemeWipeDirection) -> System.Boolean
+M Spica.Render.ThemeWipe.Dispose() -> System.Void
+M Spica.Render.ThemeWipe.Draw(Spica.Render.GeometryRenderer, System.Single, System.Single, in Spica.Abstractions.Color, System.Double) -> System.Void
 M Spica.Runtime.ActionGroupScope.Dispose() -> System.Void
 M Spica.Runtime.ClipScope.Dispose() -> System.Void
 M Spica.Runtime.CodePointShaper.Measure(System.ReadOnlySpan<System.Char>, in Spica.Runtime.TextShapeRequest) -> System.Single
@@ -1735,6 +1744,7 @@ M Spica.Runtime.Ui.PushQuadGradient(in Spica.Abstractions.Rect, System.Single, S
 M Spica.Runtime.Ui.PushTexture(in Spica.Abstractions.AtlasRect, in Spica.Abstractions.Rect, in Spica.Abstractions.Color) -> System.Void
 M Spica.Runtime.Ui.PushTextureCorners(in Spica.Abstractions.AtlasRect, System.Single, System.Single, System.Single, System.Single, System.Single, System.Single, System.Single, System.Single, in Spica.Abstractions.Color) -> System.Void
 M Spica.Runtime.Ui.RentText(System.Int32) -> System.Span<System.Char>
+M Spica.Runtime.Ui.RequestThemeWipe(System.Single, Spica.Runtime.ThemeWipeDirection) -> System.Void
 M Spica.Runtime.Ui.WakeAt(System.Double) -> System.Void
 M Spica.Runtime.UiContext.AddOccluder(in Spica.Abstractions.Rect, System.Int32, System.Boolean) -> System.Void
 M Spica.Runtime.UiContext.Allocate(System.Single, System.Single, System.Boolean) -> Spica.Abstractions.Rect
@@ -1753,6 +1763,7 @@ M Spica.Runtime.UiContext.PushLayout(Spica.Abstractions.Rect, System.Single, Sys
 M Spica.Runtime.UiContext.PushLayout(Spica.Abstractions.Rect, System.Single, System.Boolean, System.Single, System.Single, System.Single, System.Single) -> System.Int32
 M Spica.Runtime.UiContext.RentText(System.Int32) -> System.Span<System.Char>
 M Spica.Runtime.UiContext.RentTextMemory(System.Int32) -> System.ReadOnlyMemory<System.Char>
+M Spica.Runtime.UiContext.RequestThemeWipe(System.Single, Spica.Runtime.ThemeWipeDirection) -> System.Void
 M Spica.Runtime.UiContext.RequestWake(System.Double) -> System.Void
 M Spica.Runtime.UiContext.RequestWakeAt(System.Double) -> System.Void
 M Spica.Runtime.UiContext.ResetFrameContent() -> System.Void
@@ -1762,6 +1773,7 @@ M Spica.Runtime.UiContext.ScopedHash(System.String) -> System.Int32
 M Spica.Runtime.UiContext.ScopedId(System.Int32) -> System.Int32
 M Spica.Runtime.UiContext.ToScreen(in Spica.Abstractions.Rect) -> Spica.Abstractions.Rect
 M Spica.Runtime.UiContext.TrackInteractionId(System.Int32) -> System.Void
+M Spica.Runtime.UiContext.TryTakeThemeWipeRequest(out System.Single, out Spica.Runtime.ThemeWipeDirection) -> System.Boolean
 M Spica.Runtime.UiFrame.BeginInvoke(ref Spica.Runtime.Ui, System.AsyncCallback, System.Object) -> System.IAsyncResult
 M Spica.Runtime.UiFrame.EndInvoke(ref Spica.Runtime.Ui, System.IAsyncResult) -> System.Void
 M Spica.Runtime.UiFrame.Invoke(ref Spica.Runtime.Ui) -> System.Void
@@ -2653,6 +2665,8 @@ P Spica.Render.Sdl.SdlRenderBackend.NativeRenderer : System.IntPtr
 P Spica.Render.Sdl.SdlRenderBackend.SupportsShaderBlur : System.Boolean
 P Spica.Render.Sdl.SdlRenderBackend.SupportsStencil : System.Boolean
 P Spica.Render.StyleAtlas.Dpi : System.Single
+P Spica.Render.ThemeWipe.Active : System.Boolean
+P Spica.Render.ThemeWipe.EndAt : System.Double
 P Spica.Runtime.ColorAnimator.Capacity : System.Int32
 P Spica.Runtime.ColorAnimator.Count : System.Int32
 P Spica.Runtime.FontRequest.LanguageTag : System.String
@@ -3159,6 +3173,7 @@ T Spica.Render.ImageVariant
 T Spica.Render.PngImage
 T Spica.Render.Sdl.SdlRenderBackend
 T Spica.Render.StyleAtlas
+T Spica.Render.ThemeWipe
 T Spica.Runtime.ActionGroupScope
 T Spica.Runtime.CaptionButtonKind
 T Spica.Runtime.ClipScope
@@ -3243,6 +3258,7 @@ T Spica.Runtime.TextWidgets
 T Spica.Runtime.Theme
 T Spica.Runtime.ThemeScope
 T Spica.Runtime.ThemeStyles
+T Spica.Runtime.ThemeWipeDirection
 T Spica.Runtime.TitleBarStyle
 T Spica.Runtime.Toast
 T Spica.Runtime.ToastQueue

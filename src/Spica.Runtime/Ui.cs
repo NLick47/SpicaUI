@@ -158,4 +158,9 @@ public ref struct Ui
     }
 
     public readonly void WakeAt(double when) => _ctx.RequestWake(when);
+
+    /// <summary>主题切换时调用：下一帧起用扫描线把新主题从指定角扫向对角</summary>
+    public readonly void RequestThemeWipe(float seconds = 0.9f,
+        ThemeWipeDirection direction = ThemeWipeDirection.TopLeftToBottomRight)
+        => _ctx.RequestThemeWipe(seconds, direction);
 }

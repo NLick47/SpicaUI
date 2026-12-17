@@ -73,6 +73,10 @@ internal static unsafe class SdlTextures
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern bool SDL_GetRenderOutputSize(nint renderer, int* w, int* h);
 
+    // 当前渲染目标（可能是离屏纹理）的像素尺寸；GetRenderOutputSize 只看窗口
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern bool SDL_GetCurrentRenderOutputSize(nint renderer, int* w, int* h);
+
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern bool SDL_SetRenderLogicalPresentation(nint renderer, int w, int h, int mode);
 

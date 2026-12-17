@@ -153,9 +153,10 @@ public sealed unsafe class SdlRenderBackend : IRenderBackend
         width = height = 0;
         if (_disposed) return false;
 
-        // 读回用的是渲染目标的像素坐标：开了逻辑分辨率时要自己把逻辑矩形换算过去。
+        // 读回用的是当前渲染目标的像素坐标：开了逻辑分辨率时要自己把逻辑矩形换算过去。
+        // 必须取 Current 版本，GetRenderOutputSize 只看窗口，离屏纹理目标会被读成左上角一块。
         int outW, outH, logicalW, logicalH, mode;
-        SdlTextures.SDL_GetRenderOutputSize(_renderer, &outW, &outH);
+        SdlTextures.SDL_GetCurrentRenderOutputSize(_renderer, &outW, &outH);
         SdlTextures.SDL_GetRenderLogicalPresentation(_renderer, &logicalW, &logicalH, &mode);
         bool logical = mode != SdlTextures.LogicalPresentationDisabled && logicalW > 0 && logicalH > 0;
         float sx = logical ? (float)outW / logicalW : 1f;
