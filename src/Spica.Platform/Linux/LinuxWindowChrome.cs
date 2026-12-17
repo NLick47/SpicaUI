@@ -46,6 +46,8 @@ internal abstract unsafe class LinuxWindowChrome : IWindowChrome
 
     public WindowChromeOptions Options { get; private set; } = WindowChromeOptions.Default;
 
+    public bool IsMaximized => (Sdl.SDL_GetWindowFlags(SdlWindow) & Sdl.WindowMaximized) != 0;
+
     public float TitleBarHeight => 0f;
 
     public Rect SystemButtonRegion => default;

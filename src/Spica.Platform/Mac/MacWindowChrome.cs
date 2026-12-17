@@ -79,6 +79,10 @@ internal sealed class MacWindowChrome : IWindowChrome
 
     [DllImport(ObjC, EntryPoint = "objc_msgSend")]
     [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool MsgBool(nint self, nint sel);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    [return: MarshalAs(UnmanagedType.I1)]
     private static extern bool MsgBoolSel(nint self, nint sel, nint arg);
 
     [DllImport(ObjC, EntryPoint = "objc_msgSend")]
@@ -100,6 +104,7 @@ internal sealed class MacWindowChrome : IWindowChrome
     private static readonly nint SelSetTitleVisibility = Sel("setTitleVisibility:");
     private static readonly nint SelPerformWindowDragWithEvent = Sel("performWindowDragWithEvent:");
     private static readonly nint SelZoom = Sel("zoom:");
+    private static readonly nint SelIsZoomed = Sel("isZoomed");
     private static readonly nint SelMiniaturize = Sel("miniaturize:");
     private static readonly nint SelPerformClose = Sel("performClose:");
     private static readonly nint SelFrame = Sel("frame");
@@ -172,6 +177,8 @@ internal sealed class MacWindowChrome : IWindowChrome
     };
 
     public WindowChromeOptions Options { get; private set; } = WindowChromeOptions.Default;
+
+    public bool IsMaximized => _window != 0 && MsgBool(_window, SelIsZoomed);
 
     public float TitleBarHeight
         => Options.TitleBar == TitleBarStyle.Overlay ? 0f : SystemTitleBarHeight;

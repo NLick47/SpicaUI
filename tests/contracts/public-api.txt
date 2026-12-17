@@ -188,6 +188,7 @@ F Spica.Abstractions.IconId.QueueAdd : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Radio : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Repeat : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.RepeatOne : Spica.Abstractions.IconId
+F Spica.Abstractions.IconId.Restore : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Search : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Settings : Spica.Abstractions.IconId
 F Spica.Abstractions.IconId.Share : Spica.Abstractions.IconId
@@ -2689,6 +2690,7 @@ P Spica.Runtime.FrameDiagnostics.GrowCounters : System.String
 P Spica.Runtime.ISystemAppearanceService.ColorScheme : Spica.Runtime.ColorScheme
 P Spica.Runtime.ISystemAppearanceService.ReduceMotion : System.Boolean
 P Spica.Runtime.IWindowChrome.Caps : Spica.Runtime.WindowChromeCapabilities
+P Spica.Runtime.IWindowChrome.IsMaximized : System.Boolean
 P Spica.Runtime.IWindowChrome.Options : Spica.Runtime.WindowChromeOptions
 P Spica.Runtime.IWindowChrome.SystemButtonRegion : Spica.Abstractions.Rect
 P Spica.Runtime.IWindowChrome.TitleBarHeight : System.Single
@@ -2720,6 +2722,7 @@ P Spica.Runtime.NullPlatformServices.Instance : Spica.Runtime.NullPlatformServic
 P Spica.Runtime.NullPlatformServices.ReduceMotion : System.Boolean
 P Spica.Runtime.NullWindowChrome.Caps : Spica.Runtime.WindowChromeCapabilities
 P Spica.Runtime.NullWindowChrome.Instance : Spica.Runtime.NullWindowChrome
+P Spica.Runtime.NullWindowChrome.IsMaximized : System.Boolean
 P Spica.Runtime.NullWindowChrome.Options : Spica.Runtime.WindowChromeOptions
 P Spica.Runtime.NullWindowChrome.SystemButtonRegion : Spica.Abstractions.Rect
 P Spica.Runtime.NullWindowChrome.TitleBarHeight : System.Single

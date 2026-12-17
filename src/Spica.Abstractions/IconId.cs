@@ -64,6 +64,7 @@ public enum IconId
     Playlist,
     Sun,
     Moon,
+    Restore,
 }
 
 public interface IIconAtlas
@@ -144,6 +145,7 @@ public sealed class IconSet
         IconId.Playlist => "☰♪",
         IconId.Sun => "☀",
         IconId.Moon => "☾",
+        IconId.Restore => "❐",
         _ => "",
     };
 }

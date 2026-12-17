@@ -202,6 +202,8 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
 
     public WindowChromeOptions Options { get; private set; } = WindowChromeOptions.Default;
 
+    public bool IsMaximized => _hwnd != 0 && IsZoomed(_hwnd);
+
     public float TitleBarHeight => 0f;
 
     // 覆盖模式下系统按钮由应用用 CaptionButton 自绘

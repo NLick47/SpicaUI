@@ -117,6 +117,15 @@ public static class IconGeometry
                 Frame(shapes, ref n, 5f, 5f, 14f, 14f, 2f);
                 break;
 
+            case IconId.Restore:
+                // 还原：两个错位叠放的窗口方框，后面的只画露出的部分，避免线穿过前框内部。
+                Line(shapes, ref n, 8.5f, 4.5f, 19.5f, 4.5f);
+                Line(shapes, ref n, 19.5f, 4.5f, 19.5f, 15.5f);
+                Line(shapes, ref n, 16f, 15.5f, 19.5f, 15.5f);
+                Line(shapes, ref n, 8.5f, 4.5f, 8.5f, 8f);
+                Frame(shapes, ref n, 4.5f, 8.5f, 11f, 11f, 2f);
+                break;
+
             case IconId.Fullscreen:
             case IconId.Expand:
                 Corners(shapes, ref n, 4f, 4f, 20f, 20f, 5f);

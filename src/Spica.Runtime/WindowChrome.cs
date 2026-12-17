@@ -56,6 +56,8 @@ public interface IWindowChrome
     WindowChromeCapabilities Caps { get; }
     WindowChromeOptions Options { get; }
 
+    bool IsMaximized => false;
+
     float TitleBarHeight { get; }
 
     Rect SystemButtonRegion { get; }
@@ -86,6 +88,7 @@ public sealed class NullWindowChrome : IWindowChrome
 
     public WindowChromeCapabilities Caps => WindowChromeCapabilities.None;
     public WindowChromeOptions Options => WindowChromeOptions.Default;
+    public bool IsMaximized => false;
     public float TitleBarHeight => 0f;
     public Rect SystemButtonRegion => default;
 
