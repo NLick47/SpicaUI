@@ -17,6 +17,7 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
     private const float ResizeBand = 6f;
 
     private const uint WmNcMouseMove = 0x00A0;
+    private const uint WmSize = 0x0005;
     private const int WmNcLButtonDown = 0x00A1;
     private const uint WmNcLButtonUp = 0x00A2;
     private const uint WmNcMouseLeave = 0x02A2;
@@ -45,13 +46,22 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
 
     private const int DwmWindowCornerPreference = 33;
     private const int DwmCornerDefault = 0;
-    private const int DwmCornerRound = 2;
+    private const int DwmCornerDoNotRound = 1;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct WinPoint
     {
         public int X;
         public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WinRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -108,6 +118,18 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
     [DllImport("user32.dll")]
     private static extern bool PostMessageW(nint hwnd, uint msg, nint wParam, nint lParam);
 
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(nint hwnd, WinRect* rect);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowRgn(nint hwnd, nint hRgn, bool redraw);
+
+    [DllImport("gdi32.dll")]
+    private static extern nint CreateRoundRectRgn(int left, int top, int right, int bottom, int ellipseW, int ellipseH);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(nint hObject);
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, int* value, int size);
 
@@ -133,6 +155,11 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
     private CaptionButtonKind _pressedButton;
     private CaptionButtonKind _hoverButton;
     private bool _ncTracked;
+    private bool _regionActive;
+    private bool _updatingRegion;
+    private int _regionWidth;
+    private int _regionHeight;
+    private int _regionRadius;
 
     private WindowsWindowChrome(nint sdlWindow, nint hwnd, Action afterApply,
         Func<float> getDpiScale, Func<int> getLogicalWidth, Func<int> getLogicalHeight)
@@ -164,7 +191,7 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
     {
         SupportsTransparentTitleBar = true,
         SupportsOverlayContent = true,
-        SupportsCornerRadius = Windows11,
+        SupportsCornerRadius = true,
         SupportsSnapLayout = Windows11,
         HasServerSideDecorations = true,
     };
@@ -193,10 +220,25 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
         {
             Sdl.SDL_SetWindowBordered(_sdlWindow, false);
             InstallSubclass();
-            if (options.CornerRadius > 0f) SetCornerPreference(DwmCornerRound);
+            if (options.CornerRadius > 0f)
+            {
+                // 系统自带的 Win11 圆角半径固定约 8px；这里按应用给定半径裁剪窗口区域。
+                SetCornerPreference(DwmCornerDoNotRound);
+                _regionActive = false;
+                _regionWidth = 0;
+                _regionHeight = 0;
+                _regionRadius = 0;
+                UpdateRoundedRegion();
+            }
+            else
+            {
+                ClearRoundedRegion();
+                SetCornerPreference(DwmCornerDefault);
+            }
         }
         else
         {
+            ClearRoundedRegion();
             UninstallSubclass();
             Sdl.SDL_SetWindowBordered(_sdlWindow, true);
             SetCornerPreference(DwmCornerDefault);
@@ -208,6 +250,9 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
 
     public void BeginFrame()
     {
+        if (Options.TitleBar != TitleBarStyle.Native && Options.CornerRadius > 0f)
+            UpdateRoundedRegion();
+
         // 命中测试可能发生在帧事件处理阶段，用的必须是上一帧画完的区域
         Swap(ref _captionRegions, ref _nextCaptionRegions);
         Swap(ref _interactiveRegions, ref _nextInteractiveRegions);
@@ -288,7 +333,9 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
             else if (msg == WmNcMouseLeave) chrome.ClearNonClientHover();
         }
 
-        return CallWindowProcW(chrome._originalWndProc, hwnd, msg, wParam, lParam);
+        nint result = CallWindowProcW(chrome._originalWndProc, hwnd, msg, wParam, lParam);
+        if (msg == WmSize) chrome.UpdateRoundedRegion();
+        return result;
     }
 
     private bool TryGetClientPoint(nint lParam, out int px, out int py)
@@ -486,6 +533,60 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
         catch (EntryPointNotFoundException) { }
     }
 
+    private void UpdateRoundedRegion()
+    {
+        if (_disposed || _updatingRegion) return;
+        if (Options.TitleBar == TitleBarStyle.Native || Options.CornerRadius <= 0f)
+        {
+            ClearRoundedRegion();
+            return;
+        }
+
+        WinRect rect;
+        if (!GetClientRect(_hwnd, &rect)) return;
+        int width = rect.Right - rect.Left;
+        int height = rect.Bottom - rect.Top;
+        if (width <= 0 || height <= 0) return;
+
+        float scale = _getDpiScale();
+        if (scale <= 0f) scale = 1f;
+        int radius = Math.Max(1, (int)MathF.Round(Options.CornerRadius * scale));
+        int maxRadius = Math.Min(width, height) / 2;
+        if (radius > maxRadius) radius = maxRadius;
+        if (_regionActive && width == _regionWidth && height == _regionHeight && radius == _regionRadius)
+            return;
+
+        _updatingRegion = true;
+        try
+        {
+            nint region = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
+            if (region == 0) return;
+            if (SetWindowRgn(_hwnd, region, true) == 0)
+            {
+                DeleteObject(region);
+                return;
+            }
+            _regionActive = true;
+            _regionWidth = width;
+            _regionHeight = height;
+            _regionRadius = radius;
+        }
+        finally
+        {
+            _updatingRegion = false;
+        }
+    }
+
+    private void ClearRoundedRegion()
+    {
+        if (!_regionActive) return;
+        _regionActive = false;
+        _regionWidth = 0;
+        _regionHeight = 0;
+        _regionRadius = 0;
+        if (_hwnd != 0) SetWindowRgn(_hwnd, 0, true);
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -495,6 +596,7 @@ internal sealed unsafe class WindowsWindowChrome : IWindowChrome, IDisposable
             _pressedButton = CaptionButtonKind.None;
             ReleaseCapture();
         }
+        ClearRoundedRegion();
         UninstallSubclass();
         ClearRegions();
     }
