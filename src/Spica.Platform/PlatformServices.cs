@@ -10,6 +10,8 @@ public sealed unsafe class PlatformServices : IPlatformServices, IDisposable
 {
     private readonly nint[] _cursors = new nint[6];
     private CursorShape _current = (CursorShape)(-1);
+    // 本帧控件登记的期望光标；帧末由 ResetCursor 统一落定，没登记才回到箭头。
+    private CursorShape _requested = (CursorShape)(-1);
 
     public PlatformServices()
     {
@@ -23,13 +25,26 @@ public sealed unsafe class PlatformServices : IPlatformServices, IDisposable
 
     public void SetCursor(CursorShape shape)
     {
+        _requested = shape;
+        Apply(shape);
+    }
+
+    // 帧末调用：本帧有控件登记过就保持登记的形状，否则回到箭头。
+    // 不能在帧首重置：悬停期间每帧都会先变箭头、绘制时再变回手型，光标会一闪一闪。
+    public void ResetCursor()
+    {
+        CursorShape shape = _requested;
+        _requested = (CursorShape)(-1);
+        Apply(shape >= CursorShape.Arrow ? shape : CursorShape.Arrow);
+    }
+
+    private void Apply(CursorShape shape)
+    {
         if (shape == _current) return;
         _current = shape;
         nint handle = _cursors[(int)shape];
         if (handle != 0) Sdl.SDL_SetCursor(handle);
     }
-
-    public void ResetCursor() => SetCursor(CursorShape.Arrow);
 
     public ColorScheme ColorScheme => Sdl.SDL_GetSystemTheme() switch
     {

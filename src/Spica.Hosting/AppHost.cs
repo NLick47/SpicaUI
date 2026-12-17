@@ -384,7 +384,6 @@ public static class AppHost
 
             app.Update(hostFrame);
             ctx.Theme = ThemeFor(app, scheme);
-            platform?.ResetCursor();
 
             backend.BeginFrame(transparentWindow
                 ? new Color(0, 0, 0, 0)
@@ -468,6 +467,10 @@ public static class AppHost
             for (int i = satellites.Count - 1; i >= 0; i--)
                 if (satellites[i].IsDisposed) satellites.RemoveAt(i);
             for (int i = 0; i < satellites.Count; i++) satellites[i].Frame(hostFrame, ctx.Theme);
+
+            // 光标在所有窗口画完后统一落定：本帧没有控件登记才回到箭头，
+            // 避免悬停时每帧在箭头和手型之间来回切换导致闪烁。
+            platform?.ResetCursor();
 
             if (WheelTrace.Enabled)
                 WheelTrace.Log($"[draw] now={frameNow:F4} draw={tSubmit - tDraw}ms submit={tPresent - tSubmit}ms " +
