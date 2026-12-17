@@ -27,6 +27,15 @@ internal abstract class PlatformBackend
 
     public virtual void ConfigureHints() { }
 
+    public virtual void Activate(nint sdlWindow)
+    {
+        Sdl.SDL_ShowWindow(sdlWindow);
+        Sdl.SDL_RestoreWindow(sdlWindow);
+        Sdl.SDL_RaiseWindow(sdlWindow);
+    }
+
+    public virtual ITrayIcon? CreateTray(TrayIconOptions options) => null;
+
     // 整窗鼠标穿透。返回 false 时 Window 退回 SDL_SetWindowShape 的通用实现。
     public virtual bool SetClickThrough(nint sdlWindow, bool enabled) => false;
 

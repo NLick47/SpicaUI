@@ -74,6 +74,9 @@ C Spica.Runtime.Theme()
 C Spica.Runtime.ThemeScope(Spica.Runtime.UiContext, Spica.Runtime.Theme)
 C Spica.Runtime.ToastQueue()
 C Spica.Runtime.TransitionResult(System.Single, System.Boolean, System.Boolean, System.Boolean)
+C Spica.Runtime.TrayIconImage(System.Int32, System.Int32, System.ReadOnlyMemory<Spica.Abstractions.Color>)
+C Spica.Runtime.TrayIconOptions()
+C Spica.Runtime.TrayIconPainter(System.Object, System.IntPtr)
 C Spica.Runtime.Ui(Spica.Runtime.UiContext)
 C Spica.Runtime.UiContext(System.Int32, System.Int32, System.Int32, System.Int32)
 C Spica.Runtime.UiFrame(System.Object, System.IntPtr)
@@ -708,6 +711,18 @@ F Spica.Runtime.Toast.IsActive : System.Boolean
 F Spica.Runtime.Toast.Length : System.Int32
 F Spica.Runtime.Toast.Message : System.String
 F Spica.Runtime.Toast.ShownAt : System.Double
+F Spica.Runtime.TrayMenuEntry.Action : System.Action
+F Spica.Runtime.TrayMenuEntry.Checked : System.Boolean
+F Spica.Runtime.TrayMenuEntry.Default : System.Boolean
+F Spica.Runtime.TrayMenuEntry.Enabled : System.Boolean
+F Spica.Runtime.TrayMenuEntry.IsSeparator : System.Boolean
+F Spica.Runtime.TrayMenuEntry.Label : System.String
+F Spica.Runtime.TrayMenuEntry.Submenu : System.ReadOnlyMemory<Spica.Runtime.TrayMenuEntry>
+F Spica.Runtime.TrayNotificationKind.Error : Spica.Runtime.TrayNotificationKind
+F Spica.Runtime.TrayNotificationKind.Info : Spica.Runtime.TrayNotificationKind
+F Spica.Runtime.TrayNotificationKind.None : Spica.Runtime.TrayNotificationKind
+F Spica.Runtime.TrayNotificationKind.Warning : Spica.Runtime.TrayNotificationKind
+F Spica.Runtime.TrayNotificationKind.value__ : System.Int32
 F Spica.Runtime.UiContext.CaretBlinkAt : System.Double
 F Spica.Runtime.UiContext.CaretPos : System.Int32
 F Spica.Runtime.UiContext.ClicksBlocked : System.Boolean
@@ -1270,6 +1285,7 @@ M Spica.Hosting.InputState.Capture(in Spica.Runtime.InputSnapshot, System.Double
 M Spica.Hosting.InputState.Escape(System.String) -> System.String
 M Spica.Hosting.InputState.Unescape(System.String) -> System.String
 M Spica.Hosting.InputState.WriteTo(System.Text.StringBuilder, System.Int64, in Spica.Hosting.InputState, System.Boolean) -> System.Void
+M Spica.Hosting.SatelliteWindow.Activate() -> System.Void
 M Spica.Hosting.SatelliteWindow.Capture(System.String) -> System.Boolean
 M Spica.Hosting.SatelliteWindow.Dispose() -> System.Void
 M Spica.Hosting.SatelliteWindow.SetClickThrough(System.Boolean) -> System.Void
@@ -1283,6 +1299,7 @@ M Spica.Hosting.TimelinePlayer.Begin(System.Int64) -> System.Void
 M Spica.Hosting.TimelinePlayer.Exit(System.Int64) -> Spica.Hosting.TimelineEnd
 M Spica.Hosting.TimelinePlayer.Read(Spica.Runtime.InputSnapshot, System.Int64) -> System.Void
 M Spica.Hosting.TimelinePlayer.Time(System.Int64, System.Double) -> System.Double
+M Spica.Platform.IUiWindow.Activate() -> System.Void
 M Spica.Platform.IUiWindow.Delay(System.Int32) -> System.Void
 M Spica.Platform.IUiWindow.PumpEvents(Spica.Runtime.InputSnapshot) -> System.Void
 M Spica.Platform.IUiWindow.SetTitle(System.String) -> System.Void
@@ -1292,11 +1309,15 @@ M Spica.Platform.OffscreenWindow.Dispose() -> System.Void
 M Spica.Platform.OffscreenWindow.PumpEvents(Spica.Runtime.InputSnapshot) -> System.Void
 M Spica.Platform.OffscreenWindow.SetTitle(System.String) -> System.Void
 M Spica.Platform.OffscreenWindow.SyncTextInput(in Spica.Runtime.InputSnapshot, System.Boolean) -> System.Void
+M Spica.Platform.PlatformServices.CreateTrayIcon(Spica.Runtime.TrayIconOptions) -> Spica.Runtime.ITrayIcon
 M Spica.Platform.PlatformServices.Dispose() -> System.Void
+M Spica.Platform.PlatformServices.GetDisplayContentScale(System.Int32, System.Int32) -> System.Single
+M Spica.Platform.PlatformServices.GetDisplayUsableBounds(System.Int32, System.Int32) -> Spica.Abstractions.Rect
 M Spica.Platform.PlatformServices.ResetCursor() -> System.Void
 M Spica.Platform.PlatformServices.SetClipboardText(System.String) -> System.Void
 M Spica.Platform.PlatformServices.SetCursor(Spica.Runtime.CursorShape) -> System.Void
 M Spica.Platform.PlatformServices.TryGetClipboardText(out System.String) -> System.Boolean
+M Spica.Platform.Window.Activate() -> System.Void
 M Spica.Platform.Window.Delay(System.Int32) -> System.Void
 M Spica.Platform.Window.Dispose() -> System.Void
 M Spica.Platform.Window.PumpEvents(Spica.Runtime.InputSnapshot) -> System.Void
@@ -1455,6 +1476,13 @@ M Spica.Runtime.IStyleAtlas.Shadow(System.Single, System.Single, out System.Sing
 M Spica.Runtime.IStyleAtlas.ShadowSpread(System.Single) -> System.Single
 M Spica.Runtime.ITextShaper.Measure(System.ReadOnlySpan<System.Char>, in Spica.Runtime.TextShapeRequest) -> System.Single
 M Spica.Runtime.ITextShaper.Shape(System.ReadOnlySpan<System.Char>, in Spica.Runtime.TextShapeRequest, System.Span<Spica.Runtime.ShapedGlyph>) -> System.Int32
+M Spica.Runtime.ITrayIcon.HideNotification() -> System.Void
+M Spica.Runtime.ITrayIcon.SetContextMenuRequested(System.Action<System.Int32,System.Int32>) -> System.Void
+M Spica.Runtime.ITrayIcon.SetIcon(Spica.Runtime.TrayIconImage) -> System.Void
+M Spica.Runtime.ITrayIcon.SetIconPainter(Spica.Runtime.TrayIconPainter) -> System.Void
+M Spica.Runtime.ITrayIcon.SetMenuProvider(System.Func<System.Collections.Generic.IReadOnlyList<Spica.Runtime.TrayMenuEntry>>) -> System.Void
+M Spica.Runtime.ITrayIcon.SetToolTip(System.String) -> System.Void
+M Spica.Runtime.ITrayIcon.ShowNotification(System.String, System.String, Spica.Runtime.TrayNotificationKind) -> System.Void
 M Spica.Runtime.IWindowChrome.AddCaptionRegion(in Spica.Abstractions.Rect) -> System.Void
 M Spica.Runtime.IWindowChrome.AddInteractiveRegion(in Spica.Abstractions.Rect) -> System.Void
 M Spica.Runtime.IWindowChrome.AddSystemButtonRegion(Spica.Runtime.CaptionButtonKind, in Spica.Abstractions.Rect) -> System.Void
@@ -1744,6 +1772,12 @@ M Spica.Runtime.TransitionResult.op_Equality(Spica.Runtime.TransitionResult, Spi
 M Spica.Runtime.TransitionResult.op_Inequality(Spica.Runtime.TransitionResult, Spica.Runtime.TransitionResult) -> System.Boolean
 M Spica.Runtime.TransitionState.Snap(System.Boolean) -> System.Void
 M Spica.Runtime.Transitions.Transition(ref Spica.Runtime.Ui, ref Spica.Runtime.TransitionState, System.Boolean, System.Single, System.Single, Spica.Runtime.EaseKind, Spica.Runtime.EaseKind) -> Spica.Runtime.TransitionResult
+M Spica.Runtime.TrayIconPainter.BeginInvoke(System.Int32, System.AsyncCallback, System.Object) -> System.IAsyncResult
+M Spica.Runtime.TrayIconPainter.EndInvoke(System.IAsyncResult) -> Spica.Runtime.TrayIconImage
+M Spica.Runtime.TrayIconPainter.Invoke(System.Int32) -> Spica.Runtime.TrayIconImage
+M Spica.Runtime.TrayMenuEntry.Check(System.String, System.Boolean, System.Action, System.Boolean) -> Spica.Runtime.TrayMenuEntry
+M Spica.Runtime.TrayMenuEntry.Item(System.String, System.Action, System.Boolean, System.ReadOnlyMemory<Spica.Runtime.TrayMenuEntry>, System.Boolean) -> Spica.Runtime.TrayMenuEntry
+M Spica.Runtime.TrayMenuEntry.Separator() -> Spica.Runtime.TrayMenuEntry
 M Spica.Runtime.Ui.Anim(System.Double, System.Double) -> System.Single
 M Spica.Runtime.Ui.Anim(System.Double, System.Double, Spica.Runtime.EaseKind) -> System.Single
 M Spica.Runtime.Ui.Push(in Spica.Abstractions.Vertex) -> System.Void
@@ -2565,21 +2599,25 @@ P Spica.Platform.IUiWindow.DpiScale : System.Single
 P Spica.Platform.IUiWindow.LogicalHeight : System.Int32
 P Spica.Platform.IUiWindow.LogicalWidth : System.Int32
 P Spica.Platform.IUiWindow.Now : System.Double
+P Spica.Platform.IUiWindow.OnCloseRequested : System.Func<System.Boolean>
 P Spica.Platform.IUiWindow.PixelHeight : System.Int32
 P Spica.Platform.IUiWindow.PixelWidth : System.Int32
 P Spica.Platform.IUiWindow.RefreshRate : System.Single
 P Spica.Platform.IUiWindow.Renderer : System.IntPtr
 P Spica.Platform.IUiWindow.ShouldClose : System.Boolean
+P Spica.Platform.IUiWindow.Visible : System.Boolean
 P Spica.Platform.OffscreenWindow.DisplayScale : System.Single
 P Spica.Platform.OffscreenWindow.DpiScale : System.Single
 P Spica.Platform.OffscreenWindow.LogicalHeight : System.Int32
 P Spica.Platform.OffscreenWindow.LogicalWidth : System.Int32
 P Spica.Platform.OffscreenWindow.Now : System.Double
+P Spica.Platform.OffscreenWindow.OnCloseRequested : System.Func<System.Boolean>
 P Spica.Platform.OffscreenWindow.PixelHeight : System.Int32
 P Spica.Platform.OffscreenWindow.PixelWidth : System.Int32
 P Spica.Platform.OffscreenWindow.Renderer : System.IntPtr
 P Spica.Platform.OffscreenWindow.Rendering : Spica.Platform.HeadlessRendering
 P Spica.Platform.OffscreenWindow.ShouldClose : System.Boolean
+P Spica.Platform.OffscreenWindow.Visible : System.Boolean
 P Spica.Platform.PlatformServices.ColorScheme : Spica.Runtime.ColorScheme
 P Spica.Platform.PlatformServices.ReduceMotion : System.Boolean
 P Spica.Platform.Window.Chrome : Spica.Runtime.IWindowChrome
@@ -2589,6 +2627,7 @@ P Spica.Platform.Window.DpiScale : System.Single
 P Spica.Platform.Window.LogicalHeight : System.Int32
 P Spica.Platform.Window.LogicalWidth : System.Int32
 P Spica.Platform.Window.Now : System.Double
+P Spica.Platform.Window.OnCloseRequested : System.Func<System.Boolean>
 P Spica.Platform.Window.PixelHeight : System.Int32
 P Spica.Platform.Window.PixelWidth : System.Int32
 P Spica.Platform.Window.PointerInside : System.Boolean
@@ -2693,6 +2732,7 @@ P Spica.Runtime.FrameDiagnostics.Attribution : System.String
 P Spica.Runtime.FrameDiagnostics.GrowCounters : System.String
 P Spica.Runtime.ISystemAppearanceService.ColorScheme : Spica.Runtime.ColorScheme
 P Spica.Runtime.ISystemAppearanceService.ReduceMotion : System.Boolean
+P Spica.Runtime.ITrayIcon.Visible : System.Boolean
 P Spica.Runtime.IWindowChrome.Caps : Spica.Runtime.WindowChromeCapabilities
 P Spica.Runtime.IWindowChrome.IsMaximized : System.Boolean
 P Spica.Runtime.IWindowChrome.Options : Spica.Runtime.WindowChromeOptions
@@ -2820,6 +2860,15 @@ P Spica.Runtime.TransitionResult.Animating : System.Boolean
 P Spica.Runtime.TransitionResult.Open : System.Boolean
 P Spica.Runtime.TransitionResult.Value : System.Single
 P Spica.Runtime.TransitionResult.Visible : System.Boolean
+P Spica.Runtime.TrayIconImage.Height : System.Int32
+P Spica.Runtime.TrayIconImage.Pixels : System.ReadOnlyMemory<Spica.Abstractions.Color>
+P Spica.Runtime.TrayIconImage.Width : System.Int32
+P Spica.Runtime.TrayIconOptions.Activated : System.Action
+P Spica.Runtime.TrayIconOptions.ContextMenuRequested : System.Action<System.Int32,System.Int32>
+P Spica.Runtime.TrayIconOptions.Icon : System.Nullable<Spica.Runtime.TrayIconImage>
+P Spica.Runtime.TrayIconOptions.IconPainter : Spica.Runtime.TrayIconPainter
+P Spica.Runtime.TrayIconOptions.MenuProvider : System.Func<System.Collections.Generic.IReadOnlyList<Spica.Runtime.TrayMenuEntry>>
+P Spica.Runtime.TrayIconOptions.ToolTip : System.String
 P Spica.Runtime.Ui.Context : Spica.Runtime.UiContext
 P Spica.Runtime.Ui.Dt : System.Single
 P Spica.Runtime.Ui.Glyphs : Spica.Abstractions.GlyphTable
@@ -3217,6 +3266,7 @@ T Spica.Runtime.IPlatformServices
 T Spica.Runtime.IStyleAtlas
 T Spica.Runtime.ISystemAppearanceService
 T Spica.Runtime.ITextShaper
+T Spica.Runtime.ITrayIcon
 T Spica.Runtime.IWindowChrome
 T Spica.Runtime.InputEvent
 T Spica.Runtime.InputEventKind
@@ -3286,6 +3336,11 @@ T Spica.Runtime.TransformScope
 T Spica.Runtime.TransitionResult
 T Spica.Runtime.TransitionState
 T Spica.Runtime.Transitions
+T Spica.Runtime.TrayIconImage
+T Spica.Runtime.TrayIconOptions
+T Spica.Runtime.TrayIconPainter
+T Spica.Runtime.TrayMenuEntry
+T Spica.Runtime.TrayNotificationKind
 T Spica.Runtime.Ui
 T Spica.Runtime.UiContext
 T Spica.Runtime.UiFrame

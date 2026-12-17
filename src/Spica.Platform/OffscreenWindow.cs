@@ -32,6 +32,10 @@ public sealed unsafe class OffscreenWindow : IUiWindow
     public double Now => _frame / 60.0;
     public bool ShouldClose { get; set; }
 
+    public bool Visible { get; set; } = true;
+
+    public Func<bool>? OnCloseRequested { get; set; }
+
     public HeadlessRendering Rendering { get; init; } = HeadlessRendering.Offscreen;
 
     public OffscreenWindow(string title, int width, int height, int scale = 2)

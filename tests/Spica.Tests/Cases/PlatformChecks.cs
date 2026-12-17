@@ -172,6 +172,23 @@ internal static partial class Program
         ctx2.Platform.SetCursor(CursorShape.Hand);
         Check("null platform services are safe",
             !ctx2.Platform.TryGetClipboardText(out _) && !ctx2.SystemReduceMotion);
+
+        // ---- 托盘模型 ----
+        var icon = new TrayIconImage(2, 1, new Color[2]);
+        Check("tray icon image keeps pixels and size",
+            icon.Width == 2 && icon.Height == 1 && icon.Pixels.Length == 2);
+        bool threw = false;
+        try { _ = new TrayIconImage(2, 2, new Color[3]); }
+        catch (ArgumentException) { threw = true; }
+        Check("tray icon image rejects short pixel buffer", threw);
+        Action noop = () => { };
+        TrayMenuEntry item = TrayMenuEntry.Item("播放", noop, isDefault: true);
+        TrayMenuEntry check = TrayMenuEntry.Check("桌面歌词", true, noop);
+        TrayMenuEntry sep = TrayMenuEntry.Separator();
+        Check("tray menu factories fill their fields",
+            item.Label == "播放" && item.Enabled && item.Default && !item.Checked && item.Action == noop
+            && check.Checked && !check.IsSeparator
+            && sep.IsSeparator && !sep.Enabled);
     }
 
     private static void BackendCapsChecks()

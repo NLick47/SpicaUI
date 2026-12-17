@@ -324,9 +324,11 @@ public static class AppHost
         {
             if (input is null && benchFrames == 0)
             {
+                bool fast = window.Visible || AnySatelliteVisible(satellites);
+                double period = fast ? framePeriod : Math.Max(framePeriod, HiddenFramePeriod);
                 double wait = frameDue - window.Now;
                 if (wait > 0.0005) window.Delay((int)Math.Ceiling(wait * 1000.0));
-                frameDue += framePeriod;
+                frameDue += period;
                 // 慢帧后不追帧，避免连播
                 if (frameDue < window.Now) frameDue = window.Now;
             }
@@ -378,6 +380,7 @@ public static class AppHost
             // 输入源还没开始（等网络）：别空转。
             if (input is { Finished: false } && !contentReady) Thread.Sleep(4);
 
+            bool visibleBeforePump = window.Visible;
             window.PumpEvents(ctx.Input);
 
             // 回放覆盖本帧输入（在 InputSnapshot.BeginFrame 之后，否则 pressed 会被清掉）；
@@ -388,99 +391,111 @@ public static class AppHost
             app.Update(hostFrame);
             ctx.Theme = ThemeFor(app, scheme);
 
-            backend.BeginFrame(transparentWindow
-                ? new Color(0, 0, 0, 0)
-                : ctx.Theme.Palette.Background);
+            bool drawMain = window.Visible;
+            if (drawMain && !visibleBeforePump) frameDue = window.Now;
 
-            var ui = new Ui(ctx);
             long tDraw = frameWatch.ElapsedMilliseconds;
-            if (benchFrames > 0) benchWatch.Restart();
-            try
+            long tSubmit = tDraw;
+            long tPresent = tDraw;
+            double drawMs = 0;
+            double submitMs = 0;
+            int frameVertices = 0;
+            if (drawMain)
             {
-                app.Draw(ref ui);
-            }
-            catch (Exception ex)
-            {
-                SpicaHost.Report(ex);
-                ctx.ResetFrameContent();
-                DrawSafeFrame(ref ui);
-            }
-            long tSubmit = frameWatch.ElapsedMilliseconds;
-            double drawMs = benchFrames > 0 ? benchWatch.Elapsed.TotalMilliseconds : 0;
-            if (font is not null)
-            {
-                int tables = font.CreatedTables;
-                long baked = font.GlyphsBaked;
-                ctx.Diagnostics.FontTablesCreated = tables - fontTablesSeen;
-                ctx.Diagnostics.GlyphsBaked = (int)Math.Min(int.MaxValue, baked - glyphsBakedSeen);
-                fontTablesSeen = tables;
-                glyphsBakedSeen = baked;
-            }
+                backend.BeginFrame(transparentWindow
+                    ? new Color(0, 0, 0, 0)
+                    : ctx.Theme.Palette.Background);
 
-            if (benchFrames > 0) benchWatch.Restart();
-            renderer.Submit(ui);
-
-            // 帧末过渡叠在场景最上层；再次请求时把当前合成画面作为新的旧画面
-            if (transition is { Active: true })
-            {
-                transition.Draw(renderer, ctx.ViewportW, ctx.ViewportH, ctx.Theme.Palette.Accent, now);
-                if (!transition.Active)
+                var ui = new Ui(ctx);
+                if (benchFrames > 0) benchWatch.Restart();
+                try
                 {
-                    transition.Dispose();
-                    transition = null;
+                    app.Draw(ref ui);
                 }
-            }
-            if (app.TakeTransitionRequest() is { } request)
-            {
-                bool captured = ctx.AnimationsEnabled && !ctx.SystemReduceMotion
-                    && request.Capture(renderer.Backend, new Rect(0f, 0f, ctx.ViewportW, ctx.ViewportH),
-                        window.PixelWidth, window.PixelHeight, now);
-                if (captured)
+                catch (Exception ex)
                 {
-                    transition?.Dispose();
-                    transition = request;
+                    SpicaHost.Report(ex);
+                    ctx.ResetFrameContent();
+                    DrawSafeFrame(ref ui);
                 }
-                else
+                tSubmit = frameWatch.ElapsedMilliseconds;
+                drawMs = benchFrames > 0 ? benchWatch.Elapsed.TotalMilliseconds : 0;
+                if (font is not null)
                 {
-                    request.Dispose();
+                    int tables = font.CreatedTables;
+                    long baked = font.GlyphsBaked;
+                    ctx.Diagnostics.FontTablesCreated = tables - fontTablesSeen;
+                    ctx.Diagnostics.GlyphsBaked = (int)Math.Min(int.MaxValue, baked - glyphsBakedSeen);
+                    fontTablesSeen = tables;
+                    glyphsBakedSeen = baked;
                 }
-            }
-            if (transition is { Active: true })
-                ctx.RequestWakeAt(transition.EndAt);
 
-            // 透明窗口：帧末把四角之外按抗锯齿圆角裁掉，过渡层也在裁切之前画完
-            if (transparentWindow && options.WindowCornerRadius > 0f)
-                backend.ApplyRoundedWindowMask(ctx.ViewportW, ctx.ViewportH, options.WindowCornerRadius);
+                if (benchFrames > 0) benchWatch.Restart();
+                renderer.Submit(ui);
+                frameVertices = ui.VertexCount;
 
-            long tPresent = frameWatch.ElapsedMilliseconds;
-            double submitMs = benchFrames > 0 ? benchWatch.Elapsed.TotalMilliseconds : 0;
-
-            // 时间线到点截图：动作脚本的 shot: 和录制带子的最后一帧都走这里，
-            // 截完直接收工（和 SPICA_SHOT 一样是"拍一张就走"）。
-            if (input?.Exit(frame) == TimelineEnd.Shot && input.ShotPath is { } timedShot)
-            {
-                SaveShot(renderer, window, timedShot);
-                backend.EndFrame();
-                break;
-            }
-
-            if (shotPath is not null && input is null)
-            {
-                bool ready = app.ShotReady;
-                if (ready && readyFrame < 0) readyFrame = frame;
-                if ((readyFrame >= 0 && frame >= readyFrame + options.ShotSettleFrames)
-                    || Environment.TickCount64 - shotStart > 30_000)
+                // 主题切换的扫描过渡叠在场景最上层；再次切换时把当前合成画面作为新的旧画面
+                if (transition is { Active: true })
                 {
-                    SaveShot(renderer, window, shotPath);
+                    transition.Draw(renderer, ctx.ViewportW, ctx.ViewportH, ctx.Theme.Palette.Accent, now);
+                    if (!transition.Active)
+                    {
+                        transition.Dispose();
+                        transition = null;
+                    }
+                }
+                if (app.TakeTransitionRequest() is { } request)
+                {
+                    bool captured = ctx.AnimationsEnabled && !ctx.SystemReduceMotion
+                        && request.Capture(renderer.Backend, new Rect(0f, 0f, ctx.ViewportW, ctx.ViewportH),
+                            window.PixelWidth, window.PixelHeight, now);
+                    if (captured)
+                    {
+                        transition?.Dispose();
+                        transition = request;
+                    }
+                    else
+                    {
+                        request.Dispose();
+                    }
+                }
+                if (transition is { Active: true })
+                    ctx.RequestWakeAt(transition.EndAt);
+
+                // 透明窗口：帧末把四角之外按抗锯齿圆角裁掉，过渡层也在裁切之前画完
+                if (transparentWindow && options.WindowCornerRadius > 0f)
+                    backend.ApplyRoundedWindowMask(ctx.ViewportW, ctx.ViewportH, options.WindowCornerRadius);
+
+                tPresent = frameWatch.ElapsedMilliseconds;
+                submitMs = benchFrames > 0 ? benchWatch.Elapsed.TotalMilliseconds : 0;
+
+                // 时间线到点截图：动作脚本的 shot: 和录制带子的最后一帧都走这里，
+                // 截完直接收工（和 SPICA_SHOT 一样是"拍一张就走"）。
+                if (input?.Exit(frame) == TimelineEnd.Shot && input.ShotPath is { } timedShot)
+                {
+                    SaveShot(renderer, window, timedShot);
                     backend.EndFrame();
                     break;
                 }
-                // 离屏模式没有事件可等，等网络时别空转。
-                if (headless) Thread.Sleep(4);
-            }
 
-            // 每帧都要提交到屏幕：真实窗口靠这一步出画面。
-            backend.EndFrame();
+                if (shotPath is not null && input is null)
+                {
+                    bool ready = app.ShotReady;
+                    if (ready && readyFrame < 0) readyFrame = frame;
+                    if ((readyFrame >= 0 && frame >= readyFrame + options.ShotSettleFrames)
+                        || Environment.TickCount64 - shotStart > 30_000)
+                    {
+                        SaveShot(renderer, window, shotPath);
+                        backend.EndFrame();
+                        break;
+                    }
+                    // 离屏模式没有事件可等，等网络时别空转。
+                    if (headless) Thread.Sleep(4);
+                }
+
+                // 每帧都要提交到屏幕：真实窗口靠这一步出画面。
+                backend.EndFrame();
+            }
 
             // 附属窗口在主窗口之后画：事件队列已经被主窗口抽干，这里只是把输入绑到各自的窗口上
             for (int i = satellites.Count - 1; i >= 0; i--)
@@ -496,7 +511,7 @@ public static class AppHost
                                $"present={frameWatch.ElapsedMilliseconds - tPresent}ms");
 
             frame++;
-            window.SyncTextInput(ctx.Input, ctx.HasFocus);
+            window.SyncTextInput(ctx.Input, drawMain && ctx.HasFocus);
 
             // 基准：等内容就绪后先空跑一段（预热字形/图集/布局缓存），再连续采 N 帧。
             if (benchFrames > 0 && benchDraw is not null && benchSubmit is not null)
@@ -528,7 +543,7 @@ public static class AppHost
                 int ms = (int)frameWatch.ElapsedMilliseconds;
                 totalFrameMs += ms;
                 if (ms > worstFrameMs) worstFrameMs = ms;
-                if (ui.VertexCount > maxVerts) maxVerts = ui.VertexCount;
+                if (frameVertices > maxVerts) maxVerts = frameVertices;
                 if (ms > 50)
                 {
                     slowFrames++;
@@ -565,6 +580,16 @@ public static class AppHost
 
     private static Theme ThemeFor(IHostedApp app, ColorScheme scheme)
         => scheme == ColorScheme.Light ? app.LightTheme : app.DarkTheme;
+
+    // 主窗口隐藏到托盘且没有附属窗口时降低刷新频率，逻辑照常更新但不绘制主窗口。
+    private const double HiddenFramePeriod = 1.0 / 30.0;
+
+    private static bool AnySatelliteVisible(List<SatelliteWindow> satellites)
+    {
+        for (int i = 0; i < satellites.Count; i++)
+            if (!satellites[i].IsDisposed && satellites[i].Visible) return true;
+        return false;
+    }
 
     // 框架自己绘制的字：控件符号、恢复模式提示。应用的源码里扫不到这些
     private const string FrameworkGlyphs = "⋮✓›…界面恢复模式：资源或控件绘制失败，已阻止进程退出。";

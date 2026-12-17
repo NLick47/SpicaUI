@@ -8,6 +8,8 @@ namespace Spica.Platform;
 internal sealed unsafe class WindowsPlatformBackend : PlatformBackend
 {
     private const uint SpiGetClientAreaAnimation = 0x1042;
+    private const int SwShowNormal = 1;
+    private const int SwRestore = 9;
 
     private const int GwlExStyle = -20;
     private const long WsExTransparent = 0x00000020L;
@@ -16,6 +18,15 @@ internal sealed unsafe class WindowsPlatformBackend : PlatformBackend
 
     [DllImport("user32.dll")]
     private static extern bool SystemParametersInfoW(uint action, uint param, int* value, uint winIni);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(nint hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(nint hwnd, int command);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(nint hwnd);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     private static extern nint GetWindowLongPtrW(nint hwnd, int index);
@@ -67,6 +78,19 @@ internal sealed unsafe class WindowsPlatformBackend : PlatformBackend
         return props != 0 ? Sdl.SDL_GetPointerProperty(props, "SDL.window.win32.hwnd", 0) : 0;
     }
 
+    public override void Activate(nint sdlWindow)
+    {
+        nint hwnd = HwndOf(sdlWindow);
+        if (hwnd == 0)
+        {
+            base.Activate(sdlWindow);
+            return;
+        }
+        // SDL_ShowWindow 只负责显示；最小化过的窗口要 SW_RESTORE，再从托盘点击时抢回前台
+        ShowWindow(hwnd, IsIconic(hwnd) ? SwRestore : SwShowNormal);
+        SetForegroundWindow(hwnd);
+    }
+
     public override bool SetClickThrough(nint sdlWindow, bool enabled)
     {
         nint hwnd = HwndOf(sdlWindow);
@@ -81,4 +105,6 @@ internal sealed unsafe class WindowsPlatformBackend : PlatformBackend
             SetLayeredWindowAttributes(hwnd, 0, 255, LwaAlpha);
         return true;
     }
+
+    public override ITrayIcon? CreateTray(TrayIconOptions options) => WindowsTrayIcon.TryCreate(options);
 }

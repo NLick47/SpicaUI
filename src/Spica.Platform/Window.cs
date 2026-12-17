@@ -253,9 +253,19 @@ public sealed unsafe class Window : IUiWindow
         get => (Sdl.SDL_GetWindowFlags(_window) & Sdl.WindowHidden) == 0;
         set
         {
+            if (_disposed || _window == 0) return;
             if (value) Sdl.SDL_ShowWindow(_window);
             else Sdl.SDL_HideWindow(_window);
         }
+    }
+
+    public Func<bool>? OnCloseRequested { get; set; }
+
+    public void Activate()
+    {
+        if (_disposed || _window == 0) return;
+        Sdl.SDL_ShowWindow(_window);
+        _backend.Activate(_window);
     }
 
     public void SetAlwaysOnTop(bool onTop) => Sdl.SDL_SetWindowAlwaysOnTop(_window, onTop);
@@ -387,6 +397,12 @@ public sealed unsafe class Window : IUiWindow
         switch ((int)ev->Type)
         {
             case Sdl.EventWindowCloseRequested:
+                if (OnCloseRequested is { } onClose && onClose())
+                {
+                    // SDL 发关闭请求的同一次事件抽取里可能已经先发了 SDL_EVENT_QUIT 并置上 ShouldClose
+                    ShouldClose = false;
+                    break;
+                }
                 ShouldClose = true;
                 break;
 

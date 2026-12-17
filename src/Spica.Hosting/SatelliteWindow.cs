@@ -56,6 +56,7 @@ public sealed class SatelliteWindow : IDisposable
     private long _lastGlyphEvict;
     private bool _visible;
     private bool _shown;
+    private bool _activateOnShow;
     private bool _disposed;
 
     public UiContext Context { get; }
@@ -75,6 +76,7 @@ public sealed class SatelliteWindow : IDisposable
             _shown = false;
             if (!value)
             {
+                _activateOnShow = false;
                 if (_native is not null) _native.Visible = false;
                 // 隐藏期间收不到释放：不清掉，重新显示后会一直按着
                 var input = Context.Input;
@@ -162,6 +164,14 @@ public sealed class SatelliteWindow : IDisposable
 
     public void SetPosition(int x, int y) => _native?.SetPosition(x, y);
 
+    /// <summary>把附属窗口激活到前台；还没显示时会等到第一帧画完再激活。</summary>
+    public void Activate()
+    {
+        if (_native is null) return;
+        if (_visible && _shown) _native.Activate();
+        else _activateOnShow = true;
+    }
+
     public Rect UsableBounds => _native?.UsableBounds ?? default;
 
     public void SetHitTest(Func<int, int, WindowHit>? test) => _native?.SetHitTest(test);
@@ -222,11 +232,16 @@ public sealed class SatelliteWindow : IDisposable
         _renderer.Submit(ui);
         _backend.EndFrame();
 
-        // 第一帧画完再显示，窗口不会先闪一下空白
-        if (!_shown && _native is not null)
+        // 第一帧画完再显示，窗口不会先闪一下空白；绘制期间被隐藏时不能又显示出来
+        if (_visible && !_shown && _native is not null)
         {
             _native.Visible = true;
             _shown = true;
+            if (_activateOnShow)
+            {
+                _activateOnShow = false;
+                _native.Activate();
+            }
         }
     }
 

@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 
+using Spica.Abstractions;
 using Spica.Runtime;
 using Spica.Native.Sdl;
 namespace Spica.Platform;
@@ -54,6 +55,29 @@ public sealed unsafe class PlatformServices : IPlatformServices, IDisposable
     };
 
     public bool ReduceMotion => PlatformBackends.Current.ReduceMotion;
+
+    public ITrayIcon? CreateTrayIcon(TrayIconOptions options)
+        => PlatformBackends.Current.CreateTray(options);
+
+    /// <summary>包含指定屏幕点的显示器可用区域（去掉任务栏/程序坞），与窗口坐标同一坐标系。</summary>
+    public Rect GetDisplayUsableBounds(int screenX, int screenY)
+    {
+        var point = new Sdl.Point { X = screenX, Y = screenY };
+        uint display = Sdl.SDL_GetDisplayForPoint(&point);
+        var rect = new Sdl.Rect();
+        if (display == 0 || !Sdl.SDL_GetDisplayUsableBounds(display, &rect)) return default;
+        return new Rect(rect.X, rect.Y, rect.W, rect.H);
+    }
+
+    /// <summary>包含指定屏幕点的显示器的内容缩放；查询失败返回 0。</summary>
+    public float GetDisplayContentScale(int screenX, int screenY)
+    {
+        var point = new Sdl.Point { X = screenX, Y = screenY };
+        uint display = Sdl.SDL_GetDisplayForPoint(&point);
+        if (display == 0) return 0f;
+        float scale = Sdl.SDL_GetDisplayContentScale(display);
+        return scale > 0f ? scale : 1f;
+    }
 
     public bool TryGetClipboardText(out string text)
     {

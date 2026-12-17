@@ -20,6 +20,15 @@ public interface IUiWindow : IDisposable
     double Now { get; }
     bool ShouldClose { get; set; }
 
+    /// <summary>窗口当前是否可见。隐藏后宿主停止绘制主窗口，但继续处理事件和更新应用状态。</summary>
+    bool Visible { get; set; }
+
+    /// <summary>窗口关闭请求（标题栏关闭按钮、Alt+F4 等）。返回 true 表示由应用接管，窗口不关闭。</summary>
+    Func<bool>? OnCloseRequested { get; set; }
+
+    /// <summary>显示窗口并尝试激活到前台（托盘恢复窗口用）。</summary>
+    void Activate() { }
+
     IWindowChrome Chrome => NullWindowChrome.Instance;
 
     void PumpEvents(InputSnapshot input);

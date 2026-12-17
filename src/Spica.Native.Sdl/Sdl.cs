@@ -177,6 +177,9 @@ internal static unsafe class Sdl
     internal static extern uint SDL_GetDisplayForWindow(nint window);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern uint SDL_GetDisplayForPoint(Point* point);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern DisplayMode* SDL_GetCurrentDisplayMode(uint displayId);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -324,6 +327,9 @@ internal static unsafe class Sdl
     internal static extern void SDL_RestoreWindow(nint window);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void SDL_RaiseWindow(nint window);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern bool SDL_PushEvent(Event* ev);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -379,5 +385,11 @@ internal static unsafe class Sdl
     internal struct Rect
     {
         public int X, Y, W, H;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Point
+    {
+        public int X, Y;
     }
 }
