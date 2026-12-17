@@ -1,0 +1,139 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace Spica.Platform;
+
+// macOS 托盘与窗口辅助共用的 Objective-C 运行时绑定。
+// 只放最小集合：对象消息发送按签名拆开，避免结构体参数在 arm64 / x86_64 上走错寄存器。
+internal static unsafe class MacObjC
+{
+    public const string Lib = "/usr/lib/libobjc.A.dylib";
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct NSPoint
+    {
+        public double X;
+        public double Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct NSSize
+    {
+        public double W;
+        public double H;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct NSRect
+    {
+        public double X;
+        public double Y;
+        public double W;
+        public double H;
+    }
+
+    [DllImport(Lib)]
+    public static extern nint sel_registerName([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+
+    [DllImport(Lib)]
+    public static extern nint objc_getClass([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+
+    [DllImport(Lib)]
+    public static extern nint objc_allocateClassPair(nint superclass,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string name, nuint extraBytes);
+
+    [DllImport(Lib)]
+    public static extern void objc_registerClassPair(nint cls);
+
+    [DllImport(Lib)]
+    public static extern bool class_addMethod(nint cls, nint name, nint imp,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string types);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern nint Msg(nint self, nint sel);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern nint MsgNintArg(nint self, nint sel, nint arg);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern nint MsgDoubleArg(nint self, nint sel, double arg);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern nint MsgSizeArg(nint self, nint sel, NSSize arg);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern nint MsgNintRet(nint self, nint sel);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern nint MsgUtf8Arg(nint self, nint sel,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string arg);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern nint MsgDataBytes(nint self, nint sel, byte* bytes, nuint length);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern nint MsgMenuTitle(nint self, nint sel, nint title, nint action, nint keyEquivalent);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern void MsgVoid(nint self, nint sel, nint arg);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern void MsgVoid0(nint self, nint sel);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern void MsgVoidBool(nint self, nint sel, [MarshalAs(UnmanagedType.I1)] bool arg);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern void MsgVoidSize(nint self, nint sel, NSSize arg);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern NSRect MsgRect(nint self, nint sel);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern NSRect MsgRectRectView(nint self, nint sel, NSRect arg, nint view);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern NSPoint MsgPoint(nint self, nint sel);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern ulong MsgUlong(nint self, nint sel);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    public static extern ulong MsgUlongArg(nint self, nint sel, ulong arg);
+
+    public static nint Sel(string name) => sel_registerName(name);
+
+    public static nint SharedApplication()
+        => Msg(objc_getClass("NSApplication"), Sel("sharedApplication"));
+
+    // 调用方负责 PopPool；期间创建的 autorelease 对象在 Pop 时释放。
+    public static nint PushPool()
+        => Msg(Msg(objc_getClass("NSAutoreleasePool"), Sel("alloc")), Sel("init"));
+
+    public static void PopPool(nint pool)
+    {
+        if (pool != 0) MsgVoid0(pool, Sel("drain"));
+    }
+
+    public static nint NewNSString(string text)
+        => MsgUtf8Arg(Msg(objc_getClass("NSString"), Sel("alloc")), Sel("initWithUTF8String:"), text);
+
+    public static nint Utf8String(string text)
+        => MsgUtf8Arg(objc_getClass("NSString"), Sel("stringWithUTF8String:"), text);
+
+    public static void Release(nint obj)
+    {
+        if (obj != 0) MsgVoid0(obj, Sel("release"));
+    }
+}
+
+internal static class MacApplication
+{
+    public static void Activate()
+    {
+        nint app = MacObjC.SharedApplication();
+        if (app == 0) return;
+        // activateIgnoringOtherApps: 在新系统上被标记弃用，但仍是把应用带到前台最直接的方式
+        MacObjC.MsgVoidBool(app, MacObjC.Sel("activateIgnoringOtherApps:"), true);
+    }
+}
