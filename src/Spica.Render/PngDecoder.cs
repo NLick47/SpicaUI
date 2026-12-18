@@ -198,9 +198,12 @@ internal static class PngDecoder
         Span<byte> crc = stackalloc byte[4];
         if (!ReadExact(fs, crc)) return false;
 
+        if (width <= 0 || height <= 0) return false;
+        if (width > ImageDecoder.MaxDimension || height > ImageDecoder.MaxDimension
+            || (long)width * height > ImageDecoder.MaxPixels)
+            throw new ImageTooLargeException("PNG image too large");
         if (bitDepth != 8 || colorType != 6 || compression != 0 || filter != 0 || interlace != 0)
             throw new InvalidDataException("Unsupported PNG (need 8-bit RGBA, non-interlaced)");
-        if (width <= 0 || height <= 0) return false;
         return true;
     }
 

@@ -19,6 +19,7 @@ public sealed unsafe class OffscreenWindow : IUiWindow
     private nint _renderer;
     private nint _target;
     private long _frame;
+    private readonly float _logicalScale = 1f;
     private bool _disposed;
 
     public nint Renderer => _renderer;
@@ -47,6 +48,7 @@ public sealed unsafe class OffscreenWindow : IUiWindow
     public OffscreenWindow(string title, int width, int height, float scale)
     {
         if (scale < 1f) scale = 1f;
+        _logicalScale = scale;
         LogicalWidth = Math.Max(1, width);
         LogicalHeight = Math.Max(1, height);
         PixelWidth = Math.Max(1, (int)MathF.Round(LogicalWidth * scale));
@@ -97,9 +99,8 @@ public sealed unsafe class OffscreenWindow : IUiWindow
         height = Math.Max(1, height);
         if (width == LogicalWidth && height == LogicalHeight) return;
 
-        float scale = LogicalWidth > 0 ? (float)PixelWidth / LogicalWidth : 1f;
-        int pixelW = Math.Max(1, (int)MathF.Round(width * scale));
-        int pixelH = Math.Max(1, (int)MathF.Round(height * scale));
+        int pixelW = Math.Max(1, (int)MathF.Round(width * _logicalScale));
+        int pixelH = Math.Max(1, (int)MathF.Round(height * _logicalScale));
         nint target = Sdl.SDL_CreateTexture(_renderer, Sdl.PixelFormatRGBA8888, Sdl.TextureAccessTarget, pixelW, pixelH);
         if (target == 0) return;
         if (!Sdl.SDL_SetRenderTarget(_renderer, target))

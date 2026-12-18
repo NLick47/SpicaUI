@@ -31,6 +31,8 @@ internal static class JpegDecoder
     internal static bool TryDecode(string path, in DecodeSpec spec, DecodeToken token, out DecodedImage result)
     {
         result = default;
+        if (new FileInfo(path).Length > ImageDecoder.MaxFileBytes)
+            throw new InvalidDataException("JPEG file too large");
         byte[] data = File.ReadAllBytes(path);
         if (token.Cancelled) return false;
 
@@ -381,7 +383,9 @@ internal static class JpegDecoder
         if (width <= 0 || height <= 0) throw new InvalidDataException("Invalid JPEG dimensions");
         if (count < 1 || count > 4) throw new InvalidDataException("Unsupported JPEG component count");
         if (start + 6 + count * 3 > end) throw new InvalidDataException("Truncated JPEG frame components");
-        if ((long)width * height > 64_000_000L) throw new InvalidDataException("JPEG image too large");
+        if (width > ImageDecoder.MaxDimension || height > ImageDecoder.MaxDimension
+            || (long)width * height > ImageDecoder.MaxPixels)
+            throw new ImageTooLargeException("JPEG image too large");
 
         var frame = new Frame { Width = width, Height = height, Comps = new Component[count] };
         int maxH = 1, maxV = 1;

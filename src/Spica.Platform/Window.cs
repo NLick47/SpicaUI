@@ -244,6 +244,7 @@ public sealed unsafe class Window : IUiWindow
         if (_disposed || _window == 0) return;
         width = Math.Max(1, width);
         height = Math.Max(1, height);
+        if (width == LogicalWidth && height == LogicalHeight) return;
         if (_backend.UsesPixelWindowCoordinates && !_lowDpi)
         {
             float scale = DisplayScale > 0f ? DisplayScale : 1f;

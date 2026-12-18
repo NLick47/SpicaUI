@@ -273,6 +273,9 @@ public sealed class ImageStore : IDisposable
     {
         if (_disposed || string.IsNullOrEmpty(key) || string.IsNullOrEmpty(path) || width <= 0 || height <= 0)
             return default;
+        if (width > ImageDecoder.MaxDimension || height > ImageDecoder.MaxDimension
+            || (long)width * height > ImageDecoder.MaxPixels)
+            return default;
 
         if (_byKey.TryGetValue(key, out int existing))
         {

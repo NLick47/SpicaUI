@@ -5,8 +5,17 @@ using StbImageSharp;
 
 namespace Spica.Render;
 
+internal sealed class ImageTooLargeException : Exception
+{
+    public ImageTooLargeException(string message) : base(message) { }
+}
+
 internal static class ImageDecoder
 {
+    internal const int MaxPixels = 16_000_000;
+    internal const int MaxDimension = 8192;
+    internal const long MaxFileBytes = 16 * 1024 * 1024;
+
     internal static bool TryDecode(string path, in DecodeSpec spec, DecodeToken token, out DecodedImage result)
     {
         result = default;
@@ -27,7 +36,7 @@ internal static class ImageDecoder
             {
                 decoded = PngDecoder.TryDecode(path, in spec, token, out result);
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
+            catch (Exception ex) when (ex is not OutOfMemoryException and not ImageTooLargeException)
             {
                 decoded = false;
                 result = default;
@@ -43,7 +52,7 @@ internal static class ImageDecoder
             {
                 decoded = JpegDecoder.TryDecode(path, in spec, token, out result);
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
+            catch (Exception ex) when (ex is not OutOfMemoryException and not ImageTooLargeException)
             {
                 decoded = false;
                 result = default;
@@ -63,6 +72,8 @@ internal static class ImageDecoder
     {
         result = default;
         if (token.Cancelled) return false;
+        if (new FileInfo(path).Length > MaxFileBytes)
+            throw new InvalidDataException("Image file too large");
         byte[] data = File.ReadAllBytes(path);
         ImageResult image;
         try
@@ -76,6 +87,9 @@ internal static class ImageDecoder
         if (token.Cancelled) return false;
         if (image.Width <= 0 || image.Height <= 0)
             throw new InvalidDataException("Invalid image dimensions");
+        if (image.Width > MaxDimension || image.Height > MaxDimension
+            || (long)image.Width * image.Height > MaxPixels)
+            throw new InvalidDataException("Image dimensions too large");
         int needed = image.Width * image.Height * 4;
         if (image.Data is null || image.Data.Length < needed)
             throw new InvalidDataException("Invalid image data");
