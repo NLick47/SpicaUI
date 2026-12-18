@@ -389,6 +389,129 @@ internal static partial class Program
         Check("nested fallback glyph is drawn", nestedQuads.Count == 1, nestedQuads.Count.ToString());
     }
 
+    private static void FontMetricsChecks()
+    {
+        Console.WriteLine("[Font/metrics separated from atlas]");
+        float size = Theme.Default.Metrics.FontSize;
+        var table = new GlyphTable(0x10000, 16, 12, size);
+        table.MetricResolver = (int cp, out float advance) =>
+        {
+            if (cp == '伤' || cp == '感')
+            {
+                advance = 12f;
+                return true;
+            }
+            advance = 0f;
+            return false;
+        };
+
+        Check("metrics resolve before any bitmap exists",
+            MathF.Abs(table.Measure("伤感".AsSpan()) - 24f) < 0.01f,
+            table.Measure("伤感".AsSpan()).ToString("F2"));
+
+        table.MarkPending('伤');
+        Check("pending bitmap keeps measured width",
+            MathF.Abs(table.Measure("伤感".AsSpan()) - 24f) < 0.01f,
+            table.Measure("伤感".AsSpan()).ToString("F2"));
+
+        table.ClearBitmap('伤');
+        Check("bitmap eviction keeps measured width",
+            MathF.Abs(table.Measure("伤感".AsSpan()) - 24f) < 0.01f,
+            table.Measure("伤感".AsSpan()).ToString("F2"));
+
+        Check("missing glyph keeps placeholder advance",
+            MathF.Abs(table.ResolveAdvance('缺') - size * 0.5f) < 0.01f,
+            table.ResolveAdvance('缺').ToString("F2"));
+
+        var primary = new GlyphTable(0x10000, 16, 12, size);
+        primary.MetricResolver = (int cp, out float advance) =>
+        {
+            advance = 0f;
+            return false;
+        };
+        var fallback = new GlyphTable(0x10000, 16, 12, size);
+        fallback.MetricResolver = (int cp, out float advance) =>
+        {
+            if (cp == '文')
+            {
+                advance = 12f;
+                return true;
+            }
+            advance = 0f;
+            return false;
+        };
+        primary.AddFallback(fallback);
+
+        Check("fallback owns metric before bitmap is baked",
+            ReferenceEquals(primary.ResolveFor('文'), fallback));
+        Check("fallback width available before bitmap",
+            MathF.Abs(primary.Measure("文".AsSpan()) - 12f) < 0.01f,
+            primary.Measure("文".AsSpan()).ToString("F2"));
+
+        fallback.MarkPending('文');
+        Check("pending fallback still owns metric",
+            ReferenceEquals(primary.ResolveFor('文'), fallback)
+            && MathF.Abs(primary.Measure("文".AsSpan()) - 12f) < 0.01f,
+            primary.Measure("文".AsSpan()).ToString("F2"));
+
+        int bakes = 0;
+        fallback.OnDemandBaker = cp =>
+        {
+            if (cp != '文') return false;
+            bakes++;
+            fallback.Set(cp, new Glyph
+            {
+                Advance = 12f, Width = 6, Height = 10, BearingX = 1f, BearingY = 10f,
+                Atlas = new AtlasRect(0, 0, 6, 10, 512, 512),
+            });
+            return true;
+        };
+        Check("pending glyph defers rebake until eviction released",
+            !fallback.TryGetBaked('文') && bakes == 0, $"bakes={bakes}");
+        fallback.ClearBitmap('文');
+        Check("released pending glyph rebakes on demand",
+            fallback.TryGetBaked('文') && fallback.Get('文').IsBaked && bakes == 1, $"bakes={bakes}");
+
+        var cachedCtx = new UiContext { Glyphs = table };
+        cachedCtx.BeginFrame(0, 400f, 300f);
+        var cachedUi = new Ui(cachedCtx);
+        float before = cachedUi.MeasureText("伤感".AsSpan());
+        table.MarkPending('感');
+        float pending = cachedUi.MeasureText("伤感".AsSpan());
+        table.ClearBitmap('感');
+        float evicted = cachedUi.MeasureText("伤感".AsSpan());
+        Check("measure cache stays valid across pending/evict",
+            MathF.Abs(before - 24f) < 0.01f && MathF.Abs(pending - before) < 0.01f
+            && MathF.Abs(evicted - before) < 0.01f, $"{before}/{pending}/{evicted}");
+
+        var drawFont = new GlyphTable(0x10000, 16, 12, size);
+        drawFont.Set('A', new Glyph
+        {
+            Advance = 10f, Width = 6, Height = 10, BearingX = 1f, BearingY = 10f,
+            Atlas = new AtlasRect(0, 0, 6, 10, 512, 512),
+        });
+        drawFont.MetricResolver = (int cp, out float advance) =>
+        {
+            if (cp == 'B')
+            {
+                advance = 10f;
+                return true;
+            }
+            advance = 0f;
+            return false;
+        };
+        drawFont.ResolveFor('B');
+        drawFont.MarkPending('B');
+        var drawCtx = new UiContext { Glyphs = drawFont };
+        drawCtx.BeginFrame(0, 400f, 300f);
+        var drawUi = new Ui(drawCtx);
+        drawUi.Text("AB".AsSpan(), new Rect(100f, 50f, 300f, 100f), new TextStyle { Color = Color.White });
+        var quads = GeometryChecks.Quads(drawUi);
+        Check("pending glyph advances layout without drawing",
+            quads.Count == 1 && MathF.Abs(drawUi.MeasureText("AB".AsSpan()) - 20f) < 0.01f,
+            $"quads={quads.Count} width={drawUi.MeasureText("AB".AsSpan()):F2}");
+    }
+
     private static void TextLayerChecks()
     {
         Console.WriteLine("[TextLayer]");

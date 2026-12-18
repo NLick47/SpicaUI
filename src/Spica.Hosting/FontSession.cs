@@ -159,8 +159,18 @@ public sealed class FontSession : IDisposable
     internal int EvictOnDemand(int max)
     {
         int total = Primary.EvictDemand(max);
-        if (Bakery is not null && total < max) total += Bakery.EvictDemand(max - total);
-        if (Bold is not null && total < max) total += Bold.EvictDemand(max - total);
+        if (Bakery is not null)
+        {
+            int budget = total < max ? max - total : 0;
+            if (budget > 0) total += Bakery.EvictDemand(budget);
+            else Bakery.ReleasePending();
+        }
+        if (Bold is not null)
+        {
+            int budget = total < max ? max - total : 0;
+            if (budget > 0) total += Bold.EvictDemand(budget);
+            else Bold.ReleasePending();
+        }
         Primary.ClearEvictRequest();
         Bakery?.ClearEvictRequest();
         Bold?.ClearEvictRequest();

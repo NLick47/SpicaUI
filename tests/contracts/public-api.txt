@@ -6,6 +6,7 @@ C Spica.Abstractions.Color(System.Byte, System.Byte, System.Byte, System.Byte)
 C Spica.Abstractions.ColumnSpec(System.Single, System.Single)
 C Spica.Abstractions.FontSet(Spica.Abstractions.GlyphTable[])
 C Spica.Abstractions.GlyphTable(System.Int32, System.Int32, System.Int32, System.Single, System.Int32, System.Boolean)
+C Spica.Abstractions.GlyphTable+GlyphMetricResolver(System.Object, System.IntPtr)
 C Spica.Abstractions.Gradient(Spica.Abstractions.Color, Spica.Abstractions.Color, System.Single, System.Single)
 C Spica.Abstractions.GradientStop(System.Single, in Spica.Abstractions.Color)
 C Spica.Abstractions.GridLayout(in Spica.Abstractions.Rect, System.Int32, System.Single, System.Single)
@@ -78,7 +79,8 @@ C Spica.Runtime.TrayIconImage(System.Int32, System.Int32, System.ReadOnlyMemory<
 C Spica.Runtime.TrayIconOptions()
 C Spica.Runtime.TrayIconPainter(System.Object, System.IntPtr)
 C Spica.Runtime.TrayStatusBarOptions()
-C Spica.Runtime.TrayStatusBarState(System.String, Spica.Abstractions.Color, System.Boolean, System.Boolean, System.Boolean)
+C Spica.Runtime.TrayStatusBarState(System.String, Spica.Abstractions.Color, System.Boolean, System.Boolean, System.Boolean, System.ReadOnlyMemory<Spica.Runtime.TrayTextSpan>)
+C Spica.Runtime.TrayTextSpan(System.Int32, System.Int32, Spica.Abstractions.Color)
 C Spica.Runtime.Ui(Spica.Runtime.UiContext)
 C Spica.Runtime.UiContext(System.Int32, System.Int32, System.Int32, System.Int32)
 C Spica.Runtime.UiFrame(System.Object, System.IntPtr)
@@ -128,9 +130,16 @@ F Spica.Abstractions.Glyph.BearingX : System.Single
 F Spica.Abstractions.Glyph.BearingY : System.Single
 F Spica.Abstractions.Glyph.Height : System.Int32
 F Spica.Abstractions.Glyph.Missing : System.Boolean
+F Spica.Abstractions.Glyph.State : Spica.Abstractions.GlyphState
 F Spica.Abstractions.Glyph.Width : System.Int32
+F Spica.Abstractions.GlyphState.Blank : Spica.Abstractions.GlyphState
+F Spica.Abstractions.GlyphState.Pending : Spica.Abstractions.GlyphState
+F Spica.Abstractions.GlyphState.Ready : Spica.Abstractions.GlyphState
+F Spica.Abstractions.GlyphState.Unresolved : Spica.Abstractions.GlyphState
+F Spica.Abstractions.GlyphState.value__ : System.Byte
 F Spica.Abstractions.GlyphTable.Ascent : System.Int32
 F Spica.Abstractions.GlyphTable.LineHeight : System.Int32
+F Spica.Abstractions.GlyphTable.MetricResolver : Spica.Abstractions.GlyphTable+GlyphMetricResolver
 F Spica.Abstractions.GlyphTable.OnDemandBaker : System.Func<System.Int32,System.Boolean>
 F Spica.Abstractions.GlyphTable.PhaseCount : System.Int32
 F Spica.Abstractions.GlyphTable.PhasedCapacity : System.Int32
@@ -948,21 +957,28 @@ M Spica.Abstractions.GlyphRecorder.Charset() -> System.String
 M Spica.Abstractions.GlyphRecorder.Dump() -> System.String
 M Spica.Abstractions.GlyphRecorder.Record(System.Int32) -> System.Void
 M Spica.Abstractions.GlyphRecorder.Reset() -> System.Void
+M Spica.Abstractions.GlyphTable+GlyphMetricResolver.BeginInvoke(System.Int32, out System.Single, System.AsyncCallback, System.Object) -> System.IAsyncResult
+M Spica.Abstractions.GlyphTable+GlyphMetricResolver.EndInvoke(out System.Single, System.IAsyncResult) -> System.Boolean
+M Spica.Abstractions.GlyphTable+GlyphMetricResolver.Invoke(System.Int32, out System.Single) -> System.Boolean
 M Spica.Abstractions.GlyphTable.AddFallback(Spica.Abstractions.GlyphTable) -> System.Void
 M Spica.Abstractions.GlyphTable.AddKern(System.Int32, System.Int32, System.Int32) -> System.Void
 M Spica.Abstractions.GlyphTable.Clear(System.Int32) -> System.Void
+M Spica.Abstractions.GlyphTable.ClearBitmap(System.Int32) -> System.Void
 M Spica.Abstractions.GlyphTable.CollectBaked(System.Collections.Generic.List<System.Int32>) -> System.Void
 M Spica.Abstractions.GlyphTable.Get(System.Int32) -> Spica.Abstractions.Glyph&
 M Spica.Abstractions.GlyphTable.GetFallback(System.Int32) -> Spica.Abstractions.GlyphTable
 M Spica.Abstractions.GlyphTable.GetKern(System.Int32, System.Int32) -> System.Int32
 M Spica.Abstractions.GlyphTable.GetPhase(System.Int32, System.Int32) -> Spica.Abstractions.Glyph&
 M Spica.Abstractions.GlyphTable.IsPhaseBaked(System.Int32, System.Int32) -> System.Boolean
+M Spica.Abstractions.GlyphTable.MarkBlank(System.Int32) -> System.Void
+M Spica.Abstractions.GlyphTable.MarkPending(System.Int32) -> System.Void
 M Spica.Abstractions.GlyphTable.Measure(System.ReadOnlySpan<System.Char>) -> System.Single
 M Spica.Abstractions.GlyphTable.Measure(System.ReadOnlySpan<System.Char>, System.Single) -> System.Single
 M Spica.Abstractions.GlyphTable.MeasureMaxLine(System.ReadOnlySpan<System.Char>) -> System.Single
 M Spica.Abstractions.GlyphTable.PhaseOf(System.Single) -> System.Int32
 M Spica.Abstractions.GlyphTable.ResolveAdvance(System.Int32) -> System.Single
 M Spica.Abstractions.GlyphTable.ResolveFor(System.Int32) -> Spica.Abstractions.GlyphTable
+M Spica.Abstractions.GlyphTable.ResolveOwnMetric(System.Int32) -> System.Boolean
 M Spica.Abstractions.GlyphTable.Set(System.Int32, in Spica.Abstractions.Glyph) -> System.Void
 M Spica.Abstractions.GlyphTable.SetPhase(System.Int32, System.Int32, in Spica.Abstractions.Glyph) -> System.Void
 M Spica.Abstractions.GlyphTable.TryGetBaked(System.Int32) -> System.Boolean
@@ -1786,13 +1802,20 @@ M Spica.Runtime.TrayIconPainter.Invoke(System.Int32) -> Spica.Runtime.TrayIconIm
 M Spica.Runtime.TrayMenuEntry.Check(System.String, System.Boolean, System.Action, System.Boolean) -> Spica.Runtime.TrayMenuEntry
 M Spica.Runtime.TrayMenuEntry.Item(System.String, System.Action, System.Boolean, System.ReadOnlyMemory<Spica.Runtime.TrayMenuEntry>, System.Boolean) -> Spica.Runtime.TrayMenuEntry
 M Spica.Runtime.TrayMenuEntry.Separator() -> Spica.Runtime.TrayMenuEntry
-M Spica.Runtime.TrayStatusBarState.Deconstruct(out System.String, out Spica.Abstractions.Color, out System.Boolean, out System.Boolean, out System.Boolean) -> System.Void
+M Spica.Runtime.TrayStatusBarState.Deconstruct(out System.String, out Spica.Abstractions.Color, out System.Boolean, out System.Boolean, out System.Boolean, out System.ReadOnlyMemory<Spica.Runtime.TrayTextSpan>) -> System.Void
 M Spica.Runtime.TrayStatusBarState.Equals(Spica.Runtime.TrayStatusBarState) -> System.Boolean
 M Spica.Runtime.TrayStatusBarState.Equals(System.Object) -> System.Boolean
 M Spica.Runtime.TrayStatusBarState.GetHashCode() -> System.Int32
 M Spica.Runtime.TrayStatusBarState.ToString() -> System.String
 M Spica.Runtime.TrayStatusBarState.op_Equality(Spica.Runtime.TrayStatusBarState, Spica.Runtime.TrayStatusBarState) -> System.Boolean
 M Spica.Runtime.TrayStatusBarState.op_Inequality(Spica.Runtime.TrayStatusBarState, Spica.Runtime.TrayStatusBarState) -> System.Boolean
+M Spica.Runtime.TrayTextSpan.Deconstruct(out System.Int32, out System.Int32, out Spica.Abstractions.Color) -> System.Void
+M Spica.Runtime.TrayTextSpan.Equals(Spica.Runtime.TrayTextSpan) -> System.Boolean
+M Spica.Runtime.TrayTextSpan.Equals(System.Object) -> System.Boolean
+M Spica.Runtime.TrayTextSpan.GetHashCode() -> System.Int32
+M Spica.Runtime.TrayTextSpan.ToString() -> System.String
+M Spica.Runtime.TrayTextSpan.op_Equality(Spica.Runtime.TrayTextSpan, Spica.Runtime.TrayTextSpan) -> System.Boolean
+M Spica.Runtime.TrayTextSpan.op_Inequality(Spica.Runtime.TrayTextSpan, Spica.Runtime.TrayTextSpan) -> System.Boolean
 M Spica.Runtime.Ui.Anim(System.Double, System.Double) -> System.Single
 M Spica.Runtime.Ui.Anim(System.Double, System.Double, Spica.Runtime.EaseKind) -> System.Single
 M Spica.Runtime.Ui.Push(in Spica.Abstractions.Vertex) -> System.Void
@@ -2273,7 +2296,11 @@ P Spica.Abstractions.GlassStyle.Radius : System.Single
 P Spica.Abstractions.GlassStyle.Shadow : Spica.Abstractions.Color
 P Spica.Abstractions.GlassStyle.Tint : Spica.Abstractions.Color
 P Spica.Abstractions.GlassStyle.TintTop : Spica.Abstractions.Color
+P Spica.Abstractions.Glyph.HasGlyph : System.Boolean
+P Spica.Abstractions.Glyph.HasMetric : System.Boolean
 P Spica.Abstractions.Glyph.IsBaked : System.Boolean
+P Spica.Abstractions.Glyph.IsBlank : System.Boolean
+P Spica.Abstractions.Glyph.IsPending : System.Boolean
 P Spica.Abstractions.GlyphRecorder.Count : System.Int32
 P Spica.Abstractions.GlyphRecorder.Enabled : System.Boolean
 P Spica.Abstractions.GlyphTable.BakePhaseCount : System.Int32
@@ -2896,8 +2923,12 @@ P Spica.Runtime.TrayStatusBarOptions.ToggleLike : System.Action
 P Spica.Runtime.TrayStatusBarState.HasTrack : System.Boolean
 P Spica.Runtime.TrayStatusBarState.Liked : System.Boolean
 P Spica.Runtime.TrayStatusBarState.Playing : System.Boolean
+P Spica.Runtime.TrayStatusBarState.Spans : System.ReadOnlyMemory<Spica.Runtime.TrayTextSpan>
 P Spica.Runtime.TrayStatusBarState.Text : System.String
 P Spica.Runtime.TrayStatusBarState.TextColor : Spica.Abstractions.Color
+P Spica.Runtime.TrayTextSpan.Color : Spica.Abstractions.Color
+P Spica.Runtime.TrayTextSpan.Length : System.Int32
+P Spica.Runtime.TrayTextSpan.Start : System.Int32
 P Spica.Runtime.Ui.Context : Spica.Runtime.UiContext
 P Spica.Runtime.Ui.Dt : System.Single
 P Spica.Runtime.Ui.Glyphs : Spica.Abstractions.GlyphTable
@@ -3173,7 +3204,9 @@ T Spica.Abstractions.FontSet
 T Spica.Abstractions.GlassStyle
 T Spica.Abstractions.Glyph
 T Spica.Abstractions.GlyphRecorder
+T Spica.Abstractions.GlyphState
 T Spica.Abstractions.GlyphTable
+T Spica.Abstractions.GlyphTable+GlyphMetricResolver
 T Spica.Abstractions.Gradient
 T Spica.Abstractions.GradientStop
 T Spica.Abstractions.GradientStops
@@ -3373,6 +3406,7 @@ T Spica.Runtime.TrayMenuEntry
 T Spica.Runtime.TrayNotificationKind
 T Spica.Runtime.TrayStatusBarOptions
 T Spica.Runtime.TrayStatusBarState
+T Spica.Runtime.TrayTextSpan
 T Spica.Runtime.Ui
 T Spica.Runtime.UiContext
 T Spica.Runtime.UiFrame

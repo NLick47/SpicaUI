@@ -56,12 +56,26 @@ public sealed unsafe class FontBakery : IDisposable
     {
         if (max <= 0) max = int.MaxValue;
         int total = 0;
-        for (int i = 0; i < _bakers.Count && total < max; i++)
-            total += _bakers[i].EvictDemand(max - total);
-        for (int i = 0; i < _fallbackBakers.Count && total < max; i++)
-            total += _fallbackBakers[i].EvictDemand(max - total);
+        for (int i = 0; i < _bakers.Count; i++)
+        {
+            int budget = max == int.MaxValue ? int.MaxValue : Math.Max(0, max - total);
+            if (budget > 0) total += _bakers[i].EvictDemand(budget);
+            else _bakers[i].ReleasePending();
+        }
+        for (int i = 0; i < _fallbackBakers.Count; i++)
+        {
+            int budget = max == int.MaxValue ? int.MaxValue : Math.Max(0, max - total);
+            if (budget > 0) total += _fallbackBakers[i].EvictDemand(budget);
+            else _fallbackBakers[i].ReleasePending();
+        }
         ClearEvictRequest();
         return total;
+    }
+
+    internal void ReleasePending()
+    {
+        for (int i = 0; i < _bakers.Count; i++) _bakers[i].ReleasePending();
+        for (int i = 0; i < _fallbackBakers.Count; i++) _fallbackBakers[i].ReleasePending();
     }
 
     internal bool EvictRequested

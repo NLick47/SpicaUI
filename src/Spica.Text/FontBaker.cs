@@ -36,6 +36,8 @@ public sealed unsafe class FontBaker : IDisposable
 
     // 图集的字形区满了：宿主据此回收按需烘的字形
     private readonly List<int> _evictable = new();
+    // 已解析度量、等图集腾出空间的字形；与已驻留位图分开管理
+    private readonly List<int> _pending = new();
     private int _startupCount;
 
     public static bool EvictRequested { get; set; }
@@ -51,7 +53,7 @@ public sealed unsafe class FontBaker : IDisposable
         _table.OnDemandBaker = cp => Bake(cp);
     }
 
-    public int EvictableCount => Math.Max(0, _evictable.Count - _startupCount);
+    public int EvictableCount => Math.Max(0, _evictable.Count - _startupCount) + _pending.Count;
 
     // 之后的字形都可回收
     public void MarkStartup() => _startupCount = _evictable.Count;
@@ -66,23 +68,10 @@ public sealed unsafe class FontBaker : IDisposable
             int last = _evictable.Count - 1;
             int cp = _evictable[last];
             _evictable.RemoveAt(last);
-            if (_table.BakePhaseCount > 1 && cp < GlyphTable.PhasedCapacity)
-            {
-                for (int phase = 0; phase < GlyphTable.PhaseCount; phase++)
-                {
-                    if (!_table.IsPhaseBaked(cp, phase)) continue;
-                    ref readonly var phaseGlyph = ref _table.GetPhase(cp, phase);
-                    _atlas.FreeGlyph(phaseGlyph.Atlas);
-                }
-            }
-            else
-            {
-                ref readonly var glyph = ref _table.Get(cp);
-                if (glyph.IsBaked) _atlas.FreeGlyph(glyph.Atlas);
-            }
-            _table.Clear(cp);
+            EvictGlyph(cp);
             evicted++;
         }
+        ReleasePending();
         EvictPending = false;
         return evicted;
     }
@@ -90,10 +79,41 @@ public sealed unsafe class FontBaker : IDisposable
     // 回收后的字形由调用方回卷图集
     public void RewindOnDemand()
     {
-        for (int i = _evictable.Count - 1; i >= _startupCount; i--) _table.Clear(_evictable[i]);
+        for (int i = _evictable.Count - 1; i >= _startupCount; i--) _table.ClearBitmap(_evictable[i]);
         _evictable.RemoveRange(_startupCount, _evictable.Count - _startupCount);
+        ReleasePending();
         EvictPending = false;
     }
+
+    // 图集腾出空间后，把 Pending 恢复成 Ready，下一帧重试烘焙
+    internal void ReleasePending()
+    {
+        if (_pending.Count == 0) return;
+        for (int i = 0; i < _pending.Count; i++) _table.ClearBitmap(_pending[i]);
+        _pending.Clear();
+    }
+
+    private void EvictGlyph(int codepoint)
+    {
+        ref readonly var baseGlyph = ref _table.Get(codepoint);
+        bool baseFreed = false;
+        if (_table.BakePhaseCount > 1 && codepoint < GlyphTable.PhasedCapacity)
+        {
+            for (int phase = 0; phase < GlyphTable.PhaseCount; phase++)
+            {
+                if (!_table.IsPhaseBaked(codepoint, phase)) continue;
+                ref readonly var phaseGlyph = ref _table.GetPhase(codepoint, phase);
+                if (!phaseGlyph.IsBaked) continue;
+                _atlas.FreeGlyph(phaseGlyph.Atlas);
+                if (SameAtlasRect(phaseGlyph.Atlas, baseGlyph.Atlas)) baseFreed = true;
+            }
+        }
+        if (baseGlyph.IsBaked && !baseFreed) _atlas.FreeGlyph(baseGlyph.Atlas);
+        _table.ClearBitmap(codepoint);
+    }
+
+    private static bool SameAtlasRect(in AtlasRect a, in AtlasRect b)
+        => a.X == b.X && a.Y == b.Y && a.W == b.W && a.H == b.H;
 
     // size 是逻辑字号，框架按 dpi 换算成整数物理像素烘焙，调用方不再自己乘缩放
     public FontBaker(Atlas atlas, string fontPath, float size, int codepointCapacity = GlyphTable.UnicodeCapacity,
@@ -111,6 +131,19 @@ public sealed unsafe class FontBaker : IDisposable
         int capacity = GlyphTable.UnicodeCapacity;
         _table = new GlyphTable(capacity, _rasterizer.LineHeight, _rasterizer.Ascent,
             Size, _phaseCount, _isBold);
+        // 度量查询不依赖图集：是否含字形与 advance 直接从光栅器读取
+        _table.MetricResolver = ResolveMetric;
+    }
+
+    private bool ResolveMetric(int codepoint, out float advance)
+    {
+        if (_rasterizer.HasGlyph(codepoint, out int glyph))
+        {
+            advance = _rasterizer.Advance(glyph);
+            return true;
+        }
+        advance = 0f;
+        return false;
     }
 
     public void BakeKerning()
@@ -166,46 +199,42 @@ public sealed unsafe class FontBaker : IDisposable
 
     public bool Bake(int codepoint)
     {
-        ref readonly var existing = ref _table.Get(codepoint);
-        if (existing.IsBaked) return true;
-        // 字体没有这个字就不再重试，否则每帧都问一遍
-        if (existing.Missing) return false;
-        // 空白字形（空格）没有位图，但宽度已经量过；不拦住的话每帧都会重烘并再记一次可回收
-        if (existing.Advance > 0f) return true;
-
         if (codepoint < 0 || codepoint >= _table.Capacity) return false;
+        // 度量解析不碰图集；没有字形就不进入光栅化
+        if (!_table.ResolveOwnMetric(codepoint)) return false;
 
-        bool baked = BakeGlyph(codepoint, out bool atlasFull);
-        if (baked) GlyphsBaked++;
-        // 部分相位烘了也要记上，回收时才不会留下失效矩形
-        if (baked || _table.Get(codepoint).IsBaked)
+        var existing = _table.Get(codepoint);
+        if (existing.IsBaked) return true;
+        if (existing.IsBlank) return true;
+        if (existing.IsPending) return false;
+
+        bool baked = BakeGlyph(codepoint, existing.Advance, out bool atlasFull);
+        if (baked)
         {
-            _evictable.Add(codepoint);
-            return baked;
+            GlyphsBaked++;
+            var after = _table.Get(codepoint);
+            if (after.IsBlank) return true;
+            // 位图/部分相位已写入图集，记入可回收列表（部分相位失败时 EvictRequested 已置位）
+            if (after.IsBaked) _evictable.Add(codepoint);
+            return true;
         }
 
-        // 图集满了标缺失，避免每帧反复光栅化
-        // 记进可回收列表，宿主回收后会自动重烘
-        if (atlasFull && !_table.Get(codepoint).Missing)
+        // 图集满：保留已知 Advance，仅把位图状态标成等待回收，不能污染测量
+        if (atlasFull)
         {
-            _table.Set(codepoint, new Glyph { Missing = true });
-            _evictable.Add(codepoint);
+            _table.MarkPending(codepoint);
+            _pending.Add(codepoint);
         }
         return false;
     }
 
-    private bool BakeGlyph(int codepoint, out bool atlasFull)
+    private bool BakeGlyph(int codepoint, float advance, out bool atlasFull)
     {
         atlasFull = false;
-        if (!_rasterizer.HasGlyph(codepoint, out int glyph))
-        {
-            _table.Set(codepoint, new Glyph { Advance = Size * 0.5f, Width = 0, Height = 0, Missing = true });
-            return false;
-        }
-
-        float advance = _rasterizer.Advance(glyph);
+        if (!_rasterizer.HasGlyph(codepoint, out int glyph)) return false;
 
         int phases = _rasterizer.SupportsPhases && codepoint >= 32 && codepoint < 127 ? _phaseCount : 1;
+        bool any = false;
         for (int phase = 0; phase < phases; phase++)
         {
             if (phase > 0 && _table.IsPhaseBaked(codepoint, phase)) continue;
@@ -213,8 +242,6 @@ public sealed unsafe class FontBaker : IDisposable
             if (!_rasterizer.Rasterize(glyph, out byte[] alpha, out int gw, out int gh,
                     out float bearingX, out float bearingY, phase))
             {
-                // Missing 只留给字体缺字，否则空格会被量成 0
-                if (phase == 0) _table.Set(codepoint, new Glyph { Advance = advance, Width = 0, Height = 0 });
                 continue;
             }
 
@@ -225,11 +252,10 @@ public sealed unsafe class FontBaker : IDisposable
                     _atlasFullReported = true;
                     Console.WriteLine("[FontBaker] glyph region full; on-demand glyphs will be recycled.");
                 }
-                // 不标缺失，宿主回收后会重烘
                 EvictPending = true;
                 EvictRequested = true;
                 atlasFull = true;
-                return false;
+                return any;
             }
 
             int pixelCount = gw * gh;
@@ -253,9 +279,25 @@ public sealed unsafe class FontBaker : IDisposable
                 BearingY = bearingY,
                 Width = gw,
                 Height = gh,
+                State = GlyphState.Ready,
             };
-            if (phases == 1) _table.Set(codepoint, g);
-            else _table.SetPhase(codepoint, phase, g);
+            if (phases == 1)
+            {
+                _table.Set(codepoint, g);
+            }
+            else
+            {
+                _table.SetPhase(codepoint, phase, g);
+                if (phase > 0 && !_table.Get(codepoint).IsBaked) _table.Set(codepoint, g);
+            }
+            any = true;
+        }
+
+        // 空格等没有位图的字形：度量已保留，标记 Blank 避免每帧重复光栅化
+        if (!any)
+        {
+            _table.MarkBlank(codepoint);
+            return true;
         }
         return true;
     }

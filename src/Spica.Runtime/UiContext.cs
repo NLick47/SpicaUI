@@ -180,9 +180,11 @@ public sealed class UiContext
             int cp = TextLayout.NextCodepoint(text, i, out int step);
             i += step;
             if (cp <= 32) continue;
-            bool ready = glyphs.Get(cp).IsBaked || glyphs.Get(cp).Missing;
+            var owner = glyphs.ResolveFor(cp);
+            var glyph = owner.Get(cp);
+            bool ready = glyph.IsBaked || glyph.Missing || glyph.IsBlank;
             if (ready) continue;
-            if (glyphs.TryGetBaked(cp))
+            if (owner.TryGetBaked(cp))
             {
                 baked++;
                 Diagnostics.GlyphsPrewarmed++;

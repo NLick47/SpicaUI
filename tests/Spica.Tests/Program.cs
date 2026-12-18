@@ -41,6 +41,7 @@ internal static partial class Program
         ("text/kerning-wrap", KerningAndWrap),
         ("font/resolution", FontResolution),
         ("font/fallback", FontFallbackChecks),
+        ("font/metrics", FontMetricsChecks),
         ("font/glyph-record", GlyphRecorderChecks),
         ("backend/caps", BackendCapsChecks),
         ("responsive", ResponsiveChecks),

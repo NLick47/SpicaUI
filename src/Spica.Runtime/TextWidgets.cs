@@ -129,21 +129,24 @@ public static class TextWidgets
                         bool hasNext = k < span.Length;
                         int nextCh = hasNext ? TextLayout.PeekCodepoint(span, k) : 0;
 
-                        // 先烘再选字形，否则调用顺序会改变结果
-                        if (!glyphs!.Get(ch).IsBaked && !glyphs.Get(ch).Missing) glyphs.TryGetBaked(ch);
-
-                        var font = glyphs.ResolveFor(ch);
-                        if (!font.Get(ch).IsBaked && !font.TryGetBaked(ch))
+                        // 先解析度量归属，再按需烘焙位图：测量与图集驻留相互独立
+                        var font = glyphs!.ResolveFor(ch);
+                        var glyph = font.Get(ch);
+                        if (!glyph.IsBaked && !glyph.Missing && !glyph.IsPending && !glyph.IsBlank)
                         {
-                            var miss = font.Get(ch);
-                            // 整条字体链都没有这个字，画个空心方框当占位
-                            if (miss.Missing && miss.Advance > 0f)
-                                DrawMissingBox(ref ui, penX + ox, baseline + oy, miss.Advance * gs, glyphs.Ascent * gs * 0.72f, dpi, drawColor);
-                            penX += (miss.Missing ? miss.Advance : font.ResolveAdvance(ch)) * gs;
+                            font.TryGetBaked(ch);
+                            glyph = font.Get(ch);
+                        }
+                        if (!glyph.IsBaked)
+                        {
+                            // 缺字画占位框；Pending/Blank 只按字体度量推进，布局不随图集状态变化
+                            if (glyph.Missing && glyph.Advance > 0f)
+                                DrawMissingBox(ref ui, penX + ox, baseline + oy, glyph.Advance * gs, glyphs.Ascent * gs * 0.72f, dpi, drawColor);
+                            penX += (glyph.HasMetric ? glyph.Advance : glyphs.ResolveAdvance(ch)) * gs;
                             if (hasNext) penX += style.LetterSpacing;
+                            if (hasNext) penX += font.GetKern(ch, nextCh) * gs;
                             continue;
                         }
-                        font = font.ResolveFor(ch);
 
                         int phase = GlyphTable.PhaseOf(penX * dpi);
                         bool hasPhase = font.IsPhaseBaked(ch, phase);

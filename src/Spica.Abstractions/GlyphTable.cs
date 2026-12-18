@@ -2,18 +2,42 @@ using System;
 
 namespace Spica.Abstractions;
 
+// 位图驻留状态。度量（Advance / Missing）与这些位图字段分开管理：
+// 图集回收只清位图，不改变测量结果。
+public enum GlyphState : byte
+{
+    // 度量尚未解析
+    Unresolved = 0,
+    // 度量已知，位图尚未驻留或已被回收
+    Ready = 1,
+    // 度量已知，光栅化为空（空格等），不需要位图
+    Blank = 2,
+    // 度量已知，图集已满，等待回收后重新烘焙
+    Pending = 3,
+}
+
 public struct Glyph
 {
+    // 位图字段（可回收）
     public AtlasRect Atlas;
-    public float Advance;
     public float BearingX;
     public float BearingY;
     public int Width;
     public int Height;
 
+    // 度量字段（与图集驻留状态无关，回收位图时保留）
+    public float Advance;
     public bool Missing;
+    public GlyphState State;
 
     public readonly bool IsBaked => Width > 0 && Atlas.IsValid && !Missing;
+    public readonly bool IsPending => State == GlyphState.Pending;
+    public readonly bool IsBlank => State == GlyphState.Blank;
+
+    // 兼容手工 Set 的旧字表：几何/Advance 存在也视为度量已知
+    public readonly bool HasMetric => State != GlyphState.Unresolved || Missing || IsBaked
+        || Width > 0 || Height > 0 || Advance > 0f;
+    public readonly bool HasGlyph => HasMetric && !Missing;
 }
 
 public sealed class FontSet
@@ -221,6 +245,11 @@ public sealed class GlyphTable
 
     public System.Func<int, bool>? OnDemandBaker;
 
+    public delegate bool GlyphMetricResolver(int codepoint, out float advance);
+
+    // 只解析当前字表的度量（是否含字形 + advance），不触碰图集
+    public GlyphMetricResolver? MetricResolver;
+
     private GlyphTable[]? _fallbacks;
     private int _fallbackCount;
 
@@ -242,19 +271,77 @@ public sealed class GlyphTable
     public bool TryGetBaked(int codepoint)
     {
         GlyphRecorder.Record(codepoint);
+        return TryGetBakedCore(codepoint);
+    }
+
+    private bool TryGetBakedCore(int codepoint)
+    {
         if ((uint)codepoint < (uint)_capacity)
         {
             var page = _pages[codepoint >> PageShift];
             if (page is not null && page[codepoint & PageMask].IsBaked) return true;
         }
+
+        bool owns = ResolveOwnMetric(codepoint);
+        if (!owns)
+        {
+            // 手工构造的字表没有 MetricResolver，仍允许 OnDemandBaker 直接补字形
+            if (MetricResolver is null)
+            {
+                var manualBaker = OnDemandBaker;
+                if (manualBaker is not null && manualBaker(codepoint)) return true;
+            }
+            for (int i = 0; i < _fallbackCount; i++)
+            {
+                if (_fallbacks![i].TryGetBakedCore(codepoint)) return true;
+            }
+            return false;
+        }
+
+        var glyph = Get(codepoint);
+        if (glyph.IsBaked || glyph.IsBlank) return true;
+        if (glyph.IsPending) return false;
+
         var baker = OnDemandBaker;
         if (baker is not null && baker(codepoint)) return true;
 
+        glyph = Get(codepoint);
+        if (glyph.IsBaked || glyph.IsBlank) return true;
+        if (glyph.IsPending || MetricResolver is not null) return false;
+
         for (int i = 0; i < _fallbackCount; i++)
         {
-            if (_fallbacks![i].TryGetBaked(codepoint)) return true;
+            if (_fallbacks![i].TryGetBakedCore(codepoint)) return true;
         }
         return false;
+    }
+
+    // 只解析当前字表的度量；不回退、不分配图集。返回当前字表是否真的有这个字形。
+    public bool ResolveOwnMetric(int codepoint)
+    {
+        if ((uint)codepoint >= (uint)_capacity) return false;
+        var glyph = Get(codepoint);
+        if (glyph.HasMetric) return glyph.HasGlyph;
+
+        var resolver = MetricResolver;
+        if (resolver is null) return false;
+
+        bool hasGlyph = resolver(codepoint, out float advance);
+        int pageIndex = codepoint >> PageShift;
+        var page = _pages[pageIndex];
+        if (page is null)
+        {
+            page = new Glyph[PageSize];
+            _pages[pageIndex] = page;
+        }
+        ref var slot = ref page[codepoint & PageMask];
+        if (!slot.HasMetric)
+        {
+            slot.Advance = hasGlyph ? advance : Size * 0.5f;
+            slot.Missing = !hasGlyph;
+            slot.State = hasGlyph ? GlyphState.Ready : GlyphState.Unresolved;
+        }
+        return slot.HasGlyph;
     }
 
     public GlyphTable ResolveFor(int codepoint) => ResolveForCore(codepoint, record: true);
@@ -262,43 +349,38 @@ public sealed class GlyphTable
     private GlyphTable ResolveForCore(int codepoint, bool record)
     {
         if (record) GlyphRecorder.Record(codepoint);
-        if ((uint)codepoint < (uint)_capacity)
+        return TryResolveOwner(codepoint, out var owner) ? owner : this;
+    }
+
+    private bool TryResolveOwner(int codepoint, out GlyphTable owner)
+    {
+        if (ResolveOwnMetric(codepoint))
         {
-            var page = _pages[codepoint >> PageShift];
-            if (page is not null && page[codepoint & PageMask].IsBaked) return this;
+            owner = this;
+            return true;
         }
         for (int i = 0; i < _fallbackCount; i++)
         {
-            var f = _fallbacks![i];
-            if ((uint)codepoint < (uint)f._capacity)
-            {
-                var page = f._pages[codepoint >> PageShift];
-                if (page is not null && page[codepoint & PageMask].IsBaked) return f;
-            }
             // 回退链可能有多层（粗体 -> 常规 -> 脚本回退字体），继续向下找
-            var nested = f.ResolveForCore(codepoint, record: false);
-            if (!ReferenceEquals(nested, f)) return nested;
+            if (_fallbacks![i].TryResolveOwner(codepoint, out owner)) return true;
         }
-        return this;
+        owner = this;
+        return false;
     }
 
     public float ResolveAdvance(int codepoint)
     {
-        Glyph own = Get(codepoint);
-        if (own.IsBaked || (own.Advance > 0f && !own.Missing)) return own.Advance;
-
-        // 量前先烘，否则按需字号量出 0 导致布局错位；TryGetBaked 会沿整条回退链按需烘焙
-        if (!own.Missing) TryGetBaked(codepoint);
-        own = Get(codepoint);
-        if (own.IsBaked || (own.Advance > 0f && !own.Missing)) return own.Advance;
+        ref readonly var own = ref Get(codepoint);
+        if (own.HasGlyph && (own.IsBaked || own.Advance > 0f || own.State != GlyphState.Unresolved))
+            return own.Advance;
 
         var owner = ResolveFor(codepoint);
         ref readonly var resolved = ref owner.Get(codepoint);
-        if (resolved.IsBaked || (resolved.Advance > 0f && !resolved.Missing)) return resolved.Advance;
+        if (resolved.HasGlyph) return resolved.Advance;
 
         // 整条字体链都缺这个字：按主字表的占位宽度留位置，绘制和测量才不会错位
-        if (own.Missing) return own.Advance;
-        return 0f;
+        ref readonly var root = ref Get(codepoint);
+        return root.Missing ? root.Advance : 0f;
     }
 
     public void Set(int codepoint, in Glyph glyph)
@@ -311,7 +393,40 @@ public sealed class GlyphTable
             page = new Glyph[PageSize];
             _pages[pageIndex] = page;
         }
-        page[codepoint & PageMask] = glyph;
+        var normalized = glyph;
+        if (normalized.State == GlyphState.Unresolved && normalized.HasMetric && !normalized.Missing)
+            normalized.State = GlyphState.Ready;
+        page[codepoint & PageMask] = normalized;
+    }
+
+    // 度量已解析、但图集满暂时没有位图：保留 Advance，回收后重试
+    public void MarkPending(int codepoint)
+    {
+        if ((uint)codepoint >= (uint)_capacity) return;
+        var page = _pages[codepoint >> PageShift];
+        if (page is null) return;
+        ref var glyph = ref page[codepoint & PageMask];
+        glyph.Atlas = default;
+        glyph.BearingX = 0f;
+        glyph.BearingY = 0f;
+        glyph.Width = 0;
+        glyph.Height = 0;
+        glyph.State = GlyphState.Pending;
+    }
+
+    // 度量已解析且光栅化为空（空格等），不需要位图
+    public void MarkBlank(int codepoint)
+    {
+        if ((uint)codepoint >= (uint)_capacity) return;
+        var page = _pages[codepoint >> PageShift];
+        if (page is null) return;
+        ref var glyph = ref page[codepoint & PageMask];
+        glyph.Atlas = default;
+        glyph.BearingX = 0f;
+        glyph.BearingY = 0f;
+        glyph.Width = 0;
+        glyph.Height = 0;
+        glyph.State = GlyphState.Blank;
     }
 
     // 回收时遍历实际烘过的码位（页稀疏，避免扫完整段 Unicode）
@@ -331,12 +446,39 @@ public sealed class GlyphTable
         }
     }
 
-    // 清掉字形，下次重新烘
+    // 清掉全部状态（度量也丢弃），下次重新解析/烘焙
     public void Clear(int codepoint)
     {
         if ((uint)codepoint >= (uint)_capacity) return;
         var page = _pages[codepoint >> PageShift];
         if (page is not null) page[codepoint & PageMask] = default;
+        ClearPhases(codepoint);
+    }
+
+    // 只回收位图与相位缓存，保留度量；Pending 回到 Ready，下次可重烘
+    public void ClearBitmap(int codepoint)
+    {
+        if ((uint)codepoint >= (uint)_capacity) return;
+        var page = _pages[codepoint >> PageShift];
+        if (page is not null)
+        {
+            ref var glyph = ref page[codepoint & PageMask];
+            bool hadMetric = glyph.HasMetric;
+            var state = glyph.State;
+            if (state == GlyphState.Pending) state = GlyphState.Ready;
+            if (hadMetric && state == GlyphState.Unresolved && !glyph.Missing) state = GlyphState.Ready;
+            glyph.Atlas = default;
+            glyph.BearingX = 0f;
+            glyph.BearingY = 0f;
+            glyph.Width = 0;
+            glyph.Height = 0;
+            glyph.State = state;
+        }
+        ClearPhases(codepoint);
+    }
+
+    private void ClearPhases(int codepoint)
+    {
         if (_phased is null || codepoint >= PhasedCapacity) return;
         for (int phase = 0; phase < PhaseCount; phase++)
         {
