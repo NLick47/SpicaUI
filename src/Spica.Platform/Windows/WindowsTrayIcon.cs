@@ -39,6 +39,7 @@ internal sealed unsafe class WindowsTrayIcon : ITrayIcon
     private const uint NinfInfo = 0x00000001;
     private const uint NinfWarning = 0x00000002;
     private const uint NinfError = 0x00000003;
+    private const uint NinfUser = 0x00000004;
 
     private const uint MfString = 0x00000000;
     private const uint MfPopup = 0x00000010;
@@ -218,10 +219,13 @@ internal sealed unsafe class WindowsTrayIcon : ITrayIcon
     private Func<IReadOnlyList<TrayMenuEntry>>? _menuProvider;
     private TrayIconPainter? _iconPainter;
     private TrayIconImage? _fixedIcon;
+    private readonly TrayIconPainter? _notificationIconPainter;
 
     private nint _window;
     private nint _icon;
     private bool _ownsIcon;
+    private nint _notificationIcon;
+    private bool _ownsNotificationIcon;
     private bool _added;
     private bool _visible;
     private bool _version4;
@@ -233,6 +237,7 @@ internal sealed unsafe class WindowsTrayIcon : ITrayIcon
         _toolTip = options.ToolTip ?? "";
         _iconPainter = options.IconPainter;
         _fixedIcon = options.Icon is { } icon ? CloneImage(icon) : null;
+        _notificationIconPainter = options.NotificationIconPainter;
         _menuProvider = options.MenuProvider;
         _contextMenuRequested = options.ContextMenuRequested;
         _activated = options.Activated;
@@ -352,8 +357,30 @@ internal sealed unsafe class WindowsTrayIcon : ITrayIcon
             TrayNotificationKind.None => NinfNone,
             _ => NinfInfo,
         };
+        nint balloon = EnsureNotificationIcon();
+        if (balloon != 0)
+        {
+            data.InfoFlags |= NinfUser;
+            data.BalloonIcon = balloon;
+        }
         data.TimeoutOrVersion = 0;
         Shell_NotifyIconW(NimModify, &data);
+    }
+
+    private nint EnsureNotificationIcon()
+    {
+        if (_notificationIcon != 0) return _notificationIcon;
+        var painter = _notificationIconPainter ?? _iconPainter;
+        if (painter is null) return 0;
+        TrayIconImage? image = null;
+        try { image = painter(48); }
+        catch (Exception ex) { Console.Error.WriteLine("[tray] notification icon painter: " + ex.Message); }
+        if (image is not { } bitmap) return 0;
+        nint icon = CreateIconBitmap(bitmap);
+        if (icon == 0) return 0;
+        _notificationIcon = icon;
+        _ownsNotificationIcon = true;
+        return icon;
     }
 
     public void HideNotification()
@@ -378,6 +405,9 @@ internal sealed unsafe class WindowsTrayIcon : ITrayIcon
         if (_icon != 0 && _ownsIcon) DestroyIcon(_icon);
         _icon = 0;
         _ownsIcon = false;
+        if (_notificationIcon != 0 && _ownsNotificationIcon) DestroyIcon(_notificationIcon);
+        _notificationIcon = 0;
+        _ownsNotificationIcon = false;
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]

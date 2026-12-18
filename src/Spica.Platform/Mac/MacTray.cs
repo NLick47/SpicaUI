@@ -90,7 +90,7 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
     private bool _hasHoverBounds;
     private long _lastHoverPoll;
     private nint _logoImage;
-    private readonly nint[] _controlImages = new nint[4 * 6];
+    private readonly Dictionary<long, nint> _controlImages = new();
     private int _hoveredSlot = 5;
 
     private MacTrayIcon(TrayIconOptions options)
@@ -250,7 +250,7 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
             if (_hovered)
             {
                 SetStatusTitle("", new Color(255, 255, 255));
-                nint controls = EnsureStatusControls(_statusState.Playing, _statusState.Liked);
+                nint controls = EnsureStatusControls();
                 MsgVoidUlong(_button, MacObjC.Sel("setImagePosition:"), 1); // NSImageOnly
                 if (controls != 0) MacObjC.MsgVoid(_button, MacObjC.Sel("setImage:"), controls);
                 MsgVoidDouble(_statusItem, MacObjC.Sel("setLength:"), StatusTextWidth);
@@ -365,22 +365,33 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
     private nint EnsureStatusLogo()
     {
         if (_logoImage != 0) return _logoImage;
-        var painter = _statusBar?.LogoPainter ?? _iconPainter;
+        var painter = _statusBar?.IconPainter ?? _iconPainter;
         if (painter is null) return 0;
         _logoImage = BuildImage(painter, null, StatusLogoSize, template: true);
         return _logoImage;
     }
 
-    private nint EnsureStatusControls(bool playing, bool liked)
+    private long StatusControlKey(int slot)
     {
-        int slot = _hoveredSlot is >= 0 and < 5 ? _hoveredSlot : 5;
-        int index = ((playing ? 1 : 0) | (liked ? 2 : 0)) * 6 + slot;
-        if (_controlImages[index] != 0) return _controlImages[index];
-        _controlImages[index] = BuildStatusControlsImage(playing, liked, slot);
-        return _controlImages[index];
+        long key = 0;
+        var buttons = _hasStatusState ? _statusState.Buttons : null;
+        int count = Math.Min(buttons?.Length ?? 0, 4);
+        for (int i = 0; i < count; i++)
+            key |= ((long)((int)buttons![i].Icon + 1) & 0xFFFF) << (i * 16);
+        return (key << 3) | (long)(uint)slot;
     }
 
-    private nint BuildStatusControlsImage(bool playing, bool liked, int hoverSlot)
+    private nint EnsureStatusControls()
+    {
+        int slot = _hoveredSlot is >= 0 and < 5 ? _hoveredSlot : 5;
+        long key = StatusControlKey(slot);
+        if (_controlImages.TryGetValue(key, out nint existing) && existing != 0) return existing;
+        nint image = BuildStatusControlsImage(slot);
+        if (image != 0) _controlImages[key] = image;
+        return image;
+    }
+
+    private nint BuildStatusControlsImage(int hoverSlot)
     {
         nint nsImage = MacObjC.MsgSizeArg(
             MacObjC.Msg(MacObjC.objc_getClass("NSImage"), MacObjC.Sel("alloc")),
@@ -388,6 +399,8 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
             new MacObjC.NSSize { W = StatusControlsWidth, H = StatusControlsHeight });
         if (nsImage == 0) return 0;
 
+        var buttons = _hasStatusState ? _statusState.Buttons : null;
+        int buttonCount = Math.Min(buttons?.Length ?? 0, 4);
         bool any = false;
         for (int scale = 1; scale <= 3; scale++)
         {
@@ -395,10 +408,8 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
             int ph = (int)MathF.Round(StatusControlsHeight * scale);
             var pixels = new Color[pw * ph];
             if (hoverSlot >= 0 && hoverSlot < 5) DrawStatusSlotHighlight(pixels, pw, ph, scale, hoverSlot);
-            DrawStatusGlyph(pixels, pw, ph, scale, IconId.Previous, 0, StatusGlyphSize);
-            DrawStatusGlyph(pixels, pw, ph, scale, playing ? IconId.Pause : IconId.Play, 1, StatusGlyphSize);
-            DrawStatusGlyph(pixels, pw, ph, scale, IconId.Next, 2, StatusGlyphSize);
-            DrawStatusGlyph(pixels, pw, ph, scale, liked ? IconId.LikeFilled : IconId.Like, 3, StatusGlyphSize);
+            for (int i = 0; i < buttonCount; i++)
+                DrawStatusGlyph(pixels, pw, ph, scale, buttons![i].Icon, i, StatusGlyphSize);
             DrawStatusLogo(pixels, pw, ph, scale, 4);
             if (AddPngRepresentation(nsImage, new TrayIconImage(pw, ph, pixels),
                     StatusControlsWidth, StatusControlsHeight))
@@ -522,7 +533,7 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
 
     private void DrawStatusLogo(Color[] dst, int width, int height, int scale, int slot)
     {
-        var painter = _statusBar?.LogoPainter ?? _iconPainter;
+        var painter = _statusBar?.IconPainter ?? _iconPainter;
         if (painter is null) return;
         int px = Math.Max(2, (int)MathF.Round(StatusLogoSize * scale));
         TrayIconImage? logo;
@@ -628,14 +639,11 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
             MacObjC.Release(_logoImage);
             _logoImage = 0;
         }
-        for (int i = 0; i < _controlImages.Length; i++)
+        foreach (nint controlImage in _controlImages.Values)
         {
-            if (_controlImages[i] != 0)
-            {
-                MacObjC.Release(_controlImages[i]);
-                _controlImages[i] = 0;
-            }
+            if (controlImage != 0) MacObjC.Release(controlImage);
         }
+        _controlImages.Clear();
         if (_target != 0)
         {
             MacObjC.Release(_target);
@@ -706,14 +714,10 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
         {
             PollStatusHover(force: true);
             int slot = StatusSlotAtCursor();
-            Action? action = slot switch
-            {
-                0 => bar.Previous,
-                1 => bar.PlayPause,
-                2 => bar.Next,
-                3 => bar.ToggleLike,
-                _ => bar.Activated,
-            };
+            var buttons = _hasStatusState ? _statusState.Buttons : null;
+            Action? action = buttons is not null && (uint)slot < (uint)buttons.Length
+                ? buttons[slot].Action
+                : bar.Activated;
             Invoke(action);
             return;
         }

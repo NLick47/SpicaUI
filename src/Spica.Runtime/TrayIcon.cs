@@ -70,29 +70,26 @@ public readonly struct TrayMenuEntry
 /// <summary>状态栏文字的一段着色范围（UTF-16 下标）；用于通用多色文本渲染。</summary>
 public readonly record struct TrayTextSpan(int Start, int Length, Color Color);
 
-/// <summary>macOS 菜单栏状态条内容：空闲/播放时显示的文字、文字颜色与状态。</summary>
+/// <summary>macOS 菜单栏悬停控制条上的一个按钮。</summary>
+public sealed record TrayStatusBarButton(IconId Icon, Action? Action = null);
+
+/// <summary>macOS 菜单栏状态条内容：空闲/播放时显示的文字、文字颜色、分段着色与悬停按钮。</summary>
 /// <param name="Spans">可选的分段着色范围；未覆盖部分沿用 <paramref name="TextColor"/>。</param>
+/// <param name="Buttons">悬停时显示的控制按钮；右侧固定展示 Logo 图标。</param>
 public readonly record struct TrayStatusBarState(
     string Text,
     Color TextColor,
-    bool Playing,
-    bool HasTrack,
-    bool Liked,
-    ReadOnlyMemory<TrayTextSpan> Spans = default);
+    ReadOnlyMemory<TrayTextSpan> Spans = default,
+    TrayStatusBarButton[]? Buttons = null);
 
 /// <summary>macOS 菜单栏「文字/歌词 + 悬停播放控制」样式（类似 QQ 音乐状态栏）。</summary>
 public sealed class TrayStatusBarOptions
 {
     /// <summary>右侧圆形 Logo 的模板图绘制器。</summary>
-    public TrayIconPainter? LogoPainter { get; init; }
+    public TrayIconPainter? IconPainter { get; init; }
 
     /// <summary>点击右侧 Logo（文字模式下点击整项）时调用。</summary>
     public Action? Activated { get; init; }
-
-    public Action? Previous { get; init; }
-    public Action? PlayPause { get; init; }
-    public Action? Next { get; init; }
-    public Action? ToggleLike { get; init; }
 }
 
 public sealed class TrayIconOptions
@@ -108,6 +105,9 @@ public sealed class TrayIconOptions
 
     /// <summary>自定义图标绘制器；优先于 Icon，按系统小图标尺寸调用。</summary>
     public TrayIconPainter? IconPainter { get; init; }
+
+    /// <summary>系统通知气泡图标绘制器；为空时沿用托盘图标。</summary>
+    public TrayIconPainter? NotificationIconPainter { get; init; }
 
     /// <summary>右键菜单构建器；打开菜单前调用，返回当次要显示的菜单项（使用平台原生菜单）。</summary>
     public Func<IReadOnlyList<TrayMenuEntry>>? MenuProvider { get; init; }

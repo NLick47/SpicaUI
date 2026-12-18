@@ -78,8 +78,9 @@ C Spica.Runtime.TransitionResult(System.Single, System.Boolean, System.Boolean, 
 C Spica.Runtime.TrayIconImage(System.Int32, System.Int32, System.ReadOnlyMemory<Spica.Abstractions.Color>)
 C Spica.Runtime.TrayIconOptions()
 C Spica.Runtime.TrayIconPainter(System.Object, System.IntPtr)
+C Spica.Runtime.TrayStatusBarButton(Spica.Abstractions.IconId, System.Action)
 C Spica.Runtime.TrayStatusBarOptions()
-C Spica.Runtime.TrayStatusBarState(System.String, Spica.Abstractions.Color, System.Boolean, System.Boolean, System.Boolean, System.ReadOnlyMemory<Spica.Runtime.TrayTextSpan>)
+C Spica.Runtime.TrayStatusBarState(System.String, Spica.Abstractions.Color, System.ReadOnlyMemory<Spica.Runtime.TrayTextSpan>, Spica.Runtime.TrayStatusBarButton[])
 C Spica.Runtime.TrayTextSpan(System.Int32, System.Int32, Spica.Abstractions.Color)
 C Spica.Runtime.Ui(Spica.Runtime.UiContext)
 C Spica.Runtime.UiContext(System.Int32, System.Int32, System.Int32, System.Int32)
@@ -1802,7 +1803,15 @@ M Spica.Runtime.TrayIconPainter.Invoke(System.Int32) -> Spica.Runtime.TrayIconIm
 M Spica.Runtime.TrayMenuEntry.Check(System.String, System.Boolean, System.Action, System.Boolean) -> Spica.Runtime.TrayMenuEntry
 M Spica.Runtime.TrayMenuEntry.Item(System.String, System.Action, System.Boolean, System.ReadOnlyMemory<Spica.Runtime.TrayMenuEntry>, System.Boolean) -> Spica.Runtime.TrayMenuEntry
 M Spica.Runtime.TrayMenuEntry.Separator() -> Spica.Runtime.TrayMenuEntry
-M Spica.Runtime.TrayStatusBarState.Deconstruct(out System.String, out Spica.Abstractions.Color, out System.Boolean, out System.Boolean, out System.Boolean, out System.ReadOnlyMemory<Spica.Runtime.TrayTextSpan>) -> System.Void
+M Spica.Runtime.TrayStatusBarButton.<Clone>$() -> Spica.Runtime.TrayStatusBarButton
+M Spica.Runtime.TrayStatusBarButton.Deconstruct(out Spica.Abstractions.IconId, out System.Action) -> System.Void
+M Spica.Runtime.TrayStatusBarButton.Equals(Spica.Runtime.TrayStatusBarButton) -> System.Boolean
+M Spica.Runtime.TrayStatusBarButton.Equals(System.Object) -> System.Boolean
+M Spica.Runtime.TrayStatusBarButton.GetHashCode() -> System.Int32
+M Spica.Runtime.TrayStatusBarButton.ToString() -> System.String
+M Spica.Runtime.TrayStatusBarButton.op_Equality(Spica.Runtime.TrayStatusBarButton, Spica.Runtime.TrayStatusBarButton) -> System.Boolean
+M Spica.Runtime.TrayStatusBarButton.op_Inequality(Spica.Runtime.TrayStatusBarButton, Spica.Runtime.TrayStatusBarButton) -> System.Boolean
+M Spica.Runtime.TrayStatusBarState.Deconstruct(out System.String, out Spica.Abstractions.Color, out System.ReadOnlyMemory<Spica.Runtime.TrayTextSpan>, out Spica.Runtime.TrayStatusBarButton[]) -> System.Void
 M Spica.Runtime.TrayStatusBarState.Equals(Spica.Runtime.TrayStatusBarState) -> System.Boolean
 M Spica.Runtime.TrayStatusBarState.Equals(System.Object) -> System.Boolean
 M Spica.Runtime.TrayStatusBarState.GetHashCode() -> System.Int32
@@ -2912,17 +2921,14 @@ P Spica.Runtime.TrayIconOptions.ContextMenuRequested : System.Action<System.Int3
 P Spica.Runtime.TrayIconOptions.Icon : System.Nullable<Spica.Runtime.TrayIconImage>
 P Spica.Runtime.TrayIconOptions.IconPainter : Spica.Runtime.TrayIconPainter
 P Spica.Runtime.TrayIconOptions.MenuProvider : System.Func<System.Collections.Generic.IReadOnlyList<Spica.Runtime.TrayMenuEntry>>
+P Spica.Runtime.TrayIconOptions.NotificationIconPainter : Spica.Runtime.TrayIconPainter
 P Spica.Runtime.TrayIconOptions.StatusBar : Spica.Runtime.TrayStatusBarOptions
 P Spica.Runtime.TrayIconOptions.ToolTip : System.String
+P Spica.Runtime.TrayStatusBarButton.Action : System.Action
+P Spica.Runtime.TrayStatusBarButton.Icon : Spica.Abstractions.IconId
 P Spica.Runtime.TrayStatusBarOptions.Activated : System.Action
-P Spica.Runtime.TrayStatusBarOptions.LogoPainter : Spica.Runtime.TrayIconPainter
-P Spica.Runtime.TrayStatusBarOptions.Next : System.Action
-P Spica.Runtime.TrayStatusBarOptions.PlayPause : System.Action
-P Spica.Runtime.TrayStatusBarOptions.Previous : System.Action
-P Spica.Runtime.TrayStatusBarOptions.ToggleLike : System.Action
-P Spica.Runtime.TrayStatusBarState.HasTrack : System.Boolean
-P Spica.Runtime.TrayStatusBarState.Liked : System.Boolean
-P Spica.Runtime.TrayStatusBarState.Playing : System.Boolean
+P Spica.Runtime.TrayStatusBarOptions.IconPainter : Spica.Runtime.TrayIconPainter
+P Spica.Runtime.TrayStatusBarState.Buttons : Spica.Runtime.TrayStatusBarButton[]
 P Spica.Runtime.TrayStatusBarState.Spans : System.ReadOnlyMemory<Spica.Runtime.TrayTextSpan>
 P Spica.Runtime.TrayStatusBarState.Text : System.String
 P Spica.Runtime.TrayStatusBarState.TextColor : Spica.Abstractions.Color
@@ -3404,6 +3410,7 @@ T Spica.Runtime.TrayIconOptions
 T Spica.Runtime.TrayIconPainter
 T Spica.Runtime.TrayMenuEntry
 T Spica.Runtime.TrayNotificationKind
+T Spica.Runtime.TrayStatusBarButton
 T Spica.Runtime.TrayStatusBarOptions
 T Spica.Runtime.TrayStatusBarState
 T Spica.Runtime.TrayTextSpan
