@@ -30,8 +30,18 @@ internal sealed class MacPlatformBackend : PlatformBackend
         MacWindowChrome.TryMakeKeyAndOrderFront(sdlWindow);
     }
 
+    public override void ConfigureWindow(nint sdlWindow, in WindowOptions options)
+    {
+        // SDL 的 NOT_FOCUSABLE 在 macOS 上只阻止窗口成为 key/main，点击仍会激活整个应用；
+        // Focusable=false 的窗口应当点击后保持原应用前台
+        if (!options.Focusable) MacWindowChrome.TrySetPreventsActivation(sdlWindow, true);
+    }
+
     public override bool SetClickThrough(nint sdlWindow, bool enabled)
         => MacWindowChrome.TrySetIgnoresMouseEvents(sdlWindow, enabled);
+
+    public override void ReapplyClickThrough(nint sdlWindow)
+        => MacWindowChrome.TrySetIgnoresMouseEvents(sdlWindow, true);
 
     public override IWindowChrome CreateChrome(nint sdlWindow, Action afterApply,
         Func<float> getDpiScale, Func<int> getLogicalWidth, Func<int> getLogicalHeight)

@@ -11,6 +11,7 @@ internal sealed class MacWindowChrome : IWindowChrome
     private const string ObjC = "/usr/lib/libobjc.A.dylib";
 
     private const ulong StyleFullSizeContentView = 1u << 15;
+    private const ulong StyleNonactivatingPanel = 1u << 7;
 
     private const ulong TitleVisible = 0;
     private const ulong TitleHidden = 1;
@@ -121,6 +122,7 @@ internal sealed class MacWindowChrome : IWindowChrome
     private static readonly nint SelSetContentSize = Sel("setContentSize:");
     private static readonly nint SelRespondsToSelector = Sel("respondsToSelector:");
     private static readonly nint SelSetIgnoresMouseEvents = Sel("setIgnoresMouseEvents:");
+    private static readonly nint SelSetPreventsActivation = Sel("_setPreventsActivation:");
     private static readonly nint SelSetCornerRadius = Sel("_setCornerRadius:");
     private static readonly nint SelInvalidateShadow = Sel("invalidateShadow");
     private static readonly nint SelSetOpaque = Sel("setOpaque:");
@@ -172,6 +174,24 @@ internal sealed class MacWindowChrome : IWindowChrome
         nint nsWindow = NsWindowOf(sdlWindow);
         if (nsWindow == 0) return false;
         MsgVoidBool(nsWindow, SelSetIgnoresMouseEvents, ignores);
+        return true;
+    }
+
+    // 控制窗口被点击时是否激活整个应用。公开的 nonactivatingPanel 样式位只对
+    // 创建时就是 NSPanel 的窗口生效，SDL 建的是普通 NSWindow，因此通过 AppKit 的
+    // 私有开关同步窗口服务标签；选择子缺失时退回样式位。
+    internal static bool TrySetPreventsActivation(nint sdlWindow, bool prevents)
+    {
+        nint nsWindow = NsWindowOf(sdlWindow);
+        if (nsWindow == 0) return false;
+        if (MsgBoolSel(nsWindow, SelRespondsToSelector, SelSetPreventsActivation))
+        {
+            MsgVoidBool(nsWindow, SelSetPreventsActivation, prevents);
+            return true;
+        }
+        ulong mask = MsgUlong(nsWindow, SelStyleMask);
+        mask = prevents ? mask | StyleNonactivatingPanel : mask & ~StyleNonactivatingPanel;
+        MsgVoidUlong(nsWindow, SelSetStyleMask, mask);
         return true;
     }
 

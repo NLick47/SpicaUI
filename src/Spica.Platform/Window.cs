@@ -33,6 +33,8 @@ public sealed unsafe class Window : IUiWindow
     private int _pendingCount;
     private Func<int, int, WindowHit>? _hitTest;
     private GCHandle _hitTestHandle;
+    private bool _clickThrough;
+    private bool _clickThroughNative;
 
     public nint Renderer => _renderer;
     public int LogicalWidth { get; private set; }
@@ -148,6 +150,7 @@ public sealed unsafe class Window : IUiWindow
             chrome = _backend.CreateChrome(_window, RefreshSize,
                 () => DpiScale, () => LogicalWidth, () => LogicalHeight);
             Chrome = chrome;
+            _backend.ConfigureWindow(_window, options);
 
             _freq = Sdl.SDL_GetPerformanceFrequency();
             _startCounter = Sdl.SDL_GetPerformanceCounter();
@@ -325,8 +328,20 @@ public sealed unsafe class Window : IUiWindow
 
     public void SetClickThrough(bool enabled)
     {
+        if (enabled && !_clickThrough && _input is { } input)
+        {
+            // 进入穿透后窗口不再接收鼠标事件，清掉按住的按钮避免状态卡住
+            input.LeftDown = false;
+            input.MiddleDown = false;
+            input.RightDown = false;
+        }
+        _clickThrough = enabled;
         if (_disposed || _window == 0) return;
-        if (_backend.SetClickThrough(_window, enabled)) return;
+        if (_backend.SetClickThrough(_window, enabled))
+        {
+            _clickThroughNative = true;
+            return;
+        }
 
         // 其他平台退回窗口形状：全透明的形状不接收点击（要求创建时带透明标志）
         if (!enabled)
@@ -359,6 +374,11 @@ public sealed unsafe class Window : IUiWindow
             }
         }
         _pendingCount = 0;
+
+        // SDL 的 macOS 透明窗口会在每次鼠标移动时按窗口形状重写 ignoresMouseEvents，
+        // 把外部设置的整窗穿透冲回 false；这里在事件泵之后重申框架记录的穿透状态
+        if (_clickThrough && _clickThroughNative && !_disposed && _window != 0)
+            _backend.ReapplyClickThrough(_window);
     }
 
     private static void Dispatch(Sdl.Event* ev)
@@ -410,6 +430,14 @@ public sealed unsafe class Window : IUiWindow
     {
         var input = _input;
         if (input is null) return;
+
+        // 穿透状态下即便 SDL 事件队列里还有切到穿透前排队的鼠标事件，也不能再消费
+        if (_clickThrough)
+        {
+            int type = (int)ev->Type;
+            if (type is Sdl.EventMouseMotion or Sdl.EventMouseButtonDown or Sdl.EventMouseButtonUp or Sdl.EventMouseWheel)
+                return;
+        }
 
         // Windows 的事件坐标是物理像素，界面用的是逻辑坐标
         float coordScale = _backend.PointerScale(DpiScale, _lowDpi);

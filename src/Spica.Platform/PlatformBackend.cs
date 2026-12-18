@@ -30,6 +30,9 @@ internal abstract class PlatformBackend
 
     public virtual void ConfigureHints() { }
 
+    // 窗口创建后的平台级行为修正：把 WindowOptions 的平台无关语义落实到原生窗口。
+    public virtual void ConfigureWindow(nint sdlWindow, in WindowOptions options) { }
+
     public virtual void Activate(nint sdlWindow)
     {
         Sdl.SDL_ShowWindow(sdlWindow);
@@ -44,6 +47,9 @@ internal abstract class PlatformBackend
 
     // 整窗鼠标穿透。返回 false 时 Window 退回 SDL_SetWindowShape 的通用实现。
     public virtual bool SetClickThrough(nint sdlWindow, bool enabled) => false;
+
+    // 某些平台的 SDL 会在事件泵里自行改写穿透状态，需要在每帧泵事件后重申。
+    public virtual void ReapplyClickThrough(nint sdlWindow) { }
 
     public virtual nint NativeWindowHandle(nint sdlWindow) => 0;
 
