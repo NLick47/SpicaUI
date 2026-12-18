@@ -25,11 +25,13 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
     private const float IconLogicalSize = 22f;
     private const float StatusLogoSize = 17f;
     private const float StatusGlyphSize = 20f;
-    private const float StatusSlotWidth = 25f;
+    // 悬停控制条与文字状态条保持同宽，避免菜单栏其它项目左右跳动/隐藏图标闪现
+    private const float StatusSlotWidth = 40f;
     private const float StatusSlotCount = 5f;
     private const float StatusControlsHeight = 22f;
     private const float StatusControlsWidth = StatusSlotWidth * StatusSlotCount;
-    private const float StatusControlsPadding = 8f;
+    private const float StatusControlsPadding = 0f;
+    private const float StatusSlotOffset = -1f;
     private const float StatusTextWidth = 200f;
     private const float StatusTextTargetWidth = 156f;
 
@@ -88,7 +90,8 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
     private bool _hasHoverBounds;
     private long _lastHoverPoll;
     private nint _logoImage;
-    private readonly nint[] _controlImages = new nint[4];
+    private readonly nint[] _controlImages = new nint[4 * 6];
+    private int _hoveredSlot = 5;
 
     private MacTrayIcon(TrayIconOptions options)
     {
@@ -231,8 +234,10 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
             GetMouseLocation(out int mx, out int my);
             over = hit.Contains(mx, my);
         }
-        if (over == _hovered) return;
+        int slot = over ? StatusSlotAtCursor() : 5;
+        if (over == _hovered && slot == _hoveredSlot) return;
         _hovered = over;
+        _hoveredSlot = slot;
         ApplyStatusDisplay();
     }
 
@@ -248,14 +253,14 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
                 nint controls = EnsureStatusControls(_statusState.Playing, _statusState.Liked);
                 MsgVoidUlong(_button, MacObjC.Sel("setImagePosition:"), 1); // NSImageOnly
                 if (controls != 0) MacObjC.MsgVoid(_button, MacObjC.Sel("setImage:"), controls);
-                MsgVoidDouble(_statusItem, MacObjC.Sel("setLength:"),
-                    StatusControlsWidth + StatusControlsPadding * 2f);
+                MsgVoidDouble(_statusItem, MacObjC.Sel("setLength:"), StatusTextWidth);
             }
             else
             {
                 string text = _hasStatusState ? _statusState.Text ?? "" : "Spica-Kg";
                 Color color = _hasStatusState ? _statusState.TextColor : new Color(95, 212, 255);
-                SetStatusTitle(text, color, StatusTextTargetWidth);
+                SetStatusTitle(text, color, StatusTextTargetWidth,
+                    _hasStatusState ? _statusState.Spans : default);
                 nint logo = EnsureStatusLogo();
                 // 歌词长度变化时状态项宽度保持固定，文字补到固定宽度，避免整条菜单栏左右跳动
                 MsgVoidUlong(_button, MacObjC.Sel("setAlignment:"), 0); // NSTextAlignmentLeft
@@ -270,7 +275,8 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
         }
     }
 
-    private void SetStatusTitle(string text, in Color color, float targetWidth = 0f)
+    private void SetStatusTitle(string text, in Color color, float targetWidth = 0f,
+        ReadOnlyMemory<TrayTextSpan> spans = default)
     {
         nint dict = 0, attr = 0;
         nint pool = MacObjC.PushPool();
@@ -280,7 +286,7 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
                 MacObjC.Sel("systemFontOfSize:weight:"), 13.0, 0.3);
             nint nsColor = MsgColor(MacObjC.objc_getClass("NSColor"),
                 MacObjC.Sel("colorWithSRGBRed:green:blue:alpha:"),
-                color.R / 255.0, color.G / 255.0, color.B / 255.0, 1.0);
+                color.R / 255.0, color.G / 255.0, color.B / 255.0, color.A / 255.0);
             dict = MacObjC.Msg(MacObjC.Msg(MacObjC.objc_getClass("NSMutableDictionary"),
                 MacObjC.Sel("alloc")), MacObjC.Sel("init"));
             if (font != 0)
@@ -327,7 +333,21 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
                         MacObjC.Utf8String("NSKern"), number, (nuint)(drawText.Length - 1), 1);
                 }
             }
-            MacObjC.MsgVoid(_button, MacObjC.Sel("setAttributedTitle:"), attr);
+            if (attr != 0 && !spans.IsEmpty)
+            {
+                // 通用分段着色：只按范围覆盖颜色，不关心分段语义
+                ReadOnlySpan<TrayTextSpan> runs = spans.Span;
+                for (int i = 0; i < runs.Length; i++)
+                {
+                    int start = Math.Clamp(runs[i].Start, 0, text.Length);
+                    int length = Math.Clamp(runs[i].Length, 0, text.Length - start);
+                    if (length == 0) continue;
+                    nint runColor = MakeNSColor(runs[i].Color);
+                    MsgAddAttribute(attr, MacObjC.Sel("addAttribute:value:range:"),
+                        MacObjC.Utf8String("NSColor"), runColor, (nuint)start, (nuint)length);
+                }
+            }
+            if (attr != 0) MacObjC.MsgVoid(_button, MacObjC.Sel("setAttributedTitle:"), attr);
         }
         finally
         {
@@ -336,6 +356,11 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
             MacObjC.PopPool(pool);
         }
     }
+
+    private static nint MakeNSColor(in Color color)
+        => MsgColor(MacObjC.objc_getClass("NSColor"),
+            MacObjC.Sel("colorWithSRGBRed:green:blue:alpha:"),
+            color.R / 255.0, color.G / 255.0, color.B / 255.0, color.A / 255.0);
 
     private nint EnsureStatusLogo()
     {
@@ -348,13 +373,14 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
 
     private nint EnsureStatusControls(bool playing, bool liked)
     {
-        int index = (playing ? 1 : 0) | (liked ? 2 : 0);
+        int slot = _hoveredSlot is >= 0 and < 5 ? _hoveredSlot : 5;
+        int index = ((playing ? 1 : 0) | (liked ? 2 : 0)) * 6 + slot;
         if (_controlImages[index] != 0) return _controlImages[index];
-        _controlImages[index] = BuildStatusControlsImage(playing, liked);
+        _controlImages[index] = BuildStatusControlsImage(playing, liked, slot);
         return _controlImages[index];
     }
 
-    private nint BuildStatusControlsImage(bool playing, bool liked)
+    private nint BuildStatusControlsImage(bool playing, bool liked, int hoverSlot)
     {
         nint nsImage = MacObjC.MsgSizeArg(
             MacObjC.Msg(MacObjC.objc_getClass("NSImage"), MacObjC.Sel("alloc")),
@@ -368,6 +394,7 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
             int pw = (int)MathF.Round(StatusControlsWidth * scale);
             int ph = (int)MathF.Round(StatusControlsHeight * scale);
             var pixels = new Color[pw * ph];
+            if (hoverSlot >= 0 && hoverSlot < 5) DrawStatusSlotHighlight(pixels, pw, ph, scale, hoverSlot);
             DrawStatusGlyph(pixels, pw, ph, scale, IconId.Previous, 0, StatusGlyphSize);
             DrawStatusGlyph(pixels, pw, ph, scale, playing ? IconId.Pause : IconId.Play, 1, StatusGlyphSize);
             DrawStatusGlyph(pixels, pw, ph, scale, IconId.Next, 2, StatusGlyphSize);
@@ -386,12 +413,40 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
         return nsImage;
     }
 
+    private static void DrawStatusSlotHighlight(Color[] dst, int width, int height, int scale, int slot)
+    {
+        float cx = (StatusSlotOffset + (slot + 0.5f) * StatusSlotWidth) * scale;
+        float cy = StatusControlsHeight * 0.5f * scale;
+        float halfW = 15f * scale;
+        float halfH = 10f * scale;
+        float radius = 5f * scale;
+        int x0 = Math.Max(0, (int)MathF.Floor(cx - halfW - 1));
+        int x1 = Math.Min(width - 1, (int)MathF.Ceiling(cx + halfW + 1));
+        int y0 = Math.Max(0, (int)MathF.Floor(cy - halfH - 1));
+        int y1 = Math.Min(height - 1, (int)MathF.Ceiling(cy + halfH + 1));
+        for (int y = y0; y <= y1; y++)
+        {
+            for (int x = x0; x <= x1; x++)
+            {
+                float px = MathF.Abs(x + 0.5f - cx) - (halfW - radius);
+                float py = MathF.Abs(y + 0.5f - cy) - (halfH - radius);
+                float ox = MathF.Max(px, 0f), oy = MathF.Max(py, 0f);
+                float dist = MathF.Sqrt(ox * ox + oy * oy) + MathF.Min(MathF.Max(px, py), 0f) - radius;
+                float a = Math.Clamp(0.5f - dist, 0f, 1f) * (44f / 255f);
+                if (a <= 0f) continue;
+                byte alpha = (byte)Math.Clamp(a * 255f + 0.5f, 0, 255);
+                var old = dst[y * width + x];
+                dst[y * width + x] = new Color(0, 0, 0, Math.Max(old.A, alpha));
+            }
+        }
+    }
+
     private static void DrawStatusGlyph(Color[] dst, int width, int height, int scale, IconId icon,
         int slot, float logicalSize)
     {
         int px = Math.Max(2, (int)MathF.Round(logicalSize * scale));
         if (px > 128) return;
-        int x0 = (int)MathF.Round((slot + 0.5f) * StatusSlotWidth * scale - px * 0.5f);
+        int x0 = (int)MathF.Round((StatusSlotOffset + (slot + 0.5f) * StatusSlotWidth) * scale - px * 0.5f);
         int y0 = (int)MathF.Round(StatusControlsHeight * 0.5f * scale - px * 0.5f);
         if (icon is IconId.Previous or IconId.Next or IconId.Play or IconId.Pause)
         {
@@ -479,7 +534,7 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
         }
         if (logo is not { } image || image.Width <= 0 || image.Height <= 0) return;
         var src = image.Pixels.Span;
-        int x0 = (int)MathF.Round((slot + 0.5f) * StatusSlotWidth * scale - image.Width * 0.5f);
+        int x0 = (int)MathF.Round((StatusSlotOffset + (slot + 0.5f) * StatusSlotWidth) * scale - image.Width * 0.5f);
         int y0 = (int)MathF.Round(StatusControlsHeight * 0.5f * scale - image.Height * 0.5f);
         for (int y = 0; y < image.Height; y++)
         {
@@ -522,9 +577,9 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
     {
         if (!TryGetIconBounds(out var bounds)) return 4;
         GetMouseLocation(out int mx, out int my);
-        // 状态项右边缘固定，悬停控制图宽度固定，按右边缘推算图像左起点更稳
-        float imageLeft = bounds.Right - StatusControlsPadding - StatusControlsWidth;
-        float imageX = mx - imageLeft;
+        // 状态项与悬停控制图同宽，图像左起点就是状态项左边缘
+        float imageLeft = bounds.Left + StatusControlsPadding;
+        float imageX = mx - imageLeft - StatusSlotOffset;
         if (imageX < 0f || imageX >= StatusControlsWidth) return 4;
         int slot = (int)(imageX / StatusSlotWidth);
         return Math.Clamp(slot, 0, (int)StatusSlotCount - 1);

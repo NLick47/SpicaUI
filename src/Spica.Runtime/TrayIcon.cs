@@ -67,13 +67,18 @@ public readonly struct TrayMenuEntry
     public static TrayMenuEntry Separator() => new("", null, false, false, true, false, default);
 }
 
+/// <summary>状态栏文字的一段着色范围（UTF-16 下标）；用于通用多色文本渲染。</summary>
+public readonly record struct TrayTextSpan(int Start, int Length, Color Color);
+
 /// <summary>macOS 菜单栏状态条内容：空闲/播放时显示的文字、文字颜色与状态。</summary>
+/// <param name="Spans">可选的分段着色范围；未覆盖部分沿用 <paramref name="TextColor"/>。</param>
 public readonly record struct TrayStatusBarState(
     string Text,
     Color TextColor,
     bool Playing,
     bool HasTrack,
-    bool Liked);
+    bool Liked,
+    ReadOnlyMemory<TrayTextSpan> Spans = default);
 
 /// <summary>macOS 菜单栏「文字/歌词 + 悬停播放控制」样式（类似 QQ 音乐状态栏）。</summary>
 public sealed class TrayStatusBarOptions
