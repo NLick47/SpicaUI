@@ -38,8 +38,11 @@ public sealed unsafe class FontBaker : IDisposable
     private readonly List<int> _evictable = new();
     private int _startupCount;
 
-    // 图集的字形区满了：宿主据此回收按需烘的字形
     public static bool EvictRequested { get; set; }
+
+    internal bool EvictPending { get; private set; }
+
+    internal void ClearEvictRequest() => EvictPending = false;
 
     public void EnableOnDemand()
     {
@@ -80,6 +83,7 @@ public sealed unsafe class FontBaker : IDisposable
             _table.Clear(cp);
             evicted++;
         }
+        EvictPending = false;
         return evicted;
     }
 
@@ -88,6 +92,7 @@ public sealed unsafe class FontBaker : IDisposable
     {
         for (int i = _evictable.Count - 1; i >= _startupCount; i--) _table.Clear(_evictable[i]);
         _evictable.RemoveRange(_startupCount, _evictable.Count - _startupCount);
+        EvictPending = false;
     }
 
     // size 是逻辑字号，框架按 dpi 换算成整数物理像素烘焙，调用方不再自己乘缩放
@@ -170,7 +175,7 @@ public sealed unsafe class FontBaker : IDisposable
 
         if (codepoint < 0 || codepoint >= _table.Capacity) return false;
 
-        bool baked = BakeGlyph(codepoint);
+        bool baked = BakeGlyph(codepoint, out bool atlasFull);
         if (baked) GlyphsBaked++;
         // 部分相位烘了也要记上，回收时才不会留下失效矩形
         if (baked || _table.Get(codepoint).IsBaked)
@@ -181,7 +186,7 @@ public sealed unsafe class FontBaker : IDisposable
 
         // 图集满了标缺失，避免每帧反复光栅化
         // 记进可回收列表，宿主回收后会自动重烘
-        if (EvictRequested && !_table.Get(codepoint).Missing)
+        if (atlasFull && !_table.Get(codepoint).Missing)
         {
             _table.Set(codepoint, new Glyph { Missing = true });
             _evictable.Add(codepoint);
@@ -189,8 +194,9 @@ public sealed unsafe class FontBaker : IDisposable
         return false;
     }
 
-    private bool BakeGlyph(int codepoint)
+    private bool BakeGlyph(int codepoint, out bool atlasFull)
     {
+        atlasFull = false;
         if (!_rasterizer.HasGlyph(codepoint, out int glyph))
         {
             _table.Set(codepoint, new Glyph { Advance = Size * 0.5f, Width = 0, Height = 0, Missing = true });
@@ -220,7 +226,9 @@ public sealed unsafe class FontBaker : IDisposable
                     Console.WriteLine("[FontBaker] glyph region full; on-demand glyphs will be recycled.");
                 }
                 // 不标缺失，宿主回收后会重烘
+                EvictPending = true;
                 EvictRequested = true;
+                atlasFull = true;
                 return false;
             }
 

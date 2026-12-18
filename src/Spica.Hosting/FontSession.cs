@@ -146,6 +146,9 @@ public sealed class FontSession : IDisposable
         Bold?.MarkStartup();
     }
 
+    internal bool EvictRequested
+        => Primary.EvictPending || (Bakery?.EvictRequested ?? false) || (Bold?.EvictRequested ?? false);
+
     internal void RewindOnDemand()
     {
         Primary.RewindOnDemand();
@@ -156,8 +159,11 @@ public sealed class FontSession : IDisposable
     internal int EvictOnDemand(int max)
     {
         int total = Primary.EvictDemand(max);
-        if (Bakery is not null) total += Bakery.EvictDemand(Math.Max(0, max - total));
-        if (Bold is not null) total += Bold.EvictDemand(Math.Max(0, max - total));
+        if (Bakery is not null && total < max) total += Bakery.EvictDemand(max - total);
+        if (Bold is not null && total < max) total += Bold.EvictDemand(max - total);
+        Primary.ClearEvictRequest();
+        Bakery?.ClearEvictRequest();
+        Bold?.ClearEvictRequest();
         return total;
     }
 }

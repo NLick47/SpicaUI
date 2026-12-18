@@ -60,7 +60,26 @@ public sealed unsafe class FontBakery : IDisposable
             total += _bakers[i].EvictDemand(max - total);
         for (int i = 0; i < _fallbackBakers.Count && total < max; i++)
             total += _fallbackBakers[i].EvictDemand(max - total);
+        ClearEvictRequest();
         return total;
+    }
+
+    internal bool EvictRequested
+    {
+        get
+        {
+            for (int i = 0; i < _bakers.Count; i++)
+                if (_bakers[i].EvictPending) return true;
+            for (int i = 0; i < _fallbackBakers.Count; i++)
+                if (_fallbackBakers[i].EvictPending) return true;
+            return false;
+        }
+    }
+
+    internal void ClearEvictRequest()
+    {
+        for (int i = 0; i < _bakers.Count; i++) _bakers[i].ClearEvictRequest();
+        for (int i = 0; i < _fallbackBakers.Count; i++) _fallbackBakers[i].ClearEvictRequest();
     }
 
     public long GlyphsBaked
@@ -205,6 +224,7 @@ public sealed unsafe class FontBakery : IDisposable
     {
         for (int i = 0; i < _bakers.Count; i++) _bakers[i].RewindOnDemand();
         for (int i = 0; i < _fallbackBakers.Count; i++) _fallbackBakers[i].RewindOnDemand();
+        ClearEvictRequest();
     }
 
     public bool BakeAscii(float size)

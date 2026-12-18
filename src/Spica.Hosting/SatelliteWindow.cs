@@ -186,7 +186,12 @@ public sealed class SatelliteWindow : IDisposable
     internal void Frame(in HostFrame main, Theme theme)
     {
         if (_disposed) return;
+        try { FrameCore(main, theme); }
+        catch (Exception ex) { AppHost.ReportFrameError("Satellite", ex); }
+    }
 
+    private void FrameCore(in HostFrame main, Theme theme)
+    {
         var ctx = Context;
         ctx.BeginFrame(main.Now, _window.LogicalWidth, _window.LogicalHeight);
         ImageStore?.BeginFrame(main.Index);
@@ -199,15 +204,15 @@ public sealed class SatelliteWindow : IDisposable
 
         // Update 一直跑：显示和隐藏就是它决定的；隐藏时不画也不提交
         var frame = new HostFrame(main.Now, main.Dt, main.Index, main.Scheme, ctx, main.ContentReady);
-        _app.Update(frame);
+        try { _app.Update(frame); }
+        catch (Exception ex) { AppHost.ReportFrameError("Satellite.Update", ex); }
         if (!_visible) return;
         ctx.Theme = theme;
 
         // 字形区满了：有按需字形块分配时只回收最旧的一批，旧式整块字形区才整体回卷
-        if (_font is { } session && FontBaker.EvictRequested
+        if (_font is { } session && session.EvictRequested
             && Environment.TickCount64 - _lastGlyphEvict > 250)
         {
-            FontBaker.EvictRequested = false;
             _lastGlyphEvict = Environment.TickCount64;
             if (_renderer.Atlas.DemandGlyphRegionActive)
             {
@@ -228,7 +233,7 @@ public sealed class SatelliteWindow : IDisposable
         }
         catch (Exception ex)
         {
-            SpicaHost.Report(ex);
+            AppHost.ReportFrameError("Satellite.Draw", ex);
             ctx.ResetFrameContent();
             AppHost.DrawSafeFrame(ref ui);
         }
