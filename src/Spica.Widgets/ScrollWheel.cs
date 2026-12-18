@@ -6,6 +6,13 @@ namespace Spica.Widgets;
 
 public static class ScrollWheel
 {
+    // 慢速触摸板滚动时并非每帧都有滚轮事件；只按当帧位移判断滚动，
+    // 空档帧会误放行悬停，导致行上的播放/暂停提示一帧隐一帧现。收手后保留一小段冷却。
+    internal const double HoverSuppressHold = 0.15;
+
+    internal static bool RecentlyScrolled(in ScrollState scroll, double now)
+        => scroll.InputAt > 0.0 && now - scroll.InputAt < HoverSuppressHold;
+
     public static void Apply(ref ScrollState scroll, UiContext ctx, Theme theme)
         => Apply(ref scroll, ctx, theme, horizontal: false, vertical: true);
 

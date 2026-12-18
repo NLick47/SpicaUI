@@ -836,6 +836,61 @@ internal static partial class Program
         float indicatorPos = ctx19.Values.Get(WidgetId.Hash("tabs") ^ 0x54414253, -1f);
         Check("tab indicator slides between tabs", indicatorPos > 0f && indicatorPos < 2f,
             indicatorPos.ToString());
+
+        // ---- 慢速滚动：滚轮事件空档帧不能让悬停闪回（播放图标逐帧闪） ----
+        var slowCtx = new UiContext();
+        slowCtx.Glyphs = FakeGlyphs.Create();
+        var slowTable = new TableView
+        {
+            Columns = new[] { TableColumn.Flexible("标题") },
+            RowHeight = 40f,
+            HeaderHeight = 0f,
+            RowCount = 1000,
+            InteractionId = 1002,
+        };
+        bool pointerRowHovered = false;
+        slowTable.RowRenderer = (ref Ui u, TableView v, in TableRowInfo row) =>
+        {
+            if (row.Row.Y <= 50f && 50f < row.Row.Bottom) pointerRowHovered = row.Hovered;
+        };
+        var slowArea = new Rect(0, 0, 300f, 200f);
+        double slowClock = 0;
+        slowCtx.BeginFrame(slowClock, 400f, 300f);
+        slowCtx.Input.MouseX = 50f;
+        slowCtx.Input.MouseY = 50f;
+        var slowUi = new Ui(slowCtx);
+        slowUi.Table(slowTable, slowArea);
+        Check("pointer row starts hovered", pointerRowHovered && !slowCtx.ScrollActive,
+            $"active={slowCtx.ScrollActive} hover={pointerRowHovered}");
+
+        slowClock = 1.0 / 60.0;
+        slowCtx.BeginFrame(slowClock, 400f, 300f);
+        slowCtx.Input.MouseX = 50f;
+        slowCtx.Input.MouseY = 50f;
+        slowCtx.Input.AddWheel(0f, -1f, WheelKind.Trackpad, 10f, slowClock);
+        slowUi = new Ui(slowCtx);
+        slowUi.Table(slowTable, slowArea);
+        Check("wheel frame suppresses hover", slowCtx.ScrollActive && !pointerRowHovered,
+            $"active={slowCtx.ScrollActive} hover={pointerRowHovered}");
+
+        slowClock = 2.0 / 60.0;
+        slowCtx.BeginFrame(slowClock, 400f, 300f);
+        slowCtx.Input.MouseX = 50f;
+        slowCtx.Input.MouseY = 50f;
+        slowUi = new Ui(slowCtx);
+        slowUi.Table(slowTable, slowArea);
+        Check("scroll hover stays suppressed through slow event gap",
+            slowCtx.ScrollActive && !pointerRowHovered,
+            $"active={slowCtx.ScrollActive} hover={pointerRowHovered}");
+
+        slowClock = 1.0 / 60.0 + 0.2;
+        slowCtx.BeginFrame(slowClock, 400f, 300f);
+        slowCtx.Input.MouseX = 50f;
+        slowCtx.Input.MouseY = 50f;
+        slowUi = new Ui(slowCtx);
+        slowUi.Table(slowTable, slowArea);
+        Check("hover returns after scroll settles", !slowCtx.ScrollActive && pointerRowHovered,
+            $"active={slowCtx.ScrollActive} hover={pointerRowHovered}");
     }
 
     private static void ScaleGovernanceChecks()

@@ -205,7 +205,8 @@ public static class ScrollWidgets
                 _ => scroll.Step2D(t.Motion, ScrollWheel.FrameDelta(ctx), maxX, maxY, ctx.Now),
             };
             if (stepping) ctx.RequestWakeAt(ctx.Now + 1.0 / 120.0);
-            if (MathF.Abs(scroll.X - xBefore) > 0.01f || MathF.Abs(scroll.Y - yBefore) > 0.01f)
+            if (MathF.Abs(scroll.X - xBefore) > 0.01f || MathF.Abs(scroll.Y - yBefore) > 0.01f
+                || ScrollWheel.RecentlyScrolled(scroll, ctx.Now))
                 ctx.ScrollActive = true;
             if (UiProbe.Enabled) ctx.Probe.Scroll(key, scroll.Y, maxY, viewport.H, totalH);
 

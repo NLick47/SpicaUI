@@ -57,8 +57,10 @@ public static class TableWidgets
                     ref view.Scroll, maxScroll, viewportH, contentH, pointerOver, ctx.Now)
                 : default;
 
-            // 滚动中的行不认悬停：否则滑到指针底下的那一行会亮出爱心/下一首
-            bool scrolling = MathF.Abs(view.Scroll.Y - scrollAtFrameStart) > 0.01f;
+            // 滚动中的行不认悬停：否则滑到指针底下的那一行会亮出爱心/下一首。
+            // 慢速滚动的事件有空档帧，冷却期内仍算滚动中，避免悬停逐帧闪。
+            bool scrolling = MathF.Abs(view.Scroll.Y - scrollAtFrameStart) > 0.01f
+                || ScrollWheel.RecentlyScrolled(view.Scroll, ctx.Now);
             if (scrolling) ctx.ScrollActive = true;
 
             // 只认帧首焦点行，否则一次按键会跳好几行

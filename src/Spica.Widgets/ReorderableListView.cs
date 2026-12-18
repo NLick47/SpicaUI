@@ -125,7 +125,8 @@ public static class ReorderableListViewWidgets
             if (view.Scroll.Y > maxScroll && (view.Scroll.Goal is null || view.Scroll.Goal > maxScroll))
                 view.Scroll.JumpTo(maxScroll, maxScroll);
 
-            bool scrolling = MathF.Abs(view.Scroll.Y - scrollBefore) > 0.01f;
+            bool scrolling = MathF.Abs(view.Scroll.Y - scrollBefore) > 0.01f
+                || ScrollWheel.RecentlyScrolled(view.Scroll, ctx.Now);
             if (scrolling) ctx.ScrollActive = true;
 
             if (UiProbe.Enabled)
