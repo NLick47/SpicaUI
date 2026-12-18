@@ -59,6 +59,10 @@ public sealed unsafe class PlatformServices : IPlatformServices, IDisposable
     public ITrayIcon? CreateTrayIcon(TrayIconOptions options)
         => PlatformBackends.Current.CreateTray(options);
 
+    /// <summary>设置系统重新激活应用（如 macOS 点击 Dock 图标）时的回调。</summary>
+    public void SetReopenHandler(Action? handler)
+        => PlatformBackends.Current.SetReopenHandler(handler);
+
     /// <summary>包含指定屏幕点的显示器可用区域（去掉任务栏/程序坞），与窗口坐标同一坐标系。</summary>
     public Rect GetDisplayUsableBounds(int screenX, int screenY)
     {

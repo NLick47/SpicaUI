@@ -22,11 +22,11 @@ public sealed unsafe class OffscreenWindow : IUiWindow
     private bool _disposed;
 
     public nint Renderer => _renderer;
-    public int LogicalWidth { get; }
-    public int LogicalHeight { get; }
-    public int PixelWidth { get; }
-    public int PixelHeight { get; }
-    public float DpiScale { get; }
+    public int LogicalWidth { get; private set; }
+    public int LogicalHeight { get; private set; }
+    public int PixelWidth { get; private set; }
+    public int PixelHeight { get; private set; }
+    public float DpiScale { get; private set; }
 
     public float DisplayScale => DpiScale;
     public double Now => _frame / 60.0;
@@ -88,6 +88,34 @@ public sealed unsafe class OffscreenWindow : IUiWindow
     public void SyncTextInput(in InputSnapshot input, bool anyFocused) { }
     public void Delay(int ms) { }
     public void SetTitle(string title) { }
+
+    // 离屏窗口的缩放按构造时的倍率重建渲染目标，供正文大小变化等运行时改尺寸的流程使用
+    public void SetLogicalSize(int width, int height)
+    {
+        if (_disposed) return;
+        width = Math.Max(1, width);
+        height = Math.Max(1, height);
+        if (width == LogicalWidth && height == LogicalHeight) return;
+
+        float scale = LogicalWidth > 0 ? (float)PixelWidth / LogicalWidth : 1f;
+        int pixelW = Math.Max(1, (int)MathF.Round(width * scale));
+        int pixelH = Math.Max(1, (int)MathF.Round(height * scale));
+        nint target = Sdl.SDL_CreateTexture(_renderer, Sdl.PixelFormatRGBA8888, Sdl.TextureAccessTarget, pixelW, pixelH);
+        if (target == 0) return;
+        if (!Sdl.SDL_SetRenderTarget(_renderer, target))
+        {
+            Sdl.SDL_DestroyTexture(target);
+            return;
+        }
+        if (_target != 0) Sdl.SDL_DestroyTexture(_target);
+        _target = target;
+        LogicalWidth = width;
+        LogicalHeight = height;
+        PixelWidth = pixelW;
+        PixelHeight = pixelH;
+        DpiScale = (float)pixelW / width;
+        Sdl.SDL_SetRenderLogicalPresentation(_renderer, LogicalWidth, LogicalHeight, Sdl.LogicalPresentationLetterbox);
+    }
 
     public void Dispose()
     {

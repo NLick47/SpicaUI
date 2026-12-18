@@ -164,6 +164,9 @@ public sealed class SatelliteWindow : IDisposable
 
     public void SetPosition(int x, int y) => _native?.SetPosition(x, y);
 
+    /// <summary>按逻辑尺寸调整附属窗口大小（macOS 是点，Windows 由窗口实现换算物理像素）。</summary>
+    public void SetSize(int width, int height) => _window.SetLogicalSize(Math.Max(1, width), Math.Max(1, height));
+
     /// <summary>把附属窗口激活到前台；还没显示时会等到第一帧画完再激活。</summary>
     public void Activate()
     {

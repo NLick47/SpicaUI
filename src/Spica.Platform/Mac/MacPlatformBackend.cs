@@ -20,10 +20,14 @@ internal sealed class MacPlatformBackend : PlatformBackend
 
     public override ITrayIcon? CreateTray(TrayIconOptions options) => MacTrayIcon.TryCreate(options);
 
+    public override void SetReopenHandler(Action? handler) => MacApplication.SetReopenHandler(handler);
+
     public override void Activate(nint sdlWindow)
     {
         base.Activate(sdlWindow);
         MacApplication.Activate();
+        // 应用激活后把目标窗口设为 key 并前置，确保从托盘/Dock 恢复的窗口能立刻接收输入
+        MacWindowChrome.TryMakeKeyAndOrderFront(sdlWindow);
     }
 
     public override bool SetClickThrough(nint sdlWindow, bool enabled)

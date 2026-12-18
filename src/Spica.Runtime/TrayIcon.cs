@@ -67,10 +67,36 @@ public readonly struct TrayMenuEntry
     public static TrayMenuEntry Separator() => new("", null, false, false, true, false, default);
 }
 
+/// <summary>macOS 菜单栏状态条内容：空闲/播放时显示的文字、文字颜色与状态。</summary>
+public readonly record struct TrayStatusBarState(
+    string Text,
+    Color TextColor,
+    bool Playing,
+    bool HasTrack,
+    bool Liked);
+
+/// <summary>macOS 菜单栏「文字/歌词 + 悬停播放控制」样式（类似 QQ 音乐状态栏）。</summary>
+public sealed class TrayStatusBarOptions
+{
+    /// <summary>右侧圆形 Logo 的模板图绘制器。</summary>
+    public TrayIconPainter? LogoPainter { get; init; }
+
+    /// <summary>点击右侧 Logo（文字模式下点击整项）时调用。</summary>
+    public Action? Activated { get; init; }
+
+    public Action? Previous { get; init; }
+    public Action? PlayPause { get; init; }
+    public Action? Next { get; init; }
+    public Action? ToggleLike { get; init; }
+}
+
 public sealed class TrayIconOptions
 {
     /// <summary>鼠标悬停时显示的提示文字。</summary>
     public string ToolTip { get; init; } = "";
+
+    /// <summary>macOS 菜单栏状态条选项；设置后菜单栏项显示文字 + Logo，悬停时切换为播放控制。</summary>
+    public TrayStatusBarOptions? StatusBar { get; init; }
 
     /// <summary>固定图标；系统需要其他尺寸时会缩放。</summary>
     public TrayIconImage? Icon { get; init; }
@@ -86,6 +112,13 @@ public sealed class TrayIconOptions
 
     /// <summary>左键单击（或激活托盘通知）时调用。</summary>
     public Action? Activated { get; init; }
+}
+
+/// <summary>支持 macOS 状态栏文字/悬停控制的托盘图标。</summary>
+public interface ITrayStatusBar : ITrayIcon
+{
+    /// <summary>更新状态栏显示文字与播放/喜欢状态；可在每帧调用，实现内部只在变化时重绘。</summary>
+    void SetStatusBar(in TrayStatusBarState state);
 }
 
 /// <summary>系统托盘图标。回调在主线程、窗口事件抽取期间触发，回调里只应登记动作，不要直接重入窗口操作。</summary>

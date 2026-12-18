@@ -276,6 +276,9 @@ internal static unsafe class Sdl
     internal static extern bool SDL_GetWindowSize(nint window, int* w, int* h);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern bool SDL_SetWindowSize(nint window, int w, int h);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern bool SDL_GetWindowSizeInPixels(nint window, int* w, int* h);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]

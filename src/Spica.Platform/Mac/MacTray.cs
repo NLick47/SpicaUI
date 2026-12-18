@@ -12,8 +12,8 @@ namespace Spica.Platform;
 
 // macOS 托盘实现：NSStatusBar + NSStatusItem。
 // 图标由应用提供的 IconPainter 按 1x/2x/3x 栅格化后编码成 PNG 交给 AppKit；
-// 左键走 Activated，右键优先走应用自定义菜单回调，否则用 MenuProvider 构建原生 NSMenu。
-internal sealed unsafe class MacTrayIcon : ITrayIcon
+// 左键走 Activated，没有 Activated 时左键与右键都弹出菜单（macOS 菜单栏应用习惯）。
+internal sealed unsafe class MacTrayIcon : ITrayStatusBar
 {
     private const ulong EventMaskLeftMouseUp = 1UL << 2;
     private const ulong EventMaskRightMouseUp = 1UL << 4;
@@ -23,6 +23,43 @@ internal sealed unsafe class MacTrayIcon : ITrayIcon
     private const ulong EventTypeRightMouseUp = 4;
 
     private const float IconLogicalSize = 22f;
+    private const float StatusLogoSize = 17f;
+    private const float StatusGlyphSize = 20f;
+    private const float StatusSlotWidth = 25f;
+    private const float StatusSlotCount = 5f;
+    private const float StatusControlsHeight = 22f;
+    private const float StatusControlsWidth = StatusSlotWidth * StatusSlotCount;
+    private const float StatusControlsPadding = 8f;
+    private const float StatusTextWidth = 200f;
+    private const float StatusTextTargetWidth = 156f;
+
+    [DllImport(MacObjC.Lib, EntryPoint = "objc_msgSend")]
+    private static extern void MsgVoidDouble(nint self, nint sel, double arg);
+
+    [DllImport(MacObjC.Lib, EntryPoint = "objc_msgSend")]
+    private static extern void MsgVoidUlong(nint self, nint sel, ulong arg);
+
+    [DllImport(MacObjC.Lib, EntryPoint = "objc_msgSend")]
+    private static extern void MsgVoidIdId(nint self, nint sel, nint arg1, nint arg2);
+
+    [DllImport(MacObjC.Lib, EntryPoint = "objc_msgSend")]
+    private static extern nint MsgIdId(nint self, nint sel, nint arg1, nint arg2);
+
+    [DllImport(MacObjC.Lib, EntryPoint = "objc_msgSend")]
+    private static extern nint MsgFont(nint self, nint sel, double size, double weight);
+
+    [DllImport(MacObjC.Lib, EntryPoint = "objc_msgSend")]
+    private static extern nint MsgColor(nint self, nint sel, double r, double g, double b, double a);
+
+    [DllImport(MacObjC.Lib, EntryPoint = "objc_msgSend")]
+    private static extern MacObjC.NSSize MsgSizeRet(nint self, nint sel);
+
+    [DllImport(MacObjC.Lib, EntryPoint = "objc_msgSend")]
+    private static extern nint MsgIdArg(nint self, nint sel, nint arg);
+
+    [DllImport(MacObjC.Lib, EntryPoint = "objc_msgSend")]
+    private static extern void MsgAddAttribute(nint self, nint sel, nint name, nint value,
+        nuint location, nuint length);
 
     private static nint _targetClass;
     private static readonly object TargetClassGate = new();
@@ -43,6 +80,15 @@ internal sealed unsafe class MacTrayIcon : ITrayIcon
     private Action<int, int>? _contextMenuRequested;
     private Action? _activated;
     private List<Action?>? _activeMenuActions;
+    private readonly TrayStatusBarOptions? _statusBar;
+    private TrayStatusBarState _statusState;
+    private bool _hasStatusState;
+    private bool _hovered;
+    private Rect _hoverBounds;
+    private bool _hasHoverBounds;
+    private long _lastHoverPoll;
+    private nint _logoImage;
+    private readonly nint[] _controlImages = new nint[4];
 
     private MacTrayIcon(TrayIconOptions options)
     {
@@ -54,6 +100,7 @@ internal sealed unsafe class MacTrayIcon : ITrayIcon
         _menuProvider = options.MenuProvider;
         _contextMenuRequested = options.ContextMenuRequested;
         _activated = options.Activated;
+        _statusBar = options.StatusBar;
     }
 
     public static ITrayIcon? TryCreate(TrayIconOptions options)
@@ -80,8 +127,9 @@ internal sealed unsafe class MacTrayIcon : ITrayIcon
             nint bar = MacObjC.Msg(MacObjC.objc_getClass("NSStatusBar"), MacObjC.Sel("systemStatusBar"));
             if (bar == 0) return false;
 
-            // NSSquareStatusItemLength = -2：图标按正方形占位，与系统菜单栏图标一致
-            _statusItem = MacObjC.MsgDoubleArg(bar, MacObjC.Sel("statusItemWithLength:"), -2.0);
+            // 状态栏模式用可变长度（文字/悬停控制图标自适应）；普通托盘用 NSSquareStatusItemLength = -2
+            double itemLength = _statusBar is not null ? -1.0 : -2.0;
+            _statusItem = MacObjC.MsgDoubleArg(bar, MacObjC.Sel("statusItemWithLength:"), itemLength);
             if (_statusItem == 0) return false;
             MacObjC.Msg(_statusItem, MacObjC.Sel("retain"));
 
@@ -93,7 +141,15 @@ internal sealed unsafe class MacTrayIcon : ITrayIcon
             MacObjC.MsgUlongArg(_button, MacObjC.Sel("sendActionOn:"), EventMaskLeftMouseUp | EventMaskRightMouseUp);
 
             ApplyToolTip();
-            ApplyIcon();
+            if (_statusBar is not null)
+            {
+                // 文字 + 右侧 Logo：NSImageRight = 3
+                MsgVoidUlong(_button, MacObjC.Sel("setImagePosition:"), 3);
+            }
+            else
+            {
+                ApplyIcon();
+            }
             MacObjC.MsgVoidBool(_statusItem, MacObjC.Sel("setVisible:"), _visible);
             return true;
         }
@@ -141,7 +197,337 @@ internal sealed unsafe class MacTrayIcon : ITrayIcon
     {
         if (_disposed) return;
         _iconPainter = painter;
-        ApplyIcon();
+        if (_statusBar is null) ApplyIcon();
+        else ApplyStatusDisplay();
+    }
+
+    public void SetStatusBar(in TrayStatusBarState state)
+    {
+        if (_disposed || _statusBar is null) return;
+        PollStatusHover();
+        if (_hasStatusState && _statusState.Equals(state)) return;
+        _statusState = state;
+        _hasStatusState = true;
+        ApplyStatusDisplay();
+    }
+
+    private void PollStatusHover(bool force = false)
+    {
+        if (_statusBar is null || _disposed || _statusItem == 0 || _button == 0) return;
+        long now = Environment.TickCount64;
+        if (!force && now - _lastHoverPoll < 25) return;
+        _lastHoverPoll = now;
+
+        bool over = false;
+        if (_visible && TryGetIconBounds(out Rect bounds) && bounds.W >= 20f && bounds.Y < 80f)
+        {
+            // 悬停态宽度会比文字态窄：记住文字态的命中区，避免鼠标在左侧文字区时来回抖动
+            if (!_hovered)
+            {
+                _hoverBounds = bounds;
+                _hasHoverBounds = true;
+            }
+            Rect hit = _hovered && _hasHoverBounds ? _hoverBounds : bounds;
+            GetMouseLocation(out int mx, out int my);
+            over = hit.Contains(mx, my);
+        }
+        if (over == _hovered) return;
+        _hovered = over;
+        ApplyStatusDisplay();
+    }
+
+    private void ApplyStatusDisplay()
+    {
+        if (_disposed || _button == 0 || _statusBar is null) return;
+        nint pool = MacObjC.PushPool();
+        try
+        {
+            if (_hovered)
+            {
+                SetStatusTitle("", new Color(255, 255, 255));
+                nint controls = EnsureStatusControls(_statusState.Playing, _statusState.Liked);
+                MsgVoidUlong(_button, MacObjC.Sel("setImagePosition:"), 1); // NSImageOnly
+                if (controls != 0) MacObjC.MsgVoid(_button, MacObjC.Sel("setImage:"), controls);
+                MsgVoidDouble(_statusItem, MacObjC.Sel("setLength:"),
+                    StatusControlsWidth + StatusControlsPadding * 2f);
+            }
+            else
+            {
+                string text = _hasStatusState ? _statusState.Text ?? "" : "Spica-Kg";
+                Color color = _hasStatusState ? _statusState.TextColor : new Color(95, 212, 255);
+                SetStatusTitle(text, color, StatusTextTargetWidth);
+                nint logo = EnsureStatusLogo();
+                // 歌词长度变化时状态项宽度保持固定，文字补到固定宽度，避免整条菜单栏左右跳动
+                MsgVoidUlong(_button, MacObjC.Sel("setAlignment:"), 0); // NSTextAlignmentLeft
+                MsgVoidUlong(_button, MacObjC.Sel("setImagePosition:"), 3); // NSImageRight
+                if (logo != 0) MacObjC.MsgVoid(_button, MacObjC.Sel("setImage:"), logo);
+                MsgVoidDouble(_statusItem, MacObjC.Sel("setLength:"), StatusTextWidth);
+            }
+        }
+        finally
+        {
+            MacObjC.PopPool(pool);
+        }
+    }
+
+    private void SetStatusTitle(string text, in Color color, float targetWidth = 0f)
+    {
+        nint dict = 0, attr = 0;
+        nint pool = MacObjC.PushPool();
+        try
+        {
+            nint font = MsgFont(MacObjC.objc_getClass("NSFont"),
+                MacObjC.Sel("systemFontOfSize:weight:"), 13.0, 0.3);
+            nint nsColor = MsgColor(MacObjC.objc_getClass("NSColor"),
+                MacObjC.Sel("colorWithSRGBRed:green:blue:alpha:"),
+                color.R / 255.0, color.G / 255.0, color.B / 255.0, 1.0);
+            dict = MacObjC.Msg(MacObjC.Msg(MacObjC.objc_getClass("NSMutableDictionary"),
+                MacObjC.Sel("alloc")), MacObjC.Sel("init"));
+            if (font != 0)
+                MsgVoidIdId(dict, MacObjC.Sel("setObject:forKey:"), font, MacObjC.Utf8String("NSFont"));
+            if (nsColor != 0)
+                MsgVoidIdId(dict, MacObjC.Sel("setObject:forKey:"), nsColor, MacObjC.Utf8String("NSColor"));
+
+            string drawText = text;
+            float kern = 0f;
+            if (targetWidth > 0f && text.Length > 0)
+            {
+                nint measured = MsgIdId(MacObjC.Msg(MacObjC.objc_getClass("NSAttributedString"),
+                        MacObjC.Sel("alloc")), MacObjC.Sel("initWithString:attributes:"),
+                    MacObjC.Utf8String(text), dict);
+                float textWidth = measured != 0 ? (float)MsgSizeRet(measured, MacObjC.Sel("size")).W : 0f;
+                if (measured != 0) MacObjC.Release(measured);
+                float extra = targetWidth - textWidth;
+                if (extra > 0.05f)
+                {
+                    nint space = MsgIdId(MacObjC.Msg(MacObjC.objc_getClass("NSAttributedString"),
+                            MacObjC.Sel("alloc")), MacObjC.Sel("initWithString:attributes:"),
+                        MacObjC.Utf8String(" "), dict);
+                    float spaceWidth = space != 0 ? (float)MsgSizeRet(space, MacObjC.Sel("size")).W : 0f;
+                    if (space != 0) MacObjC.Release(space);
+                    if (spaceWidth > 0.1f)
+                    {
+                        int spaces = Math.Max(1, (int)MathF.Floor(extra / spaceWidth));
+                        kern = extra - spaces * spaceWidth;
+                        drawText = text + new string(' ', spaces);
+                    }
+                }
+            }
+
+            nint mutableCls = MacObjC.objc_getClass("NSMutableAttributedString");
+            attr = MsgIdId(MacObjC.Msg(mutableCls, MacObjC.Sel("alloc")),
+                MacObjC.Sel("initWithString:attributes:"), MacObjC.Utf8String(drawText), dict);
+            if (attr != 0 && drawText.Length > 0 && MathF.Abs(kern) > 0.01f && drawText[^1] == ' ')
+            {
+                nint number = MacObjC.MsgDoubleArg(MacObjC.objc_getClass("NSNumber"),
+                    MacObjC.Sel("numberWithDouble:"), kern);
+                if (number != 0)
+                {
+                    MsgAddAttribute(attr, MacObjC.Sel("addAttribute:value:range:"),
+                        MacObjC.Utf8String("NSKern"), number, (nuint)(drawText.Length - 1), 1);
+                }
+            }
+            MacObjC.MsgVoid(_button, MacObjC.Sel("setAttributedTitle:"), attr);
+        }
+        finally
+        {
+            if (attr != 0) MacObjC.Release(attr);
+            if (dict != 0) MacObjC.Release(dict);
+            MacObjC.PopPool(pool);
+        }
+    }
+
+    private nint EnsureStatusLogo()
+    {
+        if (_logoImage != 0) return _logoImage;
+        var painter = _statusBar?.LogoPainter ?? _iconPainter;
+        if (painter is null) return 0;
+        _logoImage = BuildImage(painter, null, StatusLogoSize, template: true);
+        return _logoImage;
+    }
+
+    private nint EnsureStatusControls(bool playing, bool liked)
+    {
+        int index = (playing ? 1 : 0) | (liked ? 2 : 0);
+        if (_controlImages[index] != 0) return _controlImages[index];
+        _controlImages[index] = BuildStatusControlsImage(playing, liked);
+        return _controlImages[index];
+    }
+
+    private nint BuildStatusControlsImage(bool playing, bool liked)
+    {
+        nint nsImage = MacObjC.MsgSizeArg(
+            MacObjC.Msg(MacObjC.objc_getClass("NSImage"), MacObjC.Sel("alloc")),
+            MacObjC.Sel("initWithSize:"),
+            new MacObjC.NSSize { W = StatusControlsWidth, H = StatusControlsHeight });
+        if (nsImage == 0) return 0;
+
+        bool any = false;
+        for (int scale = 1; scale <= 3; scale++)
+        {
+            int pw = (int)MathF.Round(StatusControlsWidth * scale);
+            int ph = (int)MathF.Round(StatusControlsHeight * scale);
+            var pixels = new Color[pw * ph];
+            DrawStatusGlyph(pixels, pw, ph, scale, IconId.Previous, 0, StatusGlyphSize);
+            DrawStatusGlyph(pixels, pw, ph, scale, playing ? IconId.Pause : IconId.Play, 1, StatusGlyphSize);
+            DrawStatusGlyph(pixels, pw, ph, scale, IconId.Next, 2, StatusGlyphSize);
+            DrawStatusGlyph(pixels, pw, ph, scale, liked ? IconId.LikeFilled : IconId.Like, 3, StatusGlyphSize);
+            DrawStatusLogo(pixels, pw, ph, scale, 4);
+            if (AddPngRepresentation(nsImage, new TrayIconImage(pw, ph, pixels),
+                    StatusControlsWidth, StatusControlsHeight))
+                any = true;
+        }
+        if (!any)
+        {
+            MacObjC.Release(nsImage);
+            return 0;
+        }
+        MacObjC.MsgVoidBool(nsImage, MacObjC.Sel("setTemplate:"), true);
+        return nsImage;
+    }
+
+    private static void DrawStatusGlyph(Color[] dst, int width, int height, int scale, IconId icon,
+        int slot, float logicalSize)
+    {
+        int px = Math.Max(2, (int)MathF.Round(logicalSize * scale));
+        if (px > 128) return;
+        int x0 = (int)MathF.Round((slot + 0.5f) * StatusSlotWidth * scale - px * 0.5f);
+        int y0 = (int)MathF.Round(StatusControlsHeight * 0.5f * scale - px * 0.5f);
+        if (icon is IconId.Previous or IconId.Next or IconId.Play or IconId.Pause)
+        {
+            float unit = IconGeometry.Grid / px;
+            for (int py = 0; py < px; py++)
+            {
+                int dy = y0 + py;
+                if ((uint)dy >= (uint)height) continue;
+                float gy = (py + 0.5f) * unit;
+                for (int pxi = 0; pxi < px; pxi++)
+                {
+                    int dx = x0 + pxi;
+                    if ((uint)dx >= (uint)width) continue;
+                    float gx = (pxi + 0.5f) * unit;
+                    float a = StatusOutlineAlpha(icon, gx, gy, unit);
+                    if (a <= 0f) continue;
+                    byte alpha = (byte)Math.Clamp(a * 255f + 0.5f, 0f, 255f);
+                    if (alpha == 0) continue;
+                    var old = dst[dy * width + dx];
+                    dst[dy * width + dx] = new Color(0, 0, 0, Math.Max(old.A, alpha));
+                }
+            }
+            return;
+        }
+        Span<byte> mask = stackalloc byte[px * px];
+        IconGeometry.Rasterize(icon, px, mask);
+        BlendAlpha(dst, width, height, x0, y0, px, px, mask);
+    }
+
+    // QQ 音乐状态栏式线性图标：上一首/播放/下一首为空心三角，暂停为两条圆角竖条。
+    private static float StatusOutlineAlpha(IconId icon, float x, float y, float unit)
+    {
+        const float HalfStroke = 1.05f;
+        float d;
+        switch (icon)
+        {
+            case IconId.Play:
+                d = MathF.Min(SegmentDistance(x, y, 8.2f, 4.8f, 8.2f, 19.2f),
+                    MathF.Min(SegmentDistance(x, y, 8.2f, 19.2f, 19.0f, 12f),
+                        SegmentDistance(x, y, 19.0f, 12f, 8.2f, 4.8f)));
+                break;
+            case IconId.Previous:
+                d = MathF.Min(SegmentDistance(x, y, 5.4f, 5.2f, 5.4f, 18.8f),
+                    MathF.Min(SegmentDistance(x, y, 17.6f, 5.2f, 17.6f, 18.8f),
+                        MathF.Min(SegmentDistance(x, y, 17.6f, 18.8f, 8.2f, 12f),
+                            SegmentDistance(x, y, 8.2f, 12f, 17.6f, 5.2f))));
+                break;
+            case IconId.Next:
+                d = MathF.Min(SegmentDistance(x, y, 18.6f, 5.2f, 18.6f, 18.8f),
+                    MathF.Min(SegmentDistance(x, y, 6.4f, 5.2f, 6.4f, 18.8f),
+                        MathF.Min(SegmentDistance(x, y, 6.4f, 18.8f, 15.8f, 12f),
+                            SegmentDistance(x, y, 15.8f, 12f, 6.4f, 5.2f))));
+                break;
+            case IconId.Pause:
+                float bars = MathF.Min(
+                    SegmentDistance(x, y, 8.6f, 5.8f, 8.6f, 18.2f),
+                    SegmentDistance(x, y, 15.4f, 5.8f, 15.4f, 18.2f));
+                return Math.Clamp(0.5f + (1.55f - bars) / unit, 0f, 1f);
+            default:
+                return 0f;
+        }
+        return Math.Clamp(0.5f + (HalfStroke - d) / unit, 0f, 1f);
+    }
+
+    private static float SegmentDistance(float px, float py, float ax, float ay, float bx, float by)
+    {
+        float dx = bx - ax, dy = by - ay;
+        float lenSq = dx * dx + dy * dy;
+        float t = lenSq > 0.000001f ? Math.Clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0f, 1f) : 0f;
+        float ex = px - (ax + dx * t), ey = py - (ay + dy * t);
+        return MathF.Sqrt(ex * ex + ey * ey);
+    }
+
+    private void DrawStatusLogo(Color[] dst, int width, int height, int scale, int slot)
+    {
+        var painter = _statusBar?.LogoPainter ?? _iconPainter;
+        if (painter is null) return;
+        int px = Math.Max(2, (int)MathF.Round(StatusLogoSize * scale));
+        TrayIconImage? logo;
+        try { logo = painter(px); }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("[tray] logo painter: " + ex.Message);
+            return;
+        }
+        if (logo is not { } image || image.Width <= 0 || image.Height <= 0) return;
+        var src = image.Pixels.Span;
+        int x0 = (int)MathF.Round((slot + 0.5f) * StatusSlotWidth * scale - image.Width * 0.5f);
+        int y0 = (int)MathF.Round(StatusControlsHeight * 0.5f * scale - image.Height * 0.5f);
+        for (int y = 0; y < image.Height; y++)
+        {
+            int dy = y0 + y;
+            if ((uint)dy >= (uint)height) continue;
+            for (int x = 0; x < image.Width; x++)
+            {
+                int dx = x0 + x;
+                if ((uint)dx >= (uint)width) continue;
+                byte a = src[y * image.Width + x].A;
+                if (a == 0) continue;
+                var old = dst[dy * width + dx];
+                byte max = Math.Max(old.A, a);
+                dst[dy * width + dx] = new Color(0, 0, 0, max);
+            }
+        }
+    }
+
+    private static void BlendAlpha(Color[] dst, int width, int height, int x0, int y0, int sw, int sh,
+        ReadOnlySpan<byte> alpha)
+    {
+        for (int y = 0; y < sh; y++)
+        {
+            int dy = y0 + y;
+            if ((uint)dy >= (uint)height) continue;
+            for (int x = 0; x < sw; x++)
+            {
+                byte a = alpha[y * sw + x];
+                if (a == 0) continue;
+                int dx = x0 + x;
+                if ((uint)dx >= (uint)width) continue;
+                var old = dst[dy * width + dx];
+                byte max = Math.Max(old.A, a);
+                dst[dy * width + dx] = new Color(0, 0, 0, max);
+            }
+        }
+    }
+
+    private int StatusSlotAtCursor()
+    {
+        if (!TryGetIconBounds(out var bounds)) return 4;
+        GetMouseLocation(out int mx, out int my);
+        // 状态项右边缘固定，悬停控制图宽度固定，按右边缘推算图像左起点更稳
+        float imageLeft = bounds.Right - StatusControlsPadding - StatusControlsWidth;
+        float imageX = mx - imageLeft;
+        if (imageX < 0f || imageX >= StatusControlsWidth) return 4;
+        int slot = (int)(imageX / StatusSlotWidth);
+        return Math.Clamp(slot, 0, (int)StatusSlotCount - 1);
     }
 
     public void SetMenuProvider(Func<IReadOnlyList<TrayMenuEntry>>? provider)
@@ -182,6 +568,19 @@ internal sealed unsafe class MacTrayIcon : ITrayIcon
             MacObjC.Release(_image);
             _image = 0;
         }
+        if (_logoImage != 0)
+        {
+            MacObjC.Release(_logoImage);
+            _logoImage = 0;
+        }
+        for (int i = 0; i < _controlImages.Length; i++)
+        {
+            if (_controlImages[i] != 0)
+            {
+                MacObjC.Release(_controlImages[i]);
+                _controlImages[i] = 0;
+            }
+        }
         if (_target != 0)
         {
             MacObjC.Release(_target);
@@ -206,8 +605,8 @@ internal sealed unsafe class MacTrayIcon : ITrayIcon
 
     private void ApplyIcon()
     {
-        if (_disposed || _button == 0) return;
-        nint image = BuildImage(_iconPainter, _fixedIcon);
+        if (_disposed || _button == 0 || _statusBar is not null) return;
+        nint image = BuildImage(_iconPainter, _fixedIcon, IconLogicalSize, _iconPainter is not null);
         if (image == 0)
         {
             // 没有绘制器也没有固定图标：清除旧图，避免 SetIconPainter(null) 后残留上一次的图标
@@ -248,7 +647,28 @@ internal sealed unsafe class MacTrayIcon : ITrayIcon
             ShowContextMenu();
             return;
         }
-        Invoke(_activated);
+        if (_statusBar is { } bar)
+        {
+            PollStatusHover(force: true);
+            int slot = StatusSlotAtCursor();
+            Action? action = slot switch
+            {
+                0 => bar.Previous,
+                1 => bar.PlayPause,
+                2 => bar.Next,
+                3 => bar.ToggleLike,
+                _ => bar.Activated,
+            };
+            Invoke(action);
+            return;
+        }
+        if (_activated is not null)
+        {
+            Invoke(_activated);
+            return;
+        }
+        // 没有左键动作时按 macOS 菜单栏应用的习惯，左键直接弹出面板
+        ShowContextMenu();
     }
 
     private void ShowContextMenu()
@@ -407,7 +827,8 @@ internal sealed unsafe class MacTrayIcon : ITrayIcon
         catch (Exception ex) { Console.Error.WriteLine("[tray] " + ex.Message); }
     }
 
-    private static nint BuildImage(TrayIconPainter? painter, TrayIconImage? fixedIcon)
+    private static nint BuildImage(TrayIconPainter? painter, TrayIconImage? fixedIcon, float logicalSize,
+        bool template = false)
     {
         nint pool = MacObjC.PushPool();
         try
@@ -416,12 +837,12 @@ internal sealed unsafe class MacTrayIcon : ITrayIcon
             if (painter is not null)
             {
                 nint image = MacObjC.MsgSizeArg(MacObjC.Msg(nsImageClass, MacObjC.Sel("alloc")),
-                    MacObjC.Sel("initWithSize:"), new MacObjC.NSSize { W = IconLogicalSize, H = IconLogicalSize });
+                    MacObjC.Sel("initWithSize:"), new MacObjC.NSSize { W = logicalSize, H = logicalSize });
                 if (image == 0) return 0;
                 bool any = false;
                 for (int scale = 1; scale <= 3; scale++)
                 {
-                    int px = (int)MathF.Round(IconLogicalSize * scale);
+                    int px = (int)MathF.Round(logicalSize * scale);
                     TrayIconImage rendered;
                     try { rendered = painter(px); }
                     catch (Exception ex)
@@ -429,18 +850,22 @@ internal sealed unsafe class MacTrayIcon : ITrayIcon
                         Console.Error.WriteLine("[tray] icon painter: " + ex.Message);
                         continue;
                     }
-                    if (AddPngRepresentation(image, rendered, IconLogicalSize)) any = true;
+                    if (AddPngRepresentation(image, rendered, logicalSize, logicalSize)) any = true;
                 }
-                if (any) return image;
+                if (any)
+                {
+                    if (template) MacObjC.MsgVoidBool(image, MacObjC.Sel("setTemplate:"), true);
+                    return image;
+                }
                 MacObjC.Release(image);
             }
             if (fixedIcon is { } icon)
             {
-                float size = Math.Clamp(icon.Width, 12f, IconLogicalSize);
+                float size = Math.Clamp(icon.Width, 12f, logicalSize);
                 nint image = MacObjC.MsgSizeArg(MacObjC.Msg(nsImageClass, MacObjC.Sel("alloc")),
                     MacObjC.Sel("initWithSize:"), new MacObjC.NSSize { W = size, H = size });
                 if (image == 0) return 0;
-                if (AddPngRepresentation(image, icon, size)) return image;
+                if (AddPngRepresentation(image, icon, size, size)) return image;
                 MacObjC.Release(image);
             }
             return 0;
@@ -451,7 +876,8 @@ internal sealed unsafe class MacTrayIcon : ITrayIcon
         }
     }
 
-    private static bool AddPngRepresentation(nint image, TrayIconImage source, float logicalSize)
+    private static bool AddPngRepresentation(nint image, TrayIconImage source, float logicalWidth,
+        float logicalHeight)
     {
         byte[] png = EncodePng(source);
         fixed (byte* p = png)
@@ -463,7 +889,7 @@ internal sealed unsafe class MacTrayIcon : ITrayIcon
                 MacObjC.Sel("initWithData:"), data);
             if (rep == 0) return false;
             // 像素尺寸保留原样，逻辑尺寸统一成 pt，AppKit 按比例选 1x / 2x / 3x 表示
-            MacObjC.MsgVoidSize(rep, MacObjC.Sel("setSize:"), new MacObjC.NSSize { W = logicalSize, H = logicalSize });
+            MacObjC.MsgVoidSize(rep, MacObjC.Sel("setSize:"), new MacObjC.NSSize { W = logicalWidth, H = logicalHeight });
             MacObjC.MsgVoid(image, MacObjC.Sel("addRepresentation:"), rep);
             MacObjC.Release(rep);
             return true;

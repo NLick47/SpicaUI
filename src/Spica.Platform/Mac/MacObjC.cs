@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Spica.Platform;
@@ -44,6 +45,18 @@ internal static unsafe class MacObjC
 
     [DllImport(Lib)]
     public static extern void objc_registerClassPair(nint cls);
+
+    [DllImport(Lib)]
+    public static extern nint object_getClass(nint obj);
+
+    [DllImport(Lib)]
+    public static extern nint class_getInstanceMethod(nint cls, nint name);
+
+    [DllImport(Lib)]
+    public static extern nint method_getImplementation(nint method);
+
+    [DllImport(Lib)]
+    public static extern nint method_setImplementation(nint method, nint imp);
 
     [DllImport(Lib)]
     public static extern bool class_addMethod(nint cls, nint name, nint imp,
@@ -127,13 +140,65 @@ internal static unsafe class MacObjC
     }
 }
 
-internal static class MacApplication
+internal static unsafe class MacApplication
 {
+    private static Action? _reopenHandler;
+    private static nint _originalReopenImp;
+    private static bool _reopenHookInstalled;
+
     public static void Activate()
     {
         nint app = MacObjC.SharedApplication();
         if (app == 0) return;
         // activateIgnoringOtherApps: 在新系统上被标记弃用，但仍是把应用带到前台最直接的方式
         MacObjC.MsgVoidBool(app, MacObjC.Sel("activateIgnoringOtherApps:"), true);
+    }
+
+    // 点击 Dock 图标（或 Finder 重新激活）时触发：接管 SDL 的 applicationShouldHandleReopen:hasVisibleWindows:，
+    // 让隐藏到托盘的窗口能重新显示。回调只入队，真正显示窗口留给主循环下一帧处理。
+    public static void SetReopenHandler(Action? handler)
+    {
+        _reopenHandler = handler;
+        if (handler is null || _reopenHookInstalled) return;
+        nint app = MacObjC.SharedApplication();
+        if (app == 0) return;
+        nint del = MacObjC.Msg(app, MacObjC.Sel("delegate"));
+        if (del == 0) return;
+        nint cls = MacObjC.object_getClass(del);
+        nint sel = MacObjC.Sel("applicationShouldHandleReopen:hasVisibleWindows:");
+        nint imp = (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, byte, byte>)&OnShouldHandleReopen;
+        nint method = MacObjC.class_getInstanceMethod(cls, sel);
+        if (method != 0)
+        {
+            _originalReopenImp = MacObjC.method_getImplementation(method);
+            MacObjC.method_setImplementation(method, imp);
+        }
+        else
+        {
+            string types = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "B@:@B" : "c@:@c";
+            if (!MacObjC.class_addMethod(cls, sel, imp, types)) return;
+        }
+        _reopenHookInstalled = true;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte OnShouldHandleReopen(nint self, nint sel, nint sender, byte hasVisibleWindows)
+    {
+        byte result = 1;
+        if (_originalReopenImp != 0)
+        {
+            try
+            {
+                var original = (delegate* unmanaged[Cdecl]<nint, nint, nint, byte, byte>)_originalReopenImp;
+                result = original(self, sel, sender, hasVisibleWindows);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("[mac] reopen 原始回调失败：" + ex.Message);
+            }
+        }
+        try { _reopenHandler?.Invoke(); }
+        catch (Exception ex) { Console.Error.WriteLine("[mac] reopen 回调失败：" + ex.Message); }
+        return result;
     }
 }

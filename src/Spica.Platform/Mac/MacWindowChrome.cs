@@ -149,6 +149,14 @@ internal sealed class MacWindowChrome : IWindowChrome
         return app == 0 ? null : new MacWindowChrome(nsWindow, app, afterApply);
     }
 
+    internal static bool TryMakeKeyAndOrderFront(nint sdlWindow)
+    {
+        nint nsWindow = NsWindowOf(sdlWindow);
+        if (nsWindow == 0) return false;
+        MacObjC.MsgVoid(nsWindow, MacObjC.Sel("makeKeyAndOrderFront:"), 0);
+        return true;
+    }
+
     // 整窗鼠标穿透。SDL_SetWindowShape 的形状会把内容一起遮掉，macOS 上用 NSWindow 自己的开关。
     internal static bool TrySetIgnoresMouseEvents(nint sdlWindow, bool ignores)
     {

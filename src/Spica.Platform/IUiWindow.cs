@@ -38,4 +38,7 @@ public interface IUiWindow : IDisposable
     void SyncTextInput(in InputSnapshot input, bool anyFocused);
     void Delay(int ms);
     void SetTitle(string title);
+
+    /// <summary>按逻辑尺寸调整窗口大小；离屏宿主与不支持缩放的平台可保持空实现。</summary>
+    void SetLogicalSize(int width, int height) { }
 }

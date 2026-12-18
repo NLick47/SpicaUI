@@ -1,7 +1,10 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Spica.Native.Sdl;
 using Spica.Runtime;
+
+[assembly: InternalsVisibleTo("Spica.Hosting")]
 
 namespace Spica.Platform;
 
@@ -35,6 +38,9 @@ internal abstract class PlatformBackend
     }
 
     public virtual ITrayIcon? CreateTray(TrayIconOptions options) => null;
+
+    // 应用被系统重新激活（macOS 点击 Dock 图标）时回调；其他平台没有对应行为。
+    public virtual void SetReopenHandler(Action? handler) { }
 
     // 整窗鼠标穿透。返回 false 时 Window 退回 SDL_SetWindowShape 的通用实现。
     public virtual bool SetClickThrough(nint sdlWindow, bool enabled) => false;

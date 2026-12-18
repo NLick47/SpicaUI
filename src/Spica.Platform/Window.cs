@@ -238,6 +238,22 @@ public sealed unsafe class Window : IUiWindow
 
     public void SetPosition(int x, int y) => Sdl.SDL_SetWindowPosition(_window, x, y);
 
+    /// <summary>按逻辑尺寸调整窗口大小；Windows 的 SDL 窗口坐标是物理像素，需要按显示缩放换算。</summary>
+    public void SetLogicalSize(int width, int height)
+    {
+        if (_disposed || _window == 0) return;
+        width = Math.Max(1, width);
+        height = Math.Max(1, height);
+        if (_backend.UsesPixelWindowCoordinates && !_lowDpi)
+        {
+            float scale = DisplayScale > 0f ? DisplayScale : 1f;
+            width = Math.Max(1, (int)MathF.Round(width * scale));
+            height = Math.Max(1, (int)MathF.Round(height * scale));
+        }
+        Sdl.SDL_SetWindowSize(_window, width, height);
+        RefreshSize();
+    }
+
     /// <summary>Desktop area of the window's display without the menu bar and dock, in screen coordinates.</summary>
     public Rect UsableBounds
     {
