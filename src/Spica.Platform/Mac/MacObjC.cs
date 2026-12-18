@@ -99,11 +99,28 @@ internal static unsafe class MacObjC
     [DllImport(Lib, EntryPoint = "objc_msgSend")]
     public static extern void MsgVoidSize(nint self, nint sel, NSSize arg);
 
-    [DllImport(Lib, EntryPoint = "objc_msgSend")]
-    public static extern NSRect MsgRect(nint self, nint sel);
+    // NSRect 是 32 字节结构体：x86_64 返回结构体必须走 objc_msgSend_stret，arm64 仍用 objc_msgSend。
+    public static NSRect MsgRect(nint self, nint sel)
+        => RuntimeInformation.ProcessArchitecture == Architecture.X64
+            ? MsgRectStret(self, sel)
+            : MsgRectArm(self, sel);
+
+    public static NSRect MsgRectRectView(nint self, nint sel, NSRect arg, nint view)
+        => RuntimeInformation.ProcessArchitecture == Architecture.X64
+            ? MsgRectRectViewStret(self, sel, arg, view)
+            : MsgRectRectViewArm(self, sel, arg, view);
 
     [DllImport(Lib, EntryPoint = "objc_msgSend")]
-    public static extern NSRect MsgRectRectView(nint self, nint sel, NSRect arg, nint view);
+    private static extern NSRect MsgRectArm(nint self, nint sel);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend")]
+    private static extern NSRect MsgRectRectViewArm(nint self, nint sel, NSRect arg, nint view);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend_stret")]
+    private static extern NSRect MsgRectStret(nint self, nint sel);
+
+    [DllImport(Lib, EntryPoint = "objc_msgSend_stret")]
+    private static extern NSRect MsgRectRectViewStret(nint self, nint sel, NSRect arg, nint view);
 
     [DllImport(Lib, EntryPoint = "objc_msgSend")]
     public static extern NSPoint MsgPoint(nint self, nint sel);

@@ -89,7 +89,16 @@ internal sealed class MacWindowChrome : IWindowChrome
     private static extern NSPoint MsgPoint(nint self, nint sel);
 
     [DllImport(ObjC, EntryPoint = "objc_msgSend")]
-    private static extern NSRect MsgRect(nint self, nint sel);
+    private static extern NSRect MsgRectArm(nint self, nint sel);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend_stret")]
+    private static extern NSRect MsgRectStret(nint self, nint sel);
+
+    // NSRect 是 32 字节结构体：x86_64 返回结构体必须走 objc_msgSend_stret，arm64 仍用 objc_msgSend。
+    private static NSRect MsgRect(nint self, nint sel)
+        => RuntimeInformation.ProcessArchitecture == Architecture.X64
+            ? MsgRectStret(self, sel)
+            : MsgRectArm(self, sel);
 
     private static readonly nint NSEventClass = objc_getClass("NSEvent");
 
