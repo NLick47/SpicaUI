@@ -18,7 +18,6 @@ public static class FrameWidgets
             var t = ctx.Theme;
             var p = t.Palette;
             var m = t.Metrics;
-            float lineH = ctx.LineHeight();
 
             var host = ctx.OverlayHost;
             var overlays = host.Queue.Items;
@@ -56,7 +55,7 @@ public static class FrameWidgets
                 }
             }
 
-            DrawToastsStatic(ref ui, ctx, t, lineH);
+            DrawToastsStatic(ref ui, ctx, t);
 
             ctx.Diagnostics.LayoutHits = ctx.Layout.Hits;
             ctx.Diagnostics.LayoutMisses = ctx.Layout.Misses;
@@ -213,11 +212,21 @@ public static class FrameWidgets
             }
         }
 
-        private static void DrawToastsStatic(ref Ui view, UiContext ctx, Theme t, float lineH)
+        private static void DrawToastsStatic(ref Ui view, UiContext ctx, Theme t)
         {
             var p = t.Palette;
             var m = t.Metrics;
             ref readonly var skin = ref ctx.Styles.Toast();
+            var body = skin.Body.Normal;
+            var label = skin.Label.Normal;
+            float textScale = label.Scale <= 0f ? 1f : label.Scale;
+            float lineH = ctx.LineHeight(textScale, label.Bold);
+            float padX = body.Padding > 0f ? body.Padding : m.Padding;
+            float padY = MathF.Max(4f, padX * 0.5f);
+            float radius = body.Radius > 0f ? body.Radius : m.RadiusSmall;
+            float dpi = ctx.DpiScale > 0f ? ctx.DpiScale : 1f;
+            float shadowSpread = MathF.Min(8f, MathF.Max(4f, m.ShadowSize * 0.5f));
+            float shadowOffsetY = MathF.Max(1f, m.ShadowOffsetY * 0.5f);
             double lifetime = t.Motion.ToastSeconds;
             ctx.OverlayHost.Toasts.Advance(ctx.Now, lifetime);
 
@@ -237,22 +246,27 @@ public static class FrameWidgets
                 if (alpha <= 0f) continue;
 
                 var text = ToastQueue.TextOf(in toast);
-                float w = view.MeasureText(text) + m.Padding * 2f;
-                float h = lineH + m.Padding * 1.6f;
+                float w = view.MeasureText(text, textScale, label.LetterSpacing, label.Bold) + padX * 2f;
+                float h = lineH + padY * 2f;
                 float x = (ctx.ViewportW - w) * 0.5f;
                 y -= h + 6f;
 
-                var r = new Rect(x, y + (1f - appear) * 12f, w, h);
-                view.Shadow(r, m.RadiusSmall, p.Shadow.WithAlpha(p.Shadow.A * alpha / 255f));
-                var body = skin.Body.Normal;
+                // 贴到物理像素网格，避免圆角描边和文字落在半像素上发虚
+                float slideY = (1f - appear) * 8f;
+                float x0 = MathF.Round(x * dpi) / dpi;
+                float x1 = MathF.Round((x + w) * dpi) / dpi;
+                float y0 = MathF.Round((y + slideY) * dpi) / dpi;
+                float y1 = MathF.Round((y + slideY + h) * dpi) / dpi;
+                var r = new Rect(x0, y0, MathF.Max(0f, x1 - x0), MathF.Max(0f, y1 - y0));
+
+                view.Shadow(r, radius, Fade(p.Shadow, alpha), shadowSpread, shadowOffsetY);
                 view.Box(r, body with
                 {
-                    Fill = body.Fill.WithAlpha(alpha),
-                    Border = toast.Color.WithAlpha(alpha),
+                    Fill = Fade(body.Fill, alpha),
+                    Border = Fade(toast.Color, alpha),
                 });
-                var label = skin.Label.Normal;
                 view.Text(text, r,
-                    label with { Color = label.Color.WithAlpha(alpha), AlignX = 0.5f });
+                    label with { Color = Fade(label.Color, alpha), AlignX = 0.5f });
 
                 if (age < lifetime) ctx.RequestWake(ctx.Now + 1.0 / 60.0);
 
