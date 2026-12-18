@@ -55,8 +55,12 @@ internal sealed unsafe class WindowsTrayIcon : ITrayIcon
     private const uint WsExToolWindow = 0x00000080;
 
     private const uint WmNull = 0x0000;
+    private const uint WmTimer = 0x0113;
     private const uint WmSettingChange = 0x001A;
     private const uint WmDpiChanged = 0x02E0;
+
+    private const uint TrayRetryTimerId = 1;
+    private const uint TrayRetryIntervalMs = 1000;
 
     private const int SmCxSmIcon = 49;
     private const int SmCySmIcon = 50;
@@ -159,8 +163,14 @@ internal sealed unsafe class WindowsTrayIcon : ITrayIcon
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern nint GetModuleHandleW(char* moduleName);
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool Shell_NotifyIconW(uint message, NotifyIconData* data);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern nuint SetTimer(nint hwnd, nuint idEvent, uint elapse, nint timerProc);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool KillTimer(nint hwnd, nuint idEvent);
 
     [DllImport("user32.dll")]
     private static extern nint LoadIconW(nint instance, char* name);
@@ -230,6 +240,8 @@ internal sealed unsafe class WindowsTrayIcon : ITrayIcon
     private bool _visible;
     private bool _version4;
     private bool _disposed;
+    private bool _retryTimerActive;
+    private int _lastAddError;
     private string _toolTip;
 
     private WindowsTrayIcon(TrayIconOptions options)
@@ -396,6 +408,7 @@ internal sealed unsafe class WindowsTrayIcon : ITrayIcon
         if (_disposed) return;
         _disposed = true;
         RemoveFromShell();
+        StopRetryTimer();
         if (_window != 0)
         {
             Active.TryRemove(_window, out _);
@@ -429,10 +442,21 @@ internal sealed unsafe class WindowsTrayIcon : ITrayIcon
     {
         if (TaskbarCreatedMessage != 0 && msg == TaskbarCreatedMessage)
         {
-            // explorer 重启后旧图标句柄失效，收到广播后补登记
+            // explorer 重启后旧图标句柄失效，收到广播后补登记；失败时由定时器持续重试
             _added = false;
             if (_visible) AddToShell();
+            else StopRetryTimer();
             return 0;
+        }
+        if (msg == WmTimer)
+        {
+            if (wParam == (nint)TrayRetryTimerId)
+            {
+                if (_disposed || !_visible || _added) StopRetryTimer();
+                else if (AddToShell()) StopRetryTimer();
+                return 0;
+            }
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
         }
         if (msg == CallbackMessage)
         {
@@ -535,16 +559,28 @@ internal sealed unsafe class WindowsTrayIcon : ITrayIcon
     private bool AddToShell()
     {
         if (_disposed || _window == 0) return false;
-        if (_added) return true;
+        if (_added)
+        {
+            StopRetryTimer();
+            return true;
+        }
         if (_icon == 0) ApplyIconImage();
         var data = CreateData(NifMessage | NifIcon | NifTip);
         data.TimeoutOrVersion = NotifyIconVersion;
         if (!Shell_NotifyIconW(NimAdd, &data))
         {
-            Console.Error.WriteLine("[tray] Shell_NotifyIcon(NIM_ADD) failed");
+            int error = Marshal.GetLastWin32Error();
+            if (error != _lastAddError)
+            {
+                _lastAddError = error;
+                Console.Error.WriteLine($"[tray] Shell_NotifyIcon(NIM_ADD) failed (win32={error}); will retry");
+            }
+            StartRetryTimer();
             return false;
         }
         _added = true;
+        _lastAddError = 0;
+        StopRetryTimer();
         var version = CreateData(0);
         version.TimeoutOrVersion = NotifyIconVersion;
         _version4 = Shell_NotifyIconW(NimSetVersion, &version);
@@ -552,8 +588,24 @@ internal sealed unsafe class WindowsTrayIcon : ITrayIcon
         return true;
     }
 
+    private void StartRetryTimer()
+    {
+        if (_retryTimerActive || _disposed || _window == 0) return;
+        _retryTimerActive = SetTimer(_window, TrayRetryTimerId, TrayRetryIntervalMs, 0) != 0;
+        if (!_retryTimerActive)
+            Console.Error.WriteLine($"[tray] SetTimer failed (win32={Marshal.GetLastWin32Error()})");
+    }
+
+    private void StopRetryTimer()
+    {
+        if (!_retryTimerActive) return;
+        _retryTimerActive = false;
+        if (_window != 0) KillTimer(_window, TrayRetryTimerId);
+    }
+
     private void RemoveFromShell()
     {
+        StopRetryTimer();
         if (!_added) return;
         _added = false;
         if (_window == 0) return;
