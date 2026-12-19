@@ -290,9 +290,9 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
             dict = MacObjC.Msg(MacObjC.Msg(MacObjC.objc_getClass("NSMutableDictionary"),
                 MacObjC.Sel("alloc")), MacObjC.Sel("init"));
             if (font != 0)
-                MsgVoidIdId(dict, MacObjC.Sel("setObject:forKey:"), font, MacObjC.Utf8String("NSFont"));
+                MsgVoidIdId(dict, MacObjC.Sel("setObject:forKey:"), font, MacObjC.StringFrom("NSFont"));
             if (nsColor != 0)
-                MsgVoidIdId(dict, MacObjC.Sel("setObject:forKey:"), nsColor, MacObjC.Utf8String("NSColor"));
+                MsgVoidIdId(dict, MacObjC.Sel("setObject:forKey:"), nsColor, MacObjC.StringFrom("NSColor"));
 
             string drawText = text;
             float kern = 0f;
@@ -300,7 +300,7 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
             {
                 nint measured = MsgIdId(MacObjC.Msg(MacObjC.objc_getClass("NSAttributedString"),
                         MacObjC.Sel("alloc")), MacObjC.Sel("initWithString:attributes:"),
-                    MacObjC.Utf8String(text), dict);
+                    MacObjC.StringFrom(text), dict);
                 float textWidth = measured != 0 ? (float)MsgSizeRet(measured, MacObjC.Sel("size")).W : 0f;
                 if (measured != 0) MacObjC.Release(measured);
                 float extra = targetWidth - textWidth;
@@ -308,7 +308,7 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
                 {
                     nint space = MsgIdId(MacObjC.Msg(MacObjC.objc_getClass("NSAttributedString"),
                             MacObjC.Sel("alloc")), MacObjC.Sel("initWithString:attributes:"),
-                        MacObjC.Utf8String(" "), dict);
+                        MacObjC.StringFrom(" "), dict);
                     float spaceWidth = space != 0 ? (float)MsgSizeRet(space, MacObjC.Sel("size")).W : 0f;
                     if (space != 0) MacObjC.Release(space);
                     if (spaceWidth > 0.1f)
@@ -322,29 +322,30 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
 
             nint mutableCls = MacObjC.objc_getClass("NSMutableAttributedString");
             attr = MsgIdId(MacObjC.Msg(mutableCls, MacObjC.Sel("alloc")),
-                MacObjC.Sel("initWithString:attributes:"), MacObjC.Utf8String(drawText), dict);
-            if (attr != 0 && drawText.Length > 0 && MathF.Abs(kern) > 0.01f && drawText[^1] == ' ')
+                MacObjC.Sel("initWithString:attributes:"), MacObjC.StringFrom(drawText), dict);
+            int attrLength = attr != 0 ? (int)MacObjC.MsgUlong(attr, MacObjC.Sel("length")) : 0;
+            if (attr != 0 && attrLength > 0 && MathF.Abs(kern) > 0.01f && drawText[^1] == ' ')
             {
                 nint number = MacObjC.MsgDoubleArg(MacObjC.objc_getClass("NSNumber"),
                     MacObjC.Sel("numberWithDouble:"), kern);
                 if (number != 0)
                 {
                     MsgAddAttribute(attr, MacObjC.Sel("addAttribute:value:range:"),
-                        MacObjC.Utf8String("NSKern"), number, (nuint)(drawText.Length - 1), 1);
+                        MacObjC.StringFrom("NSKern"), number, (nuint)(attrLength - 1), 1);
                 }
             }
-            if (attr != 0 && !spans.IsEmpty)
+            if (attr != 0 && attrLength > 0 && !spans.IsEmpty)
             {
                 // 通用分段着色：只按范围覆盖颜色，不关心分段语义
                 ReadOnlySpan<TrayTextSpan> runs = spans.Span;
                 for (int i = 0; i < runs.Length; i++)
                 {
-                    int start = Math.Clamp(runs[i].Start, 0, text.Length);
-                    int length = Math.Clamp(runs[i].Length, 0, text.Length - start);
+                    int start = Math.Clamp(runs[i].Start, 0, attrLength);
+                    int length = Math.Clamp(runs[i].Length, 0, attrLength - start);
                     if (length == 0) continue;
                     nint runColor = MakeNSColor(runs[i].Color);
                     MsgAddAttribute(attr, MacObjC.Sel("addAttribute:value:range:"),
-                        MacObjC.Utf8String("NSColor"), runColor, (nuint)start, (nuint)length);
+                        MacObjC.StringFrom("NSColor"), runColor, (nuint)start, (nuint)length);
                 }
             }
             if (attr != 0) MacObjC.MsgVoid(_button, MacObjC.Sel("setAttributedTitle:"), attr);
@@ -810,8 +811,8 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
                 continue;
             }
 
-            nint title = MacObjC.Utf8String(entry.Label);
-            nint key = MacObjC.Utf8String(entry.Default ? "\r" : "");
+            nint title = MacObjC.StringFrom(entry.Label);
+            nint key = MacObjC.StringFrom(entry.Default ? "\r" : "");
             nint item = MacObjC.MsgMenuTitle(MacObjC.Msg(nsMenuItemClass, MacObjC.Sel("alloc")),
                 MacObjC.Sel("initWithTitle:action:keyEquivalent:"), title, MacObjC.Sel("spicaTrayMenuItem:"), key);
             if (item == 0) continue;

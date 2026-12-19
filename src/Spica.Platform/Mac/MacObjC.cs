@@ -78,11 +78,10 @@ internal static unsafe class MacObjC
     public static extern nint MsgNintRet(nint self, nint sel);
 
     [DllImport(Lib, EntryPoint = "objc_msgSend")]
-    public static extern nint MsgUtf8Arg(nint self, nint sel,
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string arg);
+    public static extern nint MsgDataBytes(nint self, nint sel, byte* bytes, nuint length);
 
     [DllImport(Lib, EntryPoint = "objc_msgSend")]
-    public static extern nint MsgDataBytes(nint self, nint sel, byte* bytes, nuint length);
+    private static extern nint MsgChars(nint self, nint sel, nint chars, nuint length);
 
     [DllImport(Lib, EntryPoint = "objc_msgSend")]
     public static extern nint MsgMenuTitle(nint self, nint sel, nint title, nint action, nint keyEquivalent);
@@ -146,10 +145,21 @@ internal static unsafe class MacObjC
     }
 
     public static nint NewNSString(string text)
-        => MsgUtf8Arg(Msg(objc_getClass("NSString"), Sel("alloc")), Sel("initWithUTF8String:"), text);
+    {
+        nint cls = objc_getClass("NSString");
+        if (text.Length == 0)
+            return Msg(Msg(cls, Sel("alloc")), Sel("init"));
+        fixed (char* chars = text)
+            return MsgChars(Msg(cls, Sel("alloc")), Sel("initWithCharacters:length:"), (nint)chars, (nuint)text.Length);
+    }
 
-    public static nint Utf8String(string text)
-        => MsgUtf8Arg(objc_getClass("NSString"), Sel("stringWithUTF8String:"), text);
+    public static nint StringFrom(string text)
+    {
+        nint cls = objc_getClass("NSString");
+        if (text.Length == 0) return Msg(cls, Sel("string"));
+        fixed (char* chars = text)
+            return MsgChars(cls, Sel("stringWithCharacters:length:"), (nint)chars, (nuint)text.Length);
+    }
 
     public static void Release(nint obj)
     {
