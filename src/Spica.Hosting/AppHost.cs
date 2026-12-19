@@ -361,17 +361,19 @@ public static class AppHost
                 glyphsBakedSeen = font?.GlyphsBaked ?? 0;
             }
 
-            // 字形区满了：有按需字形块分配时按块回收最旧的一部分，旧式整块字形区才整体回卷
-            if (font is { } glyphSession && glyphSession.EvictRequested
-                && Environment.TickCount64 - lastGlyphEvict > 250)
+            // 字形区满了：有按需字形块分配时立即回收最久远的一批，并一次腾够等待重烘的字形；
+            // 旧式整块字形区才整体回卷并保留节流。
+            if (font is { } glyphSession && glyphSession.EvictRequested)
             {
-                lastGlyphEvict = Environment.TickCount64;
                 if (renderer.Atlas.DemandGlyphRegionActive)
                 {
-                    glyphSession.EvictOnDemand(32);
+                    int budget = Math.Max(32, glyphSession.PendingCount + 8);
+                    glyphSession.EvictOnDemand(budget);
+                    lastGlyphEvict = Environment.TickCount64;
                 }
-                else
+                else if (Environment.TickCount64 - lastGlyphEvict > 250)
                 {
+                    lastGlyphEvict = Environment.TickCount64;
                     glyphSession.RewindOnDemand();
                     renderer.Atlas.RewindGlyphs();
                 }

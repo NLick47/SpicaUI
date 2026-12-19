@@ -156,23 +156,51 @@ public sealed class FontSession : IDisposable
         Bold?.RewindOnDemand();
     }
 
+    internal int PendingCount
+        => Primary.PendingCount + (Bakery?.PendingCount ?? 0) + (Bold?.PendingCount ?? 0);
+
+    // 各字体表共享同一块图集：平均分配回收名额，避免粗体表长期分不到回收而把新字形全卡在 Pending
     internal int EvictOnDemand(int max)
     {
-        int total = Primary.EvictDemand(max);
-        if (Bakery is not null)
+        if (max <= 0) max = int.MaxValue;
+        int total = 0;
+        while (total < max)
         {
-            int budget = total < max ? max - total : 0;
-            if (budget > 0) total += Bakery.EvictDemand(budget);
-            else Bakery.ReleasePending();
+            int active = 0;
+            if (Primary.DemandBitmapCount > 0) active++;
+            if (Bakery is { DemandBitmapCount: > 0 }) active++;
+            if (Bold is { DemandBitmapCount: > 0 }) active++;
+            if (active == 0) break;
+
+            int remaining = max == int.MaxValue ? int.MaxValue : max - total;
+            int quota = remaining == int.MaxValue ? int.MaxValue : Math.Max(1, remaining / active);
+            bool progress = false;
+
+            if (Primary.DemandBitmapCount > 0 && total < max)
+            {
+                int allow = max == int.MaxValue ? int.MaxValue : Math.Min(quota, max - total);
+                int n = Primary.EvictDemandSlice(allow);
+                if (n > 0) { total += n; progress = true; }
+            }
+            if (Bakery is not null && Bakery.DemandBitmapCount > 0 && total < max)
+            {
+                int allow = max == int.MaxValue ? int.MaxValue : Math.Min(quota, max - total);
+                int n = Bakery.EvictDemandSlice(allow);
+                if (n > 0) { total += n; progress = true; }
+            }
+            if (Bold is not null && Bold.DemandBitmapCount > 0 && total < max)
+            {
+                int allow = max == int.MaxValue ? int.MaxValue : Math.Min(quota, max - total);
+                int n = Bold.EvictDemandSlice(allow);
+                if (n > 0) { total += n; progress = true; }
+            }
+            if (!progress) break;
         }
-        if (Bold is not null)
-        {
-            int budget = total < max ? max - total : 0;
-            if (budget > 0) total += Bold.EvictDemand(budget);
-            else Bold.ReleasePending();
-        }
+        Primary.ReleasePending();
         Primary.ClearEvictRequest();
+        Bakery?.ReleasePending();
         Bakery?.ClearEvictRequest();
+        Bold?.ReleasePending();
         Bold?.ClearEvictRequest();
         return total;
     }

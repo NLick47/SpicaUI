@@ -209,17 +209,19 @@ public sealed class SatelliteWindow : IDisposable
         if (!_visible) return;
         ctx.Theme = theme;
 
-        // 字形区满了：有按需字形块分配时只回收最旧的一批，旧式整块字形区才整体回卷
-        if (_font is { } session && session.EvictRequested
-            && Environment.TickCount64 - _lastGlyphEvict > 250)
+        // 字形区满了：有按需字形块分配时立即回收最久远的一批并一次腾够等待重烘的字形；
+        // 旧式整块字形区才整体回卷并保留节流。
+        if (_font is { } session && session.EvictRequested)
         {
-            _lastGlyphEvict = Environment.TickCount64;
             if (_renderer.Atlas.DemandGlyphRegionActive)
             {
-                session.EvictOnDemand(32);
+                int budget = Math.Max(32, session.PendingCount + 8);
+                session.EvictOnDemand(budget);
+                _lastGlyphEvict = Environment.TickCount64;
             }
-            else
+            else if (Environment.TickCount64 - _lastGlyphEvict > 250)
             {
+                _lastGlyphEvict = Environment.TickCount64;
                 session.RewindOnDemand();
                 _renderer.Atlas.RewindGlyphs();
             }

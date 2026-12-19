@@ -52,22 +52,75 @@ public sealed unsafe class FontBakery : IDisposable
         }
     }
 
-    public int EvictDemand(int max)
+    internal int DemandBitmapCount
+    {
+        get
+        {
+            int total = 0;
+            for (int i = 0; i < _bakers.Count; i++) total += _bakers[i].DemandBitmapCount;
+            for (int i = 0; i < _fallbackBakers.Count; i++) total += _fallbackBakers[i].DemandBitmapCount;
+            return total;
+        }
+    }
+
+    internal int PendingCount
+    {
+        get
+        {
+            int total = 0;
+            for (int i = 0; i < _bakers.Count; i++) total += _bakers[i].PendingCount;
+            for (int i = 0; i < _fallbackBakers.Count; i++) total += _fallbackBakers[i].PendingCount;
+            return total;
+        }
+    }
+
+    // 不释放 Pending：调用方跨多个字号/字重表统一回收后再释放
+    internal int EvictDemandSlice(int max)
     {
         if (max <= 0) max = int.MaxValue;
         int total = 0;
-        for (int i = 0; i < _bakers.Count; i++)
+        while (total < max)
         {
-            int budget = max == int.MaxValue ? int.MaxValue : Math.Max(0, max - total);
-            if (budget > 0) total += _bakers[i].EvictDemand(budget);
-            else _bakers[i].ReleasePending();
+            int active = 0;
+            for (int i = 0; i < _bakers.Count; i++)
+                if (_bakers[i].DemandBitmapCount > 0) active++;
+            for (int i = 0; i < _fallbackBakers.Count; i++)
+                if (_fallbackBakers[i].DemandBitmapCount > 0) active++;
+            if (active == 0) break;
+
+            int remaining = max == int.MaxValue ? int.MaxValue : max - total;
+            int quota = remaining == int.MaxValue ? int.MaxValue : Math.Max(1, remaining / active);
+            bool progress = false;
+
+            for (int i = 0; i < _bakers.Count && total < max; i++)
+            {
+                var baker = _bakers[i];
+                if (baker.DemandBitmapCount <= 0) continue;
+                int allow = max == int.MaxValue ? int.MaxValue : Math.Min(quota, max - total);
+                int n = baker.EvictDemandSlice(allow);
+                if (n <= 0) continue;
+                total += n;
+                progress = true;
+            }
+            for (int i = 0; i < _fallbackBakers.Count && total < max; i++)
+            {
+                var baker = _fallbackBakers[i];
+                if (baker.DemandBitmapCount <= 0) continue;
+                int allow = max == int.MaxValue ? int.MaxValue : Math.Min(quota, max - total);
+                int n = baker.EvictDemandSlice(allow);
+                if (n <= 0) continue;
+                total += n;
+                progress = true;
+            }
+            if (!progress) break;
         }
-        for (int i = 0; i < _fallbackBakers.Count; i++)
-        {
-            int budget = max == int.MaxValue ? int.MaxValue : Math.Max(0, max - total);
-            if (budget > 0) total += _fallbackBakers[i].EvictDemand(budget);
-            else _fallbackBakers[i].ReleasePending();
-        }
+        return total;
+    }
+
+    public int EvictDemand(int max)
+    {
+        int total = EvictDemandSlice(max);
+        ReleasePending();
         ClearEvictRequest();
         return total;
     }

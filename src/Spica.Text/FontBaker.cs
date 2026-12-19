@@ -55,22 +55,34 @@ public sealed unsafe class FontBaker : IDisposable
 
     public int EvictableCount => Math.Max(0, _evictable.Count - _startupCount) + _pending.Count;
 
+    // 已烘过位图、可回收的按需字形数（不含等待重烘的 Pending）
+    internal int DemandBitmapCount => Math.Max(0, _evictable.Count - _startupCount);
+
+    // 等待图集空间重烘的字形数
+    internal int PendingCount => _pending.Count;
+
     // 之后的字形都可回收
     public void MarkStartup() => _startupCount = _evictable.Count;
+
+    // 回收一块按需字形时不立即放掉 Pending：调用方在统一回收完所有字体表后再释放，
+    // 否则同一轮里前一张表刚释放的 Pending 会在后一张表回收前又被标回 Pending。
+    internal int EvictDemandSlice(int max)
+    {
+        if (max <= 0) max = int.MaxValue;
+        int available = DemandBitmapCount;
+        int count = Math.Min(available, max);
+        if (count <= 0) return 0;
+        // 从最久远的按需字形开始回收，保留刚烘的当前内容；
+        // _evictable 前 _startupCount 个是启动字形，永远不动。
+        for (int i = 0; i < count; i++) EvictGlyph(_evictable[_startupCount + i]);
+        _evictable.RemoveRange(_startupCount, count);
+        return count;
+    }
 
     // 按块回收最久远的按需字形，不打断启动字形
     public int EvictDemand(int max)
     {
-        if (max <= 0) max = int.MaxValue;
-        int evicted = 0;
-        while (_evictable.Count > _startupCount && evicted < max)
-        {
-            int last = _evictable.Count - 1;
-            int cp = _evictable[last];
-            _evictable.RemoveAt(last);
-            EvictGlyph(cp);
-            evicted++;
-        }
+        int evicted = EvictDemandSlice(max);
         ReleasePending();
         EvictPending = false;
         return evicted;
