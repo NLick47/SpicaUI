@@ -207,6 +207,7 @@ internal static partial class Program
             StoreUploadAndLifecycleChecks(dir);
             StaleBlockIdChecks(dir);
             StoreAsyncChecks(dir);
+            StorePauseAndHotSetChecks(dir);
             StoreSteadyAllocChecks(dir);
             SharedDecodeCacheChecks(dir);
             LegacyImageAtlasBudgetChecks(dir);
@@ -792,8 +793,15 @@ internal static partial class Program
         Check("different spec decodes separately", otherReady && cache.Count == 2 && cache.Misses == 2,
             $"ready={otherReady} count={cache.Count} miss={cache.Misses}");
 
-        cache.BudgetBytes = 8 * 8 * 4;
-        Check("shared cache trims to budget", cache.Bytes <= 8 * 8 * 4 && cache.Evictions >= 1,
+        int trimBudget = cache.BudgetBytes;
+        cache.TrimTo(4 * 4 * 4);
+        Check("decode cache trim to hot set keeps newest entry and budget",
+            cache.BudgetBytes == trimBudget && cache.Count == 1 && cache.Bytes == 4 * 4 * 4
+            && cache.Evictions >= 1,
+            $"budget={cache.BudgetBytes} count={cache.Count} bytes={cache.Bytes} evictions={cache.Evictions}");
+
+        cache.BudgetBytes = 0;
+        Check("shared cache trims to budget", cache.Bytes == 0 && cache.Count == 0 && cache.Evictions >= 2,
             $"bytes={cache.Bytes} evictions={cache.Evictions}");
         cache.Clear();
         Check("shared cache clear releases entries", cache.Count == 0 && cache.Bytes == 0);
@@ -912,6 +920,124 @@ internal static partial class Program
             $"blocks={atlas.ImageBlockCount} count={store.Count}");
         store.Dispose();
         Check("double dispose is harmless", true);
+    }
+
+    private static void StorePauseAndHotSetChecks(string dir)
+    {
+        string redPath = Path.Combine(dir, "pause-red.png");
+        string greenPath = Path.Combine(dir, "pause-green.png");
+        WritePng(redPath, 4, 4, SolidRgba(4, 4, 230, 30, 30));
+        WritePng(greenPath, 4, 4, SolidRgba(4, 4, 30, 200, 30));
+
+        var backend = new FakeBackend();
+        using var atlas = new Atlas(backend, 64);
+        atlas.ReserveImages(32);
+        using (var store = new ImageStore(atlas, budgetBytes: 4096, synchronousDecode: true))
+        {
+            var red = store.Request("pause-red", redPath, 4, 4);
+            store.BeginFrame(1);
+            Check("hot entry ready before pause",
+                store.TryGet(red, out _) && store.CurrentFrame == 1 && store.LastUsedFrame(red) == 1,
+                $"frame={store.CurrentFrame} used={store.LastUsedFrame(red)}");
+
+            store.Pause();
+            Check("pause keeps ready entry drawable",
+                store.Paused && store.TryGet(red, out _) && store.State(red) == ImageState.Ready,
+                $"paused={store.Paused} state={store.State(red)}");
+
+            long decodesAtPause = store.Stats.Decodes;
+            var green = store.Request("pause-green", greenPath, 4, 4);
+            Check("request while paused starts evicted",
+                green.IsValid && store.State(green) == ImageState.Evicted, store.State(green).ToString());
+            store.BeginFrame(2);
+            Check("paused frame does not decode or advance frame",
+                store.Stats.Decodes == decodesAtPause && store.CurrentFrame == 1 && !store.TryGet(green, out _),
+                $"decodes={store.Stats.Decodes} frame={store.CurrentFrame} state={store.State(green)}");
+
+            store.Resume();
+            Check("resume keeps ready entry", !store.Paused && store.TryGet(red, out _));
+            Check("evicted request queues after resume",
+                !store.TryGet(green, out _) && store.State(green) == ImageState.Pending,
+                store.State(green).ToString());
+            store.BeginFrame(2);
+            Check("resumed frame decodes pending image",
+                store.TryGet(green, out _) && store.State(green) == ImageState.Ready && store.CurrentFrame == 2,
+                $"frame={store.CurrentFrame} state={store.State(green)}");
+
+            var pending = store.Request("pause-pending", redPath, 4, 4);
+            Check("request while running starts pending", store.State(pending) == ImageState.Pending);
+            store.Pause();
+            Check("pause converts pending entry to evicted", store.State(pending) == ImageState.Evicted,
+                store.State(pending).ToString());
+            store.Resume();
+            Check("evicted after resume re-queues",
+                !store.TryGet(pending, out _) && store.State(pending) == ImageState.Pending,
+                store.State(pending).ToString());
+            store.BeginFrame(3);
+            Check("evicted after resume reloads", store.TryGet(pending, out _),
+                store.State(pending).ToString());
+        }
+
+        var backend2 = new FakeBackend();
+        using var atlas2 = new Atlas(backend2, 64);
+        atlas2.ReserveImages(32);
+        using (var store = new ImageStore(atlas2, budgetBytes: 4096, synchronousDecode: true))
+        {
+            var a = store.Request("hot-a", redPath, 4, 4);
+            var b = store.Request("hot-b", greenPath, 4, 4);
+            store.BeginFrame(1);
+            Check("two entries ready at frame one", store.TryGet(a, out _) && store.TryGet(b, out _)
+                && store.LastUsedFrame(a) == 1 && store.LastUsedFrame(b) == 1);
+            store.BeginFrame(2);
+            Check("only drawn entry is touched", store.TryGet(a, out _)
+                && store.LastUsedFrame(a) == 2 && store.LastUsedFrame(b) == 1,
+                $"a={store.LastUsedFrame(a)} b={store.LastUsedFrame(b)}");
+            Check("palette lookup also refreshes hot set", store.TryGetPalette(b, out _, out _)
+                && store.LastUsedFrame(b) == 2, $"b={store.LastUsedFrame(b)}");
+        }
+
+        // 异步 worker 在暂停期间不消费新任务，恢复后仍可正常解码。
+        var asyncBackend = new FakeBackend();
+        using var asyncAtlas = new Atlas(asyncBackend, 64);
+        asyncAtlas.ReserveImages(32);
+        using (var store = new ImageStore(asyncAtlas, budgetBytes: 4096))
+        {
+            var red = store.Request("async-pause-red", redPath, 4, 4);
+            bool redReady = false;
+            for (int i = 0; i < 200 && !redReady; i++)
+            {
+                store.BeginFrame(i + 1);
+                redReady = store.TryGet(red, out _);
+                if (!redReady) Thread.Sleep(5);
+            }
+            Check("async entry ready before pause", redReady);
+            store.Pause();
+            var green = store.Request("async-pause-green", greenPath, 4, 4);
+            Thread.Sleep(30);
+            Check("async worker stays paused",
+                store.State(green) == ImageState.Evicted && store.TryGet(red, out _),
+                $"state={store.State(green)}");
+            store.Resume();
+            bool greenReady = false;
+            for (int i = 0; i < 200 && !greenReady; i++)
+            {
+                store.BeginFrame(1000 + i);
+                greenReady = store.TryGet(green, out _);
+                if (!greenReady) Thread.Sleep(5);
+            }
+            Check("async entry decodes after resume", greenReady && store.State(green) == ImageState.Ready,
+                store.State(green).ToString());
+        }
+
+        var disposeBackend = new FakeBackend();
+        using var disposeAtlas = new Atlas(disposeBackend, 64);
+        disposeAtlas.ReserveImages(32);
+        var pausedStore = new ImageStore(disposeAtlas, synchronousDecode: true);
+        pausedStore.Pause();
+        pausedStore.Pause();
+        pausedStore.Dispose();
+        Check("dispose while paused releases blocks and is idempotent",
+            disposeAtlas.ImageBlockCount == 0 && pausedStore.Count == 0);
     }
 
     private static void StoreSteadyAllocChecks(string dir)

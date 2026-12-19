@@ -312,6 +312,7 @@ public static class AppHost
 
         long shotStart = Environment.TickCount64;
         long lastGlyphEvict = 0;
+        bool mainImagesPaused = false;
         long frame = 0;
         long readyFrame = -1;
         double prevNow = window.Now;
@@ -344,11 +345,6 @@ public static class AppHost
             if (WheelTrace.Enabled)
                 WheelTrace.Log($"[iter] frame={frame} now={frameNow:F4} period={frameWatch.Elapsed.TotalMilliseconds:F1}ms");
             ctx.BeginFrame(frameNow, window.LogicalWidth, window.LogicalHeight);
-            imageStore.BeginFrame(frame);
-            ctx.Diagnostics.ImageDecodes = imageStore.LastFrameDecodes;
-            ctx.Diagnostics.ImageUploads = imageStore.LastFrameUploads;
-            ctx.Diagnostics.ImageUploadBytes = imageStore.LastFrameUploadBytes;
-            ctx.Diagnostics.ImageEvictions = imageStore.LastFrameEvictions;
             ctx.Caps = renderer.Caps;
             float dpiScale = window.DpiScale;
             ctx.DpiScale = dpiScale;
@@ -410,6 +406,33 @@ public static class AppHost
 
             bool drawMain = window.Visible;
             if (drawMain && !visibleBeforePump) frameDue = window.Now;
+            if (drawMain)
+            {
+                if (mainImagesPaused)
+                {
+                    imageStore.Resume();
+                    mainImagesPaused = false;
+                }
+                imageStore.BeginFrame(frame);
+                ctx.Diagnostics.ImageDecodes = imageStore.LastFrameDecodes;
+                ctx.Diagnostics.ImageUploads = imageStore.LastFrameUploads;
+                ctx.Diagnostics.ImageUploadBytes = imageStore.LastFrameUploadBytes;
+                ctx.Diagnostics.ImageEvictions = imageStore.LastFrameEvictions;
+            }
+            else
+            {
+                if (!mainImagesPaused)
+                {
+                    imageStore.Pause();
+                    mainImagesPaused = true;
+                }
+                // 隐藏期间不再需要主题切换旧画面，提前释放整窗快照纹理
+                if (transition is not null)
+                {
+                    transition.Dispose();
+                    transition = null;
+                }
+            }
 
             long tDraw = frameWatch.ElapsedMilliseconds;
             long tSubmit = tDraw;

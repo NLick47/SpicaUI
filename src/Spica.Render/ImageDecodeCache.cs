@@ -112,6 +112,17 @@ public sealed class ImageDecodeCache
         }
     }
 
+    // 按临时上限做 LRU 裁剪，但不改变 BudgetBytes；隐藏窗口时保留热集合，重新显示后仍按原预算增长。
+    public void TrimTo(int bytes)
+    {
+        int target = Math.Max(0, bytes);
+        lock (_gate)
+        {
+            if (target > _budgetBytes) target = _budgetBytes;
+            TrimToBytesLocked(target, null);
+        }
+    }
+
     internal static long FileStamp(string path)
     {
         try
@@ -191,9 +202,11 @@ public sealed class ImageDecodeCache
         }
     }
 
-    private void TrimLocked(CacheKey? keep)
+    private void TrimLocked(CacheKey? keep) => TrimToBytesLocked(_budgetBytes, keep);
+
+    private void TrimToBytesLocked(int targetBytes, CacheKey? keep)
     {
-        while (_bytes > _budgetBytes && _entries.Count > 0)
+        while (_bytes > targetBytes && _entries.Count > 0)
         {
             bool removed = false;
             CacheKey oldestKey = default;

@@ -1400,6 +1400,7 @@ M Spica.Render.ImageAtlas.LoadRounded(System.String, System.String, System.Singl
 M Spica.Render.ImageAtlas.Rewind() -> System.Void
 M Spica.Render.ImageAtlas.RoundedRatio(System.String) -> System.Single
 M Spica.Render.ImageDecodeCache.Clear() -> System.Void
+M Spica.Render.ImageDecodeCache.TrimTo(System.Int32) -> System.Void
 M Spica.Render.ImageHandle.Equals(Spica.Render.ImageHandle) -> System.Boolean
 M Spica.Render.ImageHandle.Equals(System.Object) -> System.Boolean
 M Spica.Render.ImageHandle.GetHashCode() -> System.Int32
@@ -1414,11 +1415,14 @@ M Spica.Render.ImageOptions.op_Inequality(Spica.Render.ImageOptions, Spica.Rende
 M Spica.Render.ImageStore.BeginFrame(System.Int64) -> System.Void
 M Spica.Render.ImageStore.CornerRatio(Spica.Render.ImageHandle) -> System.Single
 M Spica.Render.ImageStore.Dispose() -> System.Void
+M Spica.Render.ImageStore.LastUsedFrame(Spica.Render.ImageHandle) -> System.Int64
+M Spica.Render.ImageStore.Pause() -> System.Void
 M Spica.Render.ImageStore.Pin(Spica.Render.ImageHandle) -> System.Void
 M Spica.Render.ImageStore.Release(Spica.Render.ImageHandle) -> System.Void
 M Spica.Render.ImageStore.Request(System.String, System.String, System.Int32, System.Int32, Spica.Render.ImageFit, System.Single) -> Spica.Render.ImageHandle
 M Spica.Render.ImageStore.Request(System.String, System.String, System.Int32, System.Int32, in Spica.Render.ImageOptions) -> Spica.Render.ImageHandle
 M Spica.Render.ImageStore.RequestResponsive(System.String, System.ReadOnlySpan<Spica.Render.ImageVariant>, System.Int32, System.Int32, in Spica.Render.ImageOptions) -> Spica.Render.ImageHandle
+M Spica.Render.ImageStore.Resume() -> System.Void
 M Spica.Render.ImageStore.SelectVariant(System.ReadOnlySpan<Spica.Render.ImageVariant>, System.Int32, System.Int32, System.Single) -> System.Int32
 M Spica.Render.ImageStore.State(Spica.Render.ImageHandle) -> Spica.Render.ImageState
 M Spica.Render.ImageStore.TryGet(Spica.Render.ImageHandle, out Spica.Abstractions.AtlasRect) -> System.Boolean
@@ -2754,11 +2758,13 @@ P Spica.Render.ImageOptions.Fit : Spica.Render.ImageFit
 P Spica.Render.ImageOptions.PixelRatio : System.Single
 P Spica.Render.ImageStore.BudgetBytes : System.Int32
 P Spica.Render.ImageStore.Count : System.Int32
+P Spica.Render.ImageStore.CurrentFrame : System.Int64
 P Spica.Render.ImageStore.DecodeCache : Spica.Render.ImageDecodeCache
 P Spica.Render.ImageStore.LastFrameDecodes : System.Int32
 P Spica.Render.ImageStore.LastFrameEvictions : System.Int32
 P Spica.Render.ImageStore.LastFrameUploadBytes : System.Int32
 P Spica.Render.ImageStore.LastFrameUploads : System.Int32
+P Spica.Render.ImageStore.Paused : System.Boolean
 P Spica.Render.ImageStore.Stats : Spica.Render.ImageStoreStats
 P Spica.Render.ImageStore.UploadBudgetBytes : System.Int32
 P Spica.Render.ImageVariant.Height : System.Int32

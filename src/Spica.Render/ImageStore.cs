@@ -162,6 +162,7 @@ public sealed class ImageStore : IDisposable
     private readonly Queue<DecodeResult> _results = new();
     private readonly Thread? _worker;
     private volatile bool _shutdown;
+    private volatile bool _paused;
     private bool _disposed;
 
     private Entry?[] _entries = new Entry?[64];
@@ -214,6 +215,14 @@ public sealed class ImageStore : IDisposable
     public ImageDecodeCache? DecodeCache => _decodeCache;
 
     public int Count => _entryCount;
+
+    public bool Paused => _paused;
+
+    // 最后完成 BeginFrame 的帧号；暂停期间不前进，供界面层按最近使用帧回收冷句柄。
+    public long CurrentFrame => Volatile.Read(ref _frameIndex);
+
+    public long LastUsedFrame(ImageHandle handle)
+        => Resolve(handle, out _, out var entry) ? entry.LastUsedFrame : long.MinValue;
 
     public ImageHandle Request(string key, string path, int width, int height,
         ImageFit fit = ImageFit.Cover, float cornerRatio = 0f)
@@ -288,6 +297,7 @@ public sealed class ImageStore : IDisposable
         if (slot < 0) return default;
         int gen = _slotGen[slot] % MaxGen + 1;
         _slotGen[slot] = gen;
+        bool paused = _paused;
         var entry = new Entry
         {
             Key = key,
@@ -298,21 +308,24 @@ public sealed class ImageStore : IDisposable
             CornerRatio = cornerRatio,
             BakeCorners = bakeCorners,
             BlurRadius = blurRadius,
-            State = ImageState.Pending,
+            State = paused ? ImageState.Evicted : ImageState.Pending,
             LastUsedFrame = _frameIndex,
             Gen = gen,
         };
         _entries[slot] = entry;
         _byKey[key] = slot;
         _entryCount++;
-        EnqueueJob(new DecodeJob
+        if (!paused)
         {
-            Slot = slot,
-            Gen = gen,
-            Path = path,
-            Spec = new DecodeSpec(width, height, fit, bakeCorners ? cornerRatio : 0f, blurRadius),
-            Token = entry.Token,
-        });
+            EnqueueJob(new DecodeJob
+            {
+                Slot = slot,
+                Gen = gen,
+                Path = path,
+                Spec = new DecodeSpec(width, height, fit, bakeCorners ? cornerRatio : 0f, blurRadius),
+                Token = entry.Token,
+            });
+        }
         return new ImageHandle(Pack(slot, gen));
     }
 
@@ -328,6 +341,12 @@ public sealed class ImageStore : IDisposable
         }
         if (entry.State == ImageState.Evicted)
         {
+            // 暂停期间只登记使用时间，等恢复后再发起解码，避免隐藏窗口里继续启用解码线程
+            if (_paused)
+            {
+                entry.LastUsedFrame = _frameIndex;
+                return false;
+            }
             entry.Token.Cancelled = false;
             entry.State = ImageState.Pending;
             entry.LastUsedFrame = _frameIndex;
@@ -352,6 +371,7 @@ public sealed class ImageStore : IDisposable
         top = default;
         bottom = default;
         if (!Resolve(handle, out _, out var entry) || !entry.HasPalette) return false;
+        entry.LastUsedFrame = _frameIndex;
         top = entry.Top;
         bottom = entry.Bottom;
         return true;
@@ -396,6 +416,14 @@ public sealed class ImageStore : IDisposable
     public void BeginFrame(long frameIndex)
     {
         if (_disposed) return;
+        if (_paused)
+        {
+            LastFrameDecodes = 0;
+            LastFrameUploads = 0;
+            LastFrameUploadBytes = 0;
+            LastFrameEvictions = 0;
+            return;
+        }
         _frameIndex = frameIndex;
         long decodes = _decodes, uploads = _uploads, uploadBytes = _uploadBytes, evictions = _evictions;
         SyncRegion();
@@ -407,6 +435,42 @@ public sealed class ImageStore : IDisposable
         LastFrameUploads = (int)(_uploads - uploads);
         LastFrameUploadBytes = (int)Math.Min(int.MaxValue, _uploadBytes - uploadBytes);
         LastFrameEvictions = (int)(_evictions - evictions);
+    }
+
+    // 主窗口隐藏时暂停：保留已就绪的图集块，取消排队中的解码与未上传结果，避免后台继续占内存。
+    public void Pause()
+    {
+        if (_disposed) return;
+        lock (_gate)
+        {
+            if (_paused) return;
+            _paused = true;
+            _jobs.Clear();
+            while (_results.Count > 0)
+            {
+                var res = _results.Dequeue();
+                if (res.Buffer is not null) ArrayPool<byte>.Shared.Return(res.Buffer);
+            }
+            Monitor.PulseAll(_gate);
+        }
+        for (int i = 0; i < _entries.Length; i++)
+        {
+            var e = _entries[i];
+            if (e is null || e.State != ImageState.Pending) continue;
+            e.Token.Cancelled = true;
+            e.State = ImageState.Evicted;
+        }
+    }
+
+    public void Resume()
+    {
+        if (_disposed) return;
+        lock (_gate)
+        {
+            if (!_paused) return;
+            _paused = false;
+            Monitor.PulseAll(_gate);
+        }
     }
 
     public ImageStoreStats Stats
@@ -520,17 +584,18 @@ public sealed class ImageStore : IDisposable
             DecodeJob job;
             lock (_gate)
             {
-                while (_jobs.Count == 0 && !_shutdown) Monitor.Wait(_gate);
+                while ((_jobs.Count == 0 || _paused) && !_shutdown) Monitor.Wait(_gate);
                 if (_shutdown) return;
                 job = _jobs.Dequeue();
             }
             var res = RunJob(in job);
             lock (_gate)
             {
-                if (_shutdown)
+                if (_shutdown || _paused)
                 {
                     if (res.Buffer is not null) ArrayPool<byte>.Shared.Return(res.Buffer);
-                    return;
+                    if (_shutdown) return;
+                    continue;
                 }
                 _results.Enqueue(res);
             }
