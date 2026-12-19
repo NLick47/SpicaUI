@@ -15,14 +15,18 @@ internal static class RoundedBake
         // slice >= r + bw 才能让描边环完整落在角块内
         int slice = r + bw + 1;
         int size = slice * 2 + 8;
+        // 四边各留 1 像素透明白，九宫格在非整数缩放下采样到外沿时
+        // 双线性不会混入图集空白像素，否则圆角边缘会发黑
+        int alloc = size + 2;
 
         // 风格区分配失败返回 invalid，Primitives 会降级
-        if (!atlas.TryAllocateStyle(size, size, out var rect))
+        if (!atlas.TryAllocateStyle(alloc, alloc, out var src))
             return default;
-        FillDisc(atlas, rect, r, bw);
+        FillDisc(atlas, src, r, bw);
 
+        var body = new AtlasRect(src.X + 1, src.Y + 1, size, size, atlas.Size, atlas.Size);
         int safeSlice = Math.Min(slice, (size - 2) / 2);
-        return new NineSlice(rect, safeSlice, safeSlice, safeSlice, safeSlice, dpi);
+        return new NineSlice(body, safeSlice, safeSlice, safeSlice, safeSlice, dpi);
     }
 
     private static void FillDisc(Atlas atlas, in AtlasRect dst, int radius, int borderWidth)
@@ -30,16 +34,26 @@ internal static class RoundedBake
         int w = dst.W, h = dst.H;
         var px = new byte[w * h * 4];
 
+        // 外圈保持白色透明，避免线性采样的透明黑描边
+        for (int i = 0; i < w * h; i++)
+        {
+            int o = i * 4;
+            px[o + 1] = 255;
+            px[o + 2] = 255;
+            px[o + 3] = 255;
+        }
+
+        int bodyW = w - 2, bodyH = h - 2;
         // 描边 = 外轮廓 - 内轮廓
         // 只缩半径会让内轮廓包住外轮廓，描边整条消失
-        int innerW = w - borderWidth * 2, innerH = h - borderWidth * 2;
+        int innerW = bodyW - borderWidth * 2, innerH = bodyH - borderWidth * 2;
         int innerRadius = Math.Max(0, radius - borderWidth);
 
-        for (int y = 0; y < h; y++)
+        for (int y = 0; y < bodyH; y++)
         {
-            for (int x = 0; x < w; x++)
+            for (int x = 0; x < bodyW; x++)
             {
-                float coverage = RoundedCoverage(x + 0.5f, y + 0.5f, w, h, radius);
+                float coverage = RoundedCoverage(x + 0.5f, y + 0.5f, bodyW, bodyH, radius);
 
                 if (borderWidth > 0)
                 {
@@ -52,7 +66,7 @@ internal static class RoundedBake
                     if (coverage < 0f) coverage = 0f;
                 }
 
-                int o = (y * w + x) * 4;
+                int o = ((y + 1) * w + (x + 1)) * 4;
                 px[o + 0] = (byte)(coverage * 255f + 0.5f);
                 px[o + 1] = 255;
                 px[o + 2] = 255;
