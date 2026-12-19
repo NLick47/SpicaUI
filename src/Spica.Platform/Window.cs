@@ -391,9 +391,25 @@ public sealed unsafe class Window : IUiWindow
         for (int i = 0; i < Windows.Count; i++)
         {
             if (Windows[i]._id != ev->WindowId) continue;
-            Windows[i].Enqueue(ev);
+            // 关闭请求必须立刻落到目标窗口：事件队列是全局的，任何窗口的 PumpEvents 都可能抽到它。
+            // 若先入队等目标窗口下次 PumpEvents，宿主的循环条件可能先读到别处设置的 ShouldClose 而退出。
+            if (ev->Type == (uint)Sdl.EventWindowCloseRequested)
+                Windows[i].RequestClose();
+            else
+                Windows[i].Enqueue(ev);
             return;
         }
+    }
+
+    // OnCloseRequested 返回 true 表示接管关闭（如隐藏到托盘），否则标记该窗口应关闭。
+    private void RequestClose()
+    {
+        if (OnCloseRequested is { } onClose && onClose())
+        {
+            ShouldClose = false;
+            return;
+        }
+        ShouldClose = true;
     }
 
     private void Enqueue(Sdl.Event* ev)
@@ -443,16 +459,6 @@ public sealed unsafe class Window : IUiWindow
         float coordScale = _backend.PointerScale(DpiScale, _lowDpi);
         switch ((int)ev->Type)
         {
-            case Sdl.EventWindowCloseRequested:
-                if (OnCloseRequested is { } onClose && onClose())
-                {
-                    // SDL 发关闭请求的同一次事件抽取里可能已经先发了 SDL_EVENT_QUIT 并置上 ShouldClose
-                    ShouldClose = false;
-                    break;
-                }
-                ShouldClose = true;
-                break;
-
             case Sdl.EventWindowFocusLost:
                 // 失焦后收不到释放，不清掉会一直卡住捕获和修饰键
                 if (input.LeftDown) { input.LeftDown = false; input.LeftReleased = true; }

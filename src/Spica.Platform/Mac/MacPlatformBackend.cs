@@ -15,7 +15,6 @@ internal sealed class MacPlatformBackend : PlatformBackend
         base.ConfigureHints();
         SetSdlHint("SDL_MAC_SCROLL_MOMENTUM", "1");
         SetSdlHint("SDL_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK", "1");
-        SetSdlHint("SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0");
     }
 
     public override ITrayIcon? CreateTray(TrayIconOptions options) => MacTrayIcon.TryCreate(options);

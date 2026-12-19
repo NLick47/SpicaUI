@@ -28,7 +28,13 @@ internal abstract class PlatformBackend
 
     public virtual bool ReduceMotion => false;
 
-    public virtual void ConfigureHints() { }
+    public virtual void ConfigureHints()
+    {
+        // 关窗语义统一由 Window.OnCloseRequested / ShouldClose 决定。SDL 默认在关闭最后一个可见窗口时
+        // 追加 SDL_EVENT_QUIT；多窗口下事件可能被附属窗口抽走，QUIT 会先把所有窗口标记为关闭，
+        // 导致主窗口的关闭拦截还没来得及处理就退出。这里关闭自动退出，只保留显式关闭请求。
+        SetSdlHint("SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0");
+    }
 
     // 窗口创建后的平台级行为修正：把 WindowOptions 的平台无关语义落实到原生窗口。
     public virtual void ConfigureWindow(nint sdlWindow, in WindowOptions options) { }
