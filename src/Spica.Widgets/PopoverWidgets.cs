@@ -101,9 +101,11 @@ public static class PopoverWidgets
             panel.Y += (1f - tr.Value) * options.Slide;
 
             int layer = ctx.InputLayer + 1;
+            // 模态浮层关闭动画期间仍拦截；非模态浮层只在打开期间遮挡面板，
+            // 退出时不再吞掉下方控件的点击。
             if (options.Modal)
                 ctx.AddOccluder(viewport, layer, modal: true);
-            else
+            else if (tr.Open)
                 ctx.AddOccluder(panel, layer);
 
             if (options.Scrim.A > 0 && tr.Value > 0f)

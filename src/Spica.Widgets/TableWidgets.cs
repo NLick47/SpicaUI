@@ -151,7 +151,6 @@ public static class TableWidgets
                             view.SelectedRow = next;
                             view.EnsureVisible(next, viewportH);
                             ctx.FocusedId = Interaction.Mix(view.InteractionId, next);
-                            view.OnRowClicked?.Invoke(next);
                         }
                     }
                 }

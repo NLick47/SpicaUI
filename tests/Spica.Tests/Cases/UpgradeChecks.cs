@@ -420,6 +420,54 @@ internal static partial class Program
         ui.Popover(0x4E4D4F44, ref nopen, anchor, noptions, empty);
         Check("non-modal popover leaves outside interactive", nUnder.Hovered);
 
+        // 非模态浮层：点击外部按钮在同一个手势里既关闭弹层又触发下方按钮
+        var cctx = new UiContext();
+        cctx.Glyphs = FakeGlyphs.Create();
+        bool copen = true;
+        int outsideClicks = 0;
+        var outsideRect = new Rect(10f, 10f, 80f, 30f);
+        var coptions = options with { Modal = false, ExemptAnchor = true, DismissOnOutside = true };
+        WidgetState outsideState = default;
+        cctx.BeginFrame(0.0, 400f, 300f);
+        cctx.Input.MouseX = 20f;
+        cctx.Input.MouseY = 20f;
+        ui = new Ui(cctx);
+        ui.Popover(0x50415353, ref copen, anchor, coptions, empty);
+
+        cctx.BeginFrame(0.1, 400f, 300f);
+        cctx.Input.MouseX = 20f;
+        cctx.Input.MouseY = 20f;
+        cctx.Input.LeftPressed = true;
+        ui = new Ui(cctx);
+        outsideState = ui.Action(3001, outsideRect);
+        ui.Popover(0x50415353, ref copen, anchor, coptions, empty);
+        Check("non-modal popover press reaches underlying and dismisses",
+            outsideState.Held && !copen, $"held={outsideState.Held} open={copen}");
+
+        cctx.BeginFrame(0.2, 400f, 300f);
+        cctx.Input.MouseX = 20f;
+        cctx.Input.MouseY = 20f;
+        cctx.Input.LeftReleased = true;
+        ui = new Ui(cctx);
+        outsideState = ui.Action(3001, outsideRect);
+        if (outsideState.Clicked) outsideClicks++;
+        ui.Popover(0x50415353, ref copen, anchor, coptions, empty);
+        Check("non-modal popover outside click-through completes in one gesture",
+            outsideClicks == 1, $"clicks={outsideClicks}");
+
+        // ExemptAnchor：点锚点不触发 outside dismiss，由锚点按钮自己切换
+        bool aopen = true;
+        cctx.BeginFrame(0.3, 400f, 300f);
+        ui = new Ui(cctx);
+        ui.Popover(0x414E4348, ref aopen, anchor, coptions, empty);
+        cctx.BeginFrame(0.4, 400f, 300f);
+        cctx.Input.MouseX = 110f;
+        cctx.Input.MouseY = 105f;
+        cctx.Input.LeftPressed = true;
+        ui = new Ui(cctx);
+        ui.Popover(0x414E4348, ref aopen, anchor, coptions, empty);
+        Check("non-modal popover exempts anchor press", aopen, aopen.ToString());
+
         // 模态浮层打开时滚轮不再滚动底层列表
         var wctx = new UiContext();
         wctx.Glyphs = FakeGlyphs.Create();
