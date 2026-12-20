@@ -101,6 +101,10 @@ public static class FrameWidgets
             var bounds = item.Bounds.Offset(0f, (1f - appear) * 4f);
             ref readonly var tip = ref ctx.Styles.Tooltip();
             var body = tip.Body.Normal;
+            float shadowSpread = MathF.Min(6f, MathF.Max(3f, t.Metrics.ShadowSize * 0.4f));
+            float shadowOffset = MathF.Max(1f, t.Metrics.ShadowOffsetY * 0.4f);
+            view.Shadow(bounds, body.Radius > 0f ? body.Radius : t.Metrics.RadiusSmall,
+                Fade(t.Palette.Shadow, appear * 0.55f), shadowSpread, shadowOffset);
             view.Surface(bounds, body with
             {
                 Fill = Fade(body.Fill, appear),

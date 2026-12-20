@@ -216,6 +216,7 @@ public sealed class ThemeStyles
                 selected: p.Accent,
                 disabled: p.Border.WithAlpha(0.5f)),
             Fill = Look.Of(p.SurfaceSunken,
+                hover: Color.Lerp(p.SurfaceSunken, p.SurfaceHover, 0.55f),
                 selected: p.Accent,
                 disabled: p.SurfaceSunken.WithAlpha(0.5f)),
             Mark = Look.Of(Color.Transparent,
@@ -234,6 +235,8 @@ public sealed class ThemeStyles
                 selected: p.Accent,
                 disabled: p.Border.WithAlpha(0.5f)),
             Fill = Look.Of(p.SurfaceSunken,
+                hover: Color.Lerp(p.SurfaceSunken, p.SurfaceHover, 0.55f),
+                selected: Color.Lerp(p.SurfaceSunken, p.Accent, 0.16f),
                 disabled: p.SurfaceSunken.WithAlpha(0.5f)),
             Dot = Look.Of(Color.Transparent,
                 selected: p.Accent,
@@ -248,6 +251,7 @@ public sealed class ThemeStyles
         {
             Track = Look.Of(
                 Box(Color.Lerp(p.SurfaceSunken, p.SurfaceActive, 0.55f), p.Border, bw, 0f),
+                hover: Box(Color.Lerp(p.SurfaceSunken, p.SurfaceActive, 0.78f), p.BorderStrong, bw, 0f),
                 selected: Box(p.Accent, p.Accent.WithAlpha(0.55f), bw, 0f),
                 disabled: Box(p.SurfaceActive.WithAlpha(0.45f), p.Border.WithAlpha(0.35f), bw, 0f)),
             Knob = Look.Of(Color.White, disabled: Color.White.WithAlpha(0.6f)),

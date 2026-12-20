@@ -250,6 +250,15 @@ public static class BasicWidgets
                 Disabled = !enabled,
             };
             var trackBox = Interaction.ResolveAnimated(skin.Track, state, st.HoverT, st.PressT, onT);
+            if (enabled && onT > 0.01f)
+            {
+                Color baseColor = Color.Lerp(trackBox.Fill, Color.White, st.HoverT * 0.10f + st.PressT * 0.04f);
+                trackBox = trackBox with
+                {
+                    Fill = baseColor,
+                    Gradient = Gradient.Horizontal(baseColor, Color.Lerp(baseColor, Color.White, 0.18f * onT)),
+                };
+            }
             ui.Box(track, trackBox with { Radius = h * 0.5f });
 
             float knobR = h * 0.5f - 3f + st.PressT * 0.5f;
@@ -327,9 +336,11 @@ public static class BasicWidgets
                 float fillW = t01 <= 0.001f ? 0f : MathF.Max(trackH, r.W * t01);
                 var fill = new Rect(r.X, trackY, MathF.Min(r.W, fillW), trackH);
                 var fillColor = Interaction.ResolveAnimated(skin.Fill, state, st.HoverT, st.PressT);
+                Color fillTo = Color.Lerp(fillColor, Color.White, enabled ? 0.16f : 0f);
                 ui.Box(fill, new BoxStyle
                 {
                     Fill = fillColor,
+                    Gradient = enabled ? Gradient.Horizontal(fillColor, fillTo) : null,
                     Border = Color.Transparent, BorderWidth = 0, Radius = trackH * 0.5f, Padding = 0,
                 });
             }
