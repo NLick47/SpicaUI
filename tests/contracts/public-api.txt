@@ -1281,12 +1281,14 @@ M Spica.Hosting.FontRecipeContext.CreateBaker(System.Single, System.Int32, Syste
 M Spica.Hosting.FontRecipeContext.CreateBakery(System.String, System.ReadOnlySpan<System.Char>, System.Int32, System.Boolean) -> Spica.Text.FontBakery
 M Spica.Hosting.FontSession.Dispose() -> System.Void
 M Spica.Hosting.HostServices.OpenSatellite(Spica.Hosting.SatelliteOptions, Spica.Hosting.ISatelliteApp) -> Spica.Hosting.SatelliteWindow
+M Spica.Hosting.HostServices.RequestFrame() -> System.Void
 M Spica.Hosting.IHostedApp.BuildFonts(in Spica.Hosting.FontRecipeContext) -> Spica.Hosting.FontSession
 M Spica.Hosting.IHostedApp.Draw(ref Spica.Runtime.Ui) -> System.Void
 M Spica.Hosting.IHostedApp.Prepare(in Spica.Hosting.HostFrame) -> System.Void
 M Spica.Hosting.IHostedApp.Setup(Spica.Hosting.HostServices) -> System.Void
 M Spica.Hosting.IHostedApp.Shutdown() -> System.Void
 M Spica.Hosting.IHostedApp.TakeTransitionRequest() -> Spica.Render.IFrameTransition
+M Spica.Hosting.IHostedApp.TickInterval(System.Boolean) -> System.Double
 M Spica.Hosting.IHostedApp.Update(in Spica.Hosting.HostFrame) -> System.Void
 M Spica.Hosting.IInputSink.Finish() -> System.Void
 M Spica.Hosting.IInputSink.Write(Spica.Runtime.InputSnapshot, System.Int64, System.Double) -> System.Void
@@ -1325,6 +1327,8 @@ M Spica.Platform.IUiWindow.PumpEvents(Spica.Runtime.InputSnapshot) -> System.Voi
 M Spica.Platform.IUiWindow.SetLogicalSize(System.Int32, System.Int32) -> System.Void
 M Spica.Platform.IUiWindow.SetTitle(System.String) -> System.Void
 M Spica.Platform.IUiWindow.SyncTextInput(in Spica.Runtime.InputSnapshot, System.Boolean) -> System.Void
+M Spica.Platform.IUiWindow.WaitEvents(System.Int32) -> System.Boolean
+M Spica.Platform.IUiWindow.Wake() -> System.Void
 M Spica.Platform.OffscreenWindow.Delay(System.Int32) -> System.Void
 M Spica.Platform.OffscreenWindow.Dispose() -> System.Void
 M Spica.Platform.OffscreenWindow.PumpEvents(Spica.Runtime.InputSnapshot) -> System.Void
@@ -1352,6 +1356,8 @@ M Spica.Platform.Window.SetPosition(System.Int32, System.Int32) -> System.Void
 M Spica.Platform.Window.SetTitle(System.String) -> System.Void
 M Spica.Platform.Window.SyncTextInput(in Spica.Runtime.InputSnapshot, System.Boolean) -> System.Void
 M Spica.Platform.Window.TryGetPointer(out System.Single, out System.Single) -> System.Boolean
+M Spica.Platform.Window.WaitEvents(System.Int32) -> System.Boolean
+M Spica.Platform.Window.Wake() -> System.Void
 M Spica.Platform.WindowOptions.<Clone>$() -> Spica.Platform.WindowOptions
 M Spica.Platform.WindowOptions.Equals(Spica.Platform.WindowOptions) -> System.Boolean
 M Spica.Platform.WindowOptions.Equals(System.Object) -> System.Boolean
@@ -2651,6 +2657,7 @@ P Spica.Hosting.TimelinePlayer.ShotPath : System.String
 P Spica.Platform.IUiWindow.Chrome : Spica.Runtime.IWindowChrome
 P Spica.Platform.IUiWindow.DisplayScale : System.Single
 P Spica.Platform.IUiWindow.DpiScale : System.Single
+P Spica.Platform.IUiWindow.HasPendingEvents : System.Boolean
 P Spica.Platform.IUiWindow.LogicalHeight : System.Int32
 P Spica.Platform.IUiWindow.LogicalWidth : System.Int32
 P Spica.Platform.IUiWindow.NativeWindowHandle : System.IntPtr
@@ -2680,6 +2687,7 @@ P Spica.Platform.Window.Chrome : Spica.Runtime.IWindowChrome
 P Spica.Platform.Window.CoordinateScale : System.Single
 P Spica.Platform.Window.DisplayScale : System.Single
 P Spica.Platform.Window.DpiScale : System.Single
+P Spica.Platform.Window.HasPendingEvents : System.Boolean
 P Spica.Platform.Window.LogicalHeight : System.Int32
 P Spica.Platform.Window.LogicalWidth : System.Int32
 P Spica.Platform.Window.NativeWindowHandle : System.IntPtr
@@ -2981,6 +2989,7 @@ P Spica.Runtime.UiContext.LayoutNodes : Spica.Runtime.LayoutCache
 P Spica.Runtime.UiContext.MeasureOnly : System.Boolean
 P Spica.Runtime.UiContext.Menu : Spica.Runtime.MenuState
 P Spica.Runtime.UiContext.NeedsAnotherFrame : System.Boolean
+P Spica.Runtime.UiContext.NextWakeAt : System.Double
 P Spica.Runtime.UiContext.Now : System.Double
 P Spica.Runtime.UiContext.OverlayHost : Spica.Runtime.OverlayHost
 P Spica.Runtime.UiContext.Overlays : Spica.Runtime.OverlayQueue

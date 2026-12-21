@@ -35,6 +35,28 @@ public interface IUiWindow : IDisposable
     IWindowChrome Chrome => NullWindowChrome.Instance;
 
     void PumpEvents(InputSnapshot input);
+
+    /// <summary>
+    /// 阻塞等待事件直到超时；返回是否取到真实事件。取到的事件留在窗口里，由下一次 PumpEvents 处理。
+    /// 离屏/测试实现可以只等待并返回 false。
+    /// </summary>
+    bool WaitEvents(int timeoutMs)
+    {
+        Delay(timeoutMs);
+        return false;
+    }
+
+    /// <summary>从任意线程打断 WaitEvents（例如后台任务完成请求出帧）。</summary>
+    void Wake()
+    {
+    }
+
+    /// <summary>
+    /// 是否有已被分发到本窗口、但还没在 PumpEvents 里处理的事件（典型情况：别的窗口抽队列时把目标为本窗口的事件排进了待处理队列）。
+    /// 宿主据此保证不会把这类事件漏在睡眠里。
+    /// </summary>
+    bool HasPendingEvents => false;
+
     void SyncTextInput(in InputSnapshot input, bool anyFocused);
     void Delay(int ms);
     void SetTitle(string title);

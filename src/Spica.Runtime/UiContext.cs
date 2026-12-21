@@ -591,6 +591,9 @@ public sealed class UiContext
 
     public bool NeedsAnotherFrame => !double.IsPositiveInfinity(NextWake);
 
+    /// <summary>本帧所有 RequestWake 汇总出的最早时刻（无请求时为 +∞）。宿主据此安排下一帧。</summary>
+    public double NextWakeAt => NextWake;
+
     public FrameDiagnostics Diagnostics { get; } = new();
 
     public UiProbe Probe { get; } = new();

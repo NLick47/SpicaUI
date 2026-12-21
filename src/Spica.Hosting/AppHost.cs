@@ -68,6 +68,9 @@ public interface IHostedApp
     // 截图等待条件（可以更严格：等歌词、等二维码、等自动播放就位）。
     bool ShotReady => ContentReady;
 
+    // 按需出帧模式下逻辑 tick 的间隔（秒）；真实窗口才用，离屏/脚本/基准路径保留固定帧节拍。
+    double TickInterval(bool windowVisible) => windowVisible ? 0.25 : 1.0;
+
     void Shutdown()
     {
     }
@@ -104,11 +107,12 @@ public readonly struct HostFrame
 public sealed class HostServices
 {
     private readonly Func<SatelliteOptions, ISatelliteApp, SatelliteWindow> _openSatellite;
+    private readonly Action _requestFrame;
 
     internal HostServices(UiContext context, IUiWindow window, GeometryRenderer renderer,
         ImageAtlas images, ImageStore imageStore, ImageDecodeCache imageDecodeCache,
         PlatformServices? platform, bool headless,
-        Func<SatelliteOptions, ISatelliteApp, SatelliteWindow> openSatellite)
+        Func<SatelliteOptions, ISatelliteApp, SatelliteWindow> openSatellite, Action requestFrame)
     {
         Context = context;
         Window = window;
@@ -119,6 +123,7 @@ public sealed class HostServices
         Platform = platform;
         Headless = headless;
         _openSatellite = openSatellite;
+        _requestFrame = requestFrame;
     }
 
     public UiContext Context { get; }
@@ -139,6 +144,16 @@ public sealed class HostServices
 
     /// <summary>Opens a window in addition to the main one. Main thread only.</summary>
     public SatelliteWindow OpenSatellite(SatelliteOptions options, ISatelliteApp app) => _openSatellite(options, app);
+
+    /// <summary>
+    /// 请求宿主尽快出一帧（按需出帧模式）；可从任意线程调用。
+    /// 后台任务、媒体键、托盘命令等外部状态变化完成后调用它唤醒主循环。
+    /// </summary>
+    public void RequestFrame()
+    {
+        try { _requestFrame(); }
+        catch (Exception ex) { Console.Error.WriteLine("[host] RequestFrame failed: " + ex.Message); }
+    }
 }
 
 public sealed class HostOptions
@@ -238,6 +253,22 @@ public static class AppHost
         ctx.Chrome = window.Chrome;
         ctx.IdCollisionChecks = Environment.GetEnvironmentVariable("SPICA_ID_DEBUG") is not null;
 
+        // 输入源：SPICA_PLAY 回放录制带子；否则离屏下用 SPICA_SCRIPT 编译动作脚本。
+        input ??= CreateInputSource(offscreen is not null, shotPath);
+        int benchFrames = int.TryParse(Environment.GetEnvironmentVariable("SPICA_BENCH"), out int requestedBench)
+                          && requestedBench > 0
+            ? requestedBench
+            : 0;
+        // 按需出帧只用于真实窗口的日常运行；离屏、脚本、回放、基准都保持固定节拍，基线才逐帧确定。
+        bool legacySchedule = Environment.GetEnvironmentVariable("SPICA_SCHED") is "legacy" or "0";
+        bool modernSchedule = !headless && input is null && benchFrames == 0 && !legacySchedule;
+        FrameScheduler? scheduler = modernSchedule ? new FrameScheduler() : null;
+        Action requestFrame = () =>
+        {
+            scheduler?.MarkDirty(WakeReason.AppWake);
+            window.Wake();
+        };
+
         var satellites = new List<SatelliteWindow>();
         var services = new HostServices(ctx, window, renderer, images, imageStore, imageDecodeCache,
             platform, headless,
@@ -247,7 +278,7 @@ public static class AppHost
                     FrameworkGlyphs, app.AnimationsEnabled, imageDecodeCache);
                 satellites.Add(satellite);
                 return satellite;
-            });
+            }, requestFrame);
         app.Setup(services);
         ctx.AnimationsEnabled = app.AnimationsEnabled;
 
@@ -286,13 +317,6 @@ public static class AppHost
 
         RebuildFonts(window.DpiScale);
 
-        // 输入源：SPICA_PLAY 回放录制带子；否则离屏下用 SPICA_SCRIPT 编译动作脚本。
-        input ??= CreateInputSource(offscreen is not null, shotPath);
-        int benchFrames = int.TryParse(Environment.GetEnvironmentVariable("SPICA_BENCH"), out int requestedBench)
-                          && requestedBench > 0
-            ? requestedBench
-            : 0;
-
         ctx.Theme = ThemeFor(app, app.ForcedScheme ?? ColorScheme.Dark);
 
         var benchDraw = benchFrames > 0 ? new List<double>(benchFrames) : null;
@@ -321,22 +345,164 @@ public static class AppHost
         double framePeriod = 1.0 / Math.Max(30f, window.RefreshRate);
         double frameDue = window.Now;
 
+        // 按需出帧状态（仅 modernSchedule 使用）：tick 与渲染帧分离，空转时只走 tick。
+        double modernFramePeriod = 1.0 / Math.Clamp(window.RefreshRate, 30f, 60f);
+        double nextTickAt = window.Now;
+        double nextFrameAt = window.Now;
+        double lastFrameNow = double.NegativeInfinity;
+        bool prevVisible = window.Visible;
+        ColorScheme observedScheme = app.ForcedScheme ?? platform?.ColorScheme ?? ColorScheme.Dark;
+        long schedTicks = 0, schedFrames = 0, schedPresents = 0, schedSliceWakeups = 0;
+        bool schedTrace = Environment.GetEnvironmentVariable("SPICA_SCHED_TRACE") is not null;
+        double schedStart = window.Now;
+        double nextSchedTraceAt = schedStart + 1.0;
+        void TraceSched(double traceNow)
+        {
+            if (!schedTrace || traceNow < nextSchedTraceAt) return;
+            nextSchedTraceAt = traceNow + 1.0;
+            Console.WriteLine($"[sched] t={traceNow - schedStart:F1}s ticks={schedTicks} frames={schedFrames} " +
+                              $"presents={schedPresents} marks={scheduler!.MarkCount} sliceWakeups={schedSliceWakeups} " +
+                              $"nextFrame={nextFrameAt - traceNow:F3}s reasons[in={scheduler.ReasonMarks(WakeReason.Input)} " +
+                              $"app={scheduler.ReasonMarks(WakeReason.AppWake)} anim={scheduler.ReasonMarks(WakeReason.Anim)} " +
+                              $"trans={scheduler.ReasonMarks(WakeReason.Transition)} img={scheduler.ReasonMarks(WakeReason.ImageReady)} " +
+                              $"vis={scheduler.ReasonMarks(WakeReason.Visibility)} theme={scheduler.ReasonMarks(WakeReason.Theme)}]");
+        }
+
         while (!window.ShouldClose)
         {
+            bool framePass = true;
             if (input is null && benchFrames == 0)
             {
-                bool fast = window.Visible || AnySatelliteVisible(satellites);
-                double period = fast ? framePeriod : Math.Max(framePeriod, HiddenFramePeriod);
-                double wait = frameDue - window.Now;
-                if (wait > 0.0005) window.Delay((int)Math.Ceiling(wait * 1000.0));
-                frameDue += period;
-                // 慢帧后不追帧，避免连播
-                if (frameDue < window.Now) frameDue = window.Now;
+                if (!modernSchedule)
+                {
+                    bool fast = window.Visible || AnySatelliteVisible(satellites);
+                    double period = fast ? framePeriod : Math.Max(framePeriod, HiddenFramePeriod);
+                    double wait = frameDue - window.Now;
+                    if (wait > 0.0005) window.Delay((int)Math.Ceiling(wait * 1000.0));
+                    frameDue += period;
+                    // 慢帧后不追帧，避免连播
+                    if (frameDue < window.Now) frameDue = window.Now;
+                }
+                else
+                {
+                    double schedNow = window.Now;
+                    var schemeNow = app.ForcedScheme ?? platform?.ColorScheme ?? ColorScheme.Dark;
+                    if (schemeNow != observedScheme)
+                    {
+                        observedScheme = schemeNow;
+                        scheduler!.MarkDirty(WakeReason.Theme);
+                    }
+                    bool visibleNow = window.Visible;
+                    if (visibleNow != prevVisible)
+                    {
+                        prevVisible = visibleNow;
+                        scheduler!.MarkDirty(WakeReason.Visibility);
+                        nextFrameAt = Math.Min(nextFrameAt, schedNow);
+                        nextTickAt = Math.Min(nextTickAt, schedNow);
+                    }
+                    // 待处理事件：卫星窗口 pump 时可能把目标为主窗口的事件排进了主窗口队列，必须立刻出帧处理，不能睡过去
+                    bool modernFrameDue = scheduler!.HasDirty || window.HasPendingEvents
+                                          || schedNow >= nextFrameAt - 1e-9;
+                    bool modernTickDue = modernFrameDue || schedNow >= nextTickAt - 1e-9;
+                    if (!modernFrameDue && !modernTickDue)
+                    {
+                        double dueBeforeWait = Math.Min(nextTickAt, nextFrameAt);
+                        int waitMs = FrameScheduler.WaitMilliseconds(schedNow, nextTickAt, nextFrameAt);
+                        bool gotEvent = false;
+                        if (waitMs > 0) gotEvent = window.WaitEvents(waitMs);
+                        if (gotEvent) scheduler.MarkDirty(WakeReason.Input);
+                        schedNow = window.Now;
+                        modernFrameDue = scheduler.HasDirty || window.HasPendingEvents
+                                         || schedNow >= nextFrameAt - 1e-9;
+                        modernTickDue = modernFrameDue || schedNow >= nextTickAt - 1e-9;
+                        if (!modernFrameDue && !modernTickDue)
+                        {
+                            // 只有最近截止时间本身就超出兜底切片时，这次醒来才算兜底命中
+                            if (waitMs == FrameScheduler.MaxSliceMs
+                                && dueBeforeWait > schedNow + FrameScheduler.MaxSliceMs / 1000.0)
+                                schedSliceWakeups++;
+                            continue;
+                        }
+                    }
+                    framePass = modernFrameDue;
+                    if (framePass) scheduler.ConsumeDirty();
+                }
             }
 
             // 内容就绪：动作脚本从这一帧开始算第 0 帧（录制带子固定从进程第 0 帧算）。
             bool contentReady = app.ContentReady;
             if (contentReady) input?.Begin(frame);
+
+            // 按需模式里的纯逻辑 tick：不开始 UI 帧、不消费输入、不绘制，只推进应用状态与定时逻辑。
+            if (modernSchedule && !framePass)
+            {
+                int satCountBefore = satellites.Count;
+                double tickNow = window.Now;
+                float tickDt = (float)Math.Min(0.1, Math.Max(0.0, tickNow - prevNow));
+                prevNow = tickNow;
+                var tickFrame = new HostFrame(tickNow, tickDt, frame, observedScheme, ctx, contentReady);
+                try { app.Update(tickFrame); }
+                catch (Exception ex) { ReportFrameError("Update", ex); }
+                ctx.Theme = ThemeFor(app, observedScheme);
+
+                // 图片解码结果入账/上传仍在 tick 里推进；有新上传就安排一帧显示新图
+                if (window.Visible)
+                {
+                    if (mainImagesPaused)
+                    {
+                        imageStore.Resume();
+                        mainImagesPaused = false;
+                    }
+                    imageStore.BeginFrame(frame);
+                    ctx.Diagnostics.ImageDecodes = imageStore.LastFrameDecodes;
+                    ctx.Diagnostics.ImageUploads = imageStore.LastFrameUploads;
+                    ctx.Diagnostics.ImageUploadBytes = imageStore.LastFrameUploadBytes;
+                    ctx.Diagnostics.ImageEvictions = imageStore.LastFrameEvictions;
+                    if (imageStore.LastFrameUploads > 0 || imageStore.LastFrameDecodes > 0)
+                    {
+                        scheduler!.MarkDirty(WakeReason.ImageReady);
+                        nextFrameAt = Math.Min(nextFrameAt, tickNow);
+                    }
+                }
+                else
+                {
+                    if (!mainImagesPaused)
+                    {
+                        imageStore.Pause();
+                        mainImagesPaused = true;
+                    }
+                    if (transition is not null)
+                    {
+                        transition.Dispose();
+                        transition = null;
+                    }
+                }
+
+                for (int i = satellites.Count - 1; i >= 0; i--)
+                    if (satellites[i].IsDisposed) satellites.RemoveAt(i);
+                if (satellites.Count != satCountBefore)
+                {
+                    scheduler!.MarkDirty(WakeReason.Visibility);
+                    nextFrameAt = Math.Min(nextFrameAt, tickNow);
+                }
+                // Update 里显式排的帧（仅当比上一帧留下的请求更早时采纳）
+                if (ctx.NextWakeAt > lastFrameNow && ctx.NextWakeAt < nextFrameAt)
+                    nextFrameAt = Math.Max(tickNow, ctx.NextWakeAt);
+
+                double tickPeriod = app.TickInterval(window.Visible);
+                if (!(tickPeriod >= 1.0 / 240.0)) tickPeriod = 1.0 / 240.0;
+                if (tickPeriod > 2.0) tickPeriod = 2.0;
+                nextTickAt = tickNow + tickPeriod;
+
+                try { window.SyncTextInput(ctx.Input, window.Visible && ctx.HasFocus); }
+                catch (Exception ex) { ReportFrameError("SyncTextInput", ex); }
+
+                schedTicks++;
+                frame++;
+                TraceSched(tickNow);
+                frameWatch.Restart();
+                continue;
+            }
 
             // 回放带的帧时间优先：动画/弹簧都按它推进，回放才能复刻录制的节奏。
             double windowNow = window.Now;
@@ -380,8 +546,11 @@ public static class AppHost
             }
 
             var scheme = app.ForcedScheme ?? platform?.ColorScheme ?? ColorScheme.Dark;
+            observedScheme = scheme;
             double now = ctx.Now;
+            lastFrameNow = now;
             float dt = (float)(now - prevNow);
+            if (modernSchedule && dt > 0.1f) dt = 0.1f;
             prevNow = now;
             var hostFrame = new HostFrame(now, dt, frame, scheme, ctx, contentReady);
 
@@ -504,7 +673,7 @@ public static class AppHost
                         }
                     }
                     if (transition is { Active: true })
-                        ctx.RequestWakeAt(transition.EndAt);
+                        ctx.RequestWakeAt(now + (modernSchedule ? modernFramePeriod : 1.0 / 60.0));
 
                     // 透明窗口：帧末把四角之外按抗锯齿圆角裁掉，过渡层也在裁切之前画完
                     if (transparentWindow && options.WindowCornerRadius > 0f)
@@ -570,6 +739,21 @@ public static class AppHost
             try { window.SyncTextInput(ctx.Input, drawMain && ctx.HasFocus); }
             catch (Exception ex) { ReportFrameError("SyncTextInput", ex); }
 
+            if (modernSchedule)
+            {
+                schedTicks++;
+                schedFrames++;
+                if (drawMain) schedPresents++;
+                // 可见卫星/过渡目前按连续帧驱动；其余情况以本帧排出的 NextWake 为准
+                bool continuous = transition is { Active: true } || AnySatelliteVisible(satellites);
+                nextFrameAt = FrameScheduler.NextFrameDeadline(now, ctx.NextWakeAt, modernFramePeriod, continuous);
+                double tickPeriod = app.TickInterval(window.Visible);
+                if (!(tickPeriod >= 1.0 / 240.0)) tickPeriod = 1.0 / 240.0;
+                if (tickPeriod > 2.0) tickPeriod = 2.0;
+                nextTickAt = now + tickPeriod;
+                TraceSched(now);
+            }
+
             // 基准：等内容就绪后先空跑一段（预热字形/图集/布局缓存），再连续采 N 帧。
             if (benchFrames > 0 && benchDraw is not null && benchSubmit is not null)
             {
@@ -615,6 +799,10 @@ public static class AppHost
             else if (benchFrames > 0) { }
             frameWatch.Restart();
         }
+
+        if (schedTrace)
+            Console.WriteLine($"[sched] done t={window.Now - schedStart:F1}s ticks={schedTicks} frames={schedFrames} " +
+                              $"presents={schedPresents} marks={scheduler?.MarkCount ?? 0} sliceWakeups={schedSliceWakeups}");
 
         if (input is not null)
             Console.WriteLine($"[replay] {input.Name} frames={frame} avg={totalFrameMs / Math.Max(1, frame):F1}ms " +

@@ -69,8 +69,62 @@ internal static partial class Program
         var player = new TimelinePlayer(Timeline.CompileActions("shot:/tmp/y.bmp"), relative: true);
         player.Begin(10);
         Check("relative player keeps the window clock", player.Time(10, 3.5) == 3.5, player.Time(10, 3.5).ToString());
+        // shot 只在自己那一帧触发
         Check("shot fires on its own frame only",
             player.Exit(10) == TimelineEnd.Shot && player.Exit(11) == TimelineEnd.Continue,
             $"{player.Exit(10)}/{player.Exit(11)}");
+    }
+
+    private static void SchedulerChecks()
+    {
+        Console.WriteLine("[Hosting/scheduler]");
+
+        // 空闲：等待时长按最近截止时间折算
+        Check("wait aligns to next tick",
+            FrameScheduler.WaitMilliseconds(10.0, 10.25, double.PositiveInfinity) == 250);
+        Check("frame deadline wins when earlier",
+            FrameScheduler.WaitMilliseconds(10.0, 10.25, 10.02) == 20);
+        // 再久也不许睡过兜底切片
+        Check("wait is capped by guard slice",
+            FrameScheduler.WaitMilliseconds(10.0, 15.0, double.PositiveInfinity) == FrameScheduler.MaxSliceMs);
+        Check("infinite deadlines still use guard slice",
+            FrameScheduler.WaitMilliseconds(10.0, double.PositiveInfinity, double.PositiveInfinity)
+            == FrameScheduler.MaxSliceMs);
+        Check("overdue is zero wait",
+            FrameScheduler.WaitMilliseconds(10.3, 10.25, double.PositiveInfinity) == 0);
+
+        const double frame = 1.0 / 60.0;
+        // 没有窗口请求时只剩 tick，不排帧
+        Check("no wake schedules no frame",
+            double.IsPositiveInfinity(FrameScheduler.NextFrameDeadline(10.0, double.PositiveInfinity, frame, false)));
+        // 连续动画请求 now 或比一帧更早：按一帧间隔节流，避免空转
+        Check("continuous now request is paced to one frame",
+            Math.Abs(FrameScheduler.NextFrameDeadline(10.0, 10.0, frame, false) - (10.0 + frame)) < 1e-9);
+        Check("sub-frame request is paced to one frame",
+            Math.Abs(FrameScheduler.NextFrameDeadline(10.0, 10.0 + 1.0 / 120.0, frame, false) - (10.0 + frame)) < 1e-9);
+        // 未来的定时请求（光标闪烁、toast 到期）精确排到那一刻
+        Check("future wake keeps its deadline",
+            Math.Abs(FrameScheduler.NextFrameDeadline(10.0, 10.53, frame, false) - 10.53) < 1e-9);
+        // 过渡/可见卫星按帧节拍连续排
+        Check("continuous mode uses frame period",
+            Math.Abs(FrameScheduler.NextFrameDeadline(10.0, 12.0, frame, true) - (10.0 + frame)) < 1e-9);
+
+        var sched = new FrameScheduler();
+        Check("scheduler starts clean", !sched.HasDirty && !sched.ConsumeDirty());
+        // 跨线程置脏：多线程同时标记后能看到，并且只需要消费一次
+        var threads = new System.Threading.Thread[4];
+        for (int i = 0; i < threads.Length; i++)
+        {
+            threads[i] = new System.Threading.Thread(() =>
+            {
+                for (int k = 0; k < 1000; k++) sched.MarkDirty(WakeReason.AppWake);
+            });
+            threads[i].Start();
+        }
+        foreach (var t in threads) t.Join();
+        Check("cross-thread mark is visible and consumed once",
+            sched.HasDirty && sched.ConsumeDirty() && !sched.HasDirty && sched.MarkCount == 4000
+            && sched.ReasonMarks(WakeReason.AppWake) == 4000,
+            $"count={sched.MarkCount}");
     }
 }

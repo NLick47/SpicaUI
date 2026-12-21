@@ -35,6 +35,8 @@ public sealed unsafe class Window : IUiWindow
     private GCHandle _hitTestHandle;
     private bool _clickThrough;
     private bool _clickThroughNative;
+    private bool _hasWaitedEvent;
+    private Sdl.Event _waitedEvent;
 
     public nint Renderer => _renderer;
     public int LogicalWidth { get; private set; }
@@ -358,11 +360,48 @@ public sealed unsafe class Window : IUiWindow
 
     public void Delay(int ms) => Sdl.SDL_Delay((uint)ms);
 
+    public bool HasPendingEvents => _pendingCount > 0;
+
+    // 等事件而不是按帧轮询：有输入立刻醒，空闲时不占 CPU。事件先存着，等 PumpEvents 在帧首统一分发。
+    public bool WaitEvents(int timeoutMs)
+    {
+        if (_disposed) return false;
+        if (_hasWaitedEvent) return true;
+        if (timeoutMs < 0) timeoutMs = 0;
+        Sdl.Event ev;
+        if (!Sdl.SDL_WaitEventTimeout(&ev, timeoutMs)) return false;
+        // 仅用于打断等待的 user event 与 SDL 内部哨兵都不算输入，也不留给 PumpEvents
+        if (ev.Type == Sdl.EventUser || ev.Type == Sdl.EventPollSentinel) return false;
+        _waitedEvent = ev;
+        _hasWaitedEvent = true;
+        return true;
+    }
+
+    // SDL_PushEvent 线程安全：后台线程用它叫醒睡在 WaitEvents 里的主循环
+    public void Wake()
+    {
+        if (_disposed) return;
+        Sdl.Event ev = default;
+        ev.Type = Sdl.EventUser;
+        Sdl.SDL_PushEvent(&ev);
+    }
+
     public void PumpEvents(InputSnapshot input)
     {
         _input = input;
+        if (_hasWaitedEvent)
+        {
+            _hasWaitedEvent = false;
+            var first = _waitedEvent;
+            if (first.Type != Sdl.EventUser && first.Type != Sdl.EventPollSentinel)
+                Dispatch(&first);
+        }
         Sdl.Event ev;
-        while (Sdl.SDL_PollEvent(&ev)) Dispatch(&ev);
+        while (Sdl.SDL_PollEvent(&ev))
+        {
+            if (ev.Type == Sdl.EventUser || ev.Type == Sdl.EventPollSentinel) continue;
+            Dispatch(&ev);
+        }
 
         // 别的窗口抽干队列时已经把自己的事件攒在这里：现在才写进快照，否则会被本帧的 BeginFrame 清掉
         fixed (Sdl.Event* pending = _pending)

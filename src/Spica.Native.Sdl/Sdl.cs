@@ -26,6 +26,10 @@ internal static unsafe class Sdl
     // SDL3 窗口事件从 0x202 起
     // SDL2 子事件号匹配不到 resize/关闭/像素尺寸变化
     internal const int EventQuit = 0x100;
+    // SDL3 用户事件从 0x8000 起；宿主用它在后台线程打断 WaitEventTimeout
+    internal const uint EventUser = 0x8000;
+    // SDL3 内部事件哨兵：SDL 事件队列用来唤醒轮询，不属于应用事件，见到直接忽略
+    internal const uint EventPollSentinel = 0x7F00;
 
     internal const int EventWindowShown = 0x202;
     internal const int EventWindowHidden = 0x203;
@@ -250,6 +254,9 @@ internal static unsafe class Sdl
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern bool SDL_PollEvent(Event* ev);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern bool SDL_WaitEventTimeout(Event* ev, int timeoutMs);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern void SDL_Delay(uint ms);

@@ -61,6 +61,7 @@ internal static partial class Program
         ("layout/measure-scope", MeasureScopeChecks),
         ("layout/text-cache", TextLayoutCacheChecks),
         ("hosting/timeline", TimelineChecks),
+        ("hosting/scheduler", SchedulerChecks),
         ("layout/scroll-keys", ScrollViewKeyChecks),
         ("layout/rect-queries", RectQueryChecks),
         ("layout/math", LayoutMathChecks),
