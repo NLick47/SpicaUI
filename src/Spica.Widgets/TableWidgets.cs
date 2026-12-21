@@ -22,14 +22,16 @@ public static class TableWidgets
 
             bool hasHeader = headerH > 0f && view.Columns.Length > 0;
             bool sticky = hasHeader && view.StickyHeader;
+            float headerOffset = hasHeader ? headerH : 0f;
 
-            float contentTop = area.Y + (sticky ? headerH : 0f);
+            float viewportTop = sticky ? area.Y + headerOffset : area.Y;
             // 底下一截照画但不算可视高度，否则最后一行滚不上来
-            float viewportH = area.Bottom - contentTop - view.BottomInset;
+            float viewportH = area.Bottom - viewportTop - view.BottomInset;
             if (viewportH <= 0f) return;
 
-            float contentH = view.ContentHeight;
+            float contentH = view.ContentHeight + (!sticky ? headerOffset : 0f);
             float maxScroll = MathF.Max(0f, contentH - viewportH);
+            float rowTop = area.Y + headerOffset;
             var input = ctx.Input;
 
             // 滚动条占右边缘一条，列和行都收进来，最右列不会压在滚动条下面；
@@ -48,12 +50,12 @@ public static class TableWidgets
             if (UiProbe.Enabled)
                 ctx.Probe.Scroll(view.InteractionId, view.Scroll.Y, maxScroll, viewportH, contentH);
 
-            view.LayoutColumns(content, contentTop - view.Scroll.Y);
+            view.LayoutColumns(content, rowTop - view.Scroll.Y);
 
             // 滚动条先处理输入，否则 thumb 会被整行捕获
             var scrollbar = view.ShowScrollBar
                 ? ScrollBar.Update(ref ui, view.InteractionId,
-                    new Rect(area.X, contentTop, area.W + view.ScrollBarOutset, viewportH),
+                    new Rect(area.X, viewportTop, area.W + view.ScrollBarOutset, viewportH),
                     ref view.Scroll, maxScroll, viewportH, contentH, pointerOver, ctx.Now)
                 : default;
 
@@ -76,11 +78,11 @@ public static class TableWidgets
             int first = Math.Max(0, (int)(view.Scroll.Y / rowH));
             int last = Math.Min(rowCount, first + (int)MathF.Ceiling(viewportH / rowH) + 1);
 
-            using (ui.Clip(new Rect(content.X, contentTop, content.W, viewportH)))
+            using (ui.Clip(new Rect(content.X, viewportTop, content.W, viewportH)))
             {
                 for (int i = first; i < last; i++)
                 {
-                    float ry = contentTop + i * rowH - view.Scroll.Y;
+                    float ry = rowTop + i * rowH - view.Scroll.Y;
                     var row = new Rect(content.X, ry, content.W, rowH);
                     int rowId = Interaction.Mix(view.InteractionId, i);
 

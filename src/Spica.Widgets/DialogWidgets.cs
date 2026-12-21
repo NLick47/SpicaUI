@@ -50,28 +50,11 @@ public static class DialogWidgets
 
             bool wasOpen = state.LastOpen;
             bool dismissed = false;
-            if (open && wasOpen)
+            if (open && !wasOpen)
             {
-                var input = ctx.Input;
-                if (options.DismissOnEscape && input.EscapePressed)
-                {
-                    open = false;
-                    dismissed = true;
-                }
-                else if (options.DismissOnOutside && input.LeftPressed)
-                {
-                    float testW = options.Width > 0f ? options.Width : 360f;
-                    float testH = options.Height > 0f ? options.Height : 200f;
-                    var test = new Rect((ctx.ViewportW - testW) * 0.5f, (ctx.ViewportH - testH) * 0.5f, testW, testH);
-                    if (!test.Contains(input.MouseX, input.MouseY))
-                    {
-                        open = false;
-                        dismissed = true;
-                    }
-                }
+                state.SavedFocus = ctx.FocusedId;
+                ctx.FocusedId = 0;
             }
-
-            if (open && !wasOpen) state.SavedFocus = ctx.FocusedId;
             bool closingNow = !open && wasOpen;
 
             var tr = ui.Transition(ref state.Transition, open,
@@ -148,7 +131,32 @@ public static class DialogWidgets
                 ctx.InputBlocked = savedBlocked;
             }
 
-            return new DialogResult(true, tr.Value, dismissed);
+            if (open && wasOpen)
+            {
+                var input = ctx.Input;
+                if (options.DismissOnEscape && input.EscapePressed)
+                {
+                    open = false;
+                    dismissed = true;
+                    input.EscapePressed = false;
+                }
+                else if (options.DismissOnOutside && input.LeftPressed && !panel.Contains(input.MouseX, input.MouseY))
+                {
+                    open = false;
+                    dismissed = true;
+                    input.LeftPressed = false;
+                }
+                if (!open)
+                {
+                    ctx.FocusedId = state.SavedFocus;
+                    state.SavedFocus = 0;
+                    state.LastOpen = false;
+                    tr = ui.Transition(ref state.Transition, false,
+                        options.EnterSeconds, options.ExitSeconds, options.EnterEase, options.ExitEase);
+                }
+            }
+
+            return new DialogResult(tr.Visible, tr.Value, dismissed);
         }
     }
 }

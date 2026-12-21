@@ -108,9 +108,9 @@ public sealed class BackdropBlur : IBackdrop
             else
             {
                 // 槽位满了顶掉最早的，它的位置这帧已经没人用
-                index = 0;
                 for (int i = 1; i < _slotCount; i++) _slots[i - 1] = _slots[i];
-                _slots[_slotCount - 1] = default;
+                index = _slotCount - 1;
+                _slots[index] = default;
             }
         }
 

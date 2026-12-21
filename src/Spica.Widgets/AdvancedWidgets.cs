@@ -49,7 +49,7 @@ public static class AdvancedWidgets
             Rect total = ctx.Allocate(totalW, h);
             ui.Box(total, skin.Track.Normal);
 
-            int groupId = WidgetId.Hash(id);
+            int groupId = ctx.ScopedHash(id);
             float toggle = (float)t.Motion.ToggleSeconds * 0.5f;
             float selectedPos = ui.AnimValue(groupId ^ 0x534547, Math.Clamp(selected, 0, n - 1), toggle);
 
@@ -159,7 +159,7 @@ public static class AdvancedWidgets
             Rect bar = ctx.Allocate(totalW, h + 2f);
             ui.Hairline(bar.X, bar.Bottom, bar.W, false, skin.Divider.Normal);
 
-            int groupId = WidgetId.Hash(id);
+            int groupId = ctx.ScopedHash(id);
 
             float pos = ui.AnimValue(groupId ^ 0x54414253, Math.Clamp(selected, 0, n - 1), (float)t.Motion.ToggleSeconds * 0.5f);
             int i0 = Math.Clamp((int)MathF.Floor(pos), 0, n - 1);
@@ -231,7 +231,7 @@ public static class AdvancedWidgets
             float lineH = ctx.LineHeight();
 
             Rect r = ctx.Allocate(width, m.ControlHeight);
-            int wid = WidgetId.Hash(id);
+            int wid = ctx.ScopedHash(id);
             var st = Interaction.Update(ctx, wid, r, focusable: true);
 
             if (st.Hovered) Interaction.SetCursor(ctx, CursorShape.Hand);
@@ -277,7 +277,7 @@ public static class AdvancedWidgets
             {
                 var optRect = new Rect(popup.X + m.Padding * 0.5f, popup.Y + m.Padding * 0.5f + itemH * i,
                     popup.W - m.Padding, itemH);
-                int oid = wid ^ (i * 104729);
+                int oid = Interaction.Mix(wid, i);
                 var ost = Interaction.Update(ctx, oid, optRect, focusable: false);
 
                 if (ost.Hovered)
@@ -314,7 +314,7 @@ public static class AdvancedWidgets
             float w = ctx.LayoutDepth > 0 ? ctx.LayoutStack[ctx.LayoutDepth - 1].Content.W : 200f;
             Rect outer = ctx.Allocate(w, height);
 
-            int listId = WidgetId.Hash(id);
+            int listId = ctx.ScopedHash(id);
             var outerSt = Interaction.Update(ctx, listId, outer, focusable: true);
             if (outerSt.Focused) Interaction.DrawFocusRing(ctx, ref ui, outer, m.Radius);
 
@@ -325,7 +325,7 @@ public static class AdvancedWidgets
             int result = selected;
             float itemH = m.ControlHeight * 0.85f;
 
-            if (ctx.FocusedId == WidgetId.Hash(id))
+            if (ctx.FocusedId == listId)
             {
                 int delta = (ctx.Input.DownPressedKey) ? 1 : (ctx.Input.UpPressedKey) ? -1 : 0;
                 if (delta != 0) result = Math.Clamp(result + delta, 0, Math.Max(0, items.Length - 1));
@@ -337,8 +337,8 @@ public static class AdvancedWidgets
                 for (int i = 0; i < items.Length; i++)
                 {
                     var row = new Rect(outer.X + 2f, outer.Y + 2f + itemH * i, outer.W - 4f, itemH);
-                    int rid = WidgetId.Hash(id) ^ (i * 15485863);
-                    var st = Interaction.Update(ctx, rid, row, focusable: false);
+                    int rid = Interaction.Mix(listId, i);
+                    var st = Interaction.Update(ctx, rid, row, focusable: false, priorityOver: listId);
 
                     if (st.Hovered) Interaction.SetCursor(ctx, CursorShape.Hand);
                     if (st.Clicked || st.Activated) result = i;
@@ -420,7 +420,7 @@ public static class AdvancedWidgets
             float h = height > 0f ? height : headerH + m.ControlHeight * 4f;
             Rect outer = ctx.Allocate(w, expanded ? h : headerH);
 
-            int wid = WidgetId.Hash(id);
+            int wid = ctx.ScopedHash(id);
             var header = new Rect(outer.X, outer.Y, w, headerH);
             var st = Interaction.Update(ctx, wid, header, focusable: false);
             if (st.Clicked) expanded = !expanded;
@@ -447,9 +447,9 @@ public static class AdvancedWidgets
         }
 
         public void Tooltip(string id, [InterpolatedStringHandlerArgument("ui")] TextHandler h, in Rect anchor)
-            => ui.TooltipFor(id, h.Text, anchor, ui.Context.HotId == WidgetId.Hash(id));
+            => ui.TooltipFor(id, h.Text, anchor, ui.Context.HotId == ui.Context.ScopedHash(id));
 
         public void Tooltip(string id, ReadOnlySpan<char> text, in Rect anchor)
-            => ui.TooltipFor(id, text, anchor, ui.Context.HotId == WidgetId.Hash(id));
+            => ui.TooltipFor(id, text, anchor, ui.Context.HotId == ui.Context.ScopedHash(id));
     }
 }

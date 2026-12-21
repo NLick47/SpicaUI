@@ -14,7 +14,7 @@ public static class MenuWidgets
             // 测量遍不碰输入：否则一次右键在测量和绘制里各算一次，菜单刚开就关
             if (ctx.MeasureOnly) return false;
 
-            int wid = WidgetId.Hash(id);
+            int wid = ctx.ScopedHash(id);
             var ms = ctx.Menu;
 
             if (ctx.Input.RightPressed && ms.OpenedFrame != ctx.FrameIndex
@@ -38,7 +38,7 @@ public static class MenuWidgets
         public void MenuBar(string id, ReadOnlySpan<MenuBarItem> items)
         {
             var ctx = ui.Context;
-            int barKey = WidgetId.Hash(id);
+            int barKey = ctx.ScopedHash(id);
             var ms = ctx.Menu;
             var m = ui.Theme.Metrics;
             ref readonly var bar = ref ctx.Styles.Menu();
@@ -134,6 +134,7 @@ internal static class MenuCore
         // 上下键跳过禁用项；回车执行，或展开子菜单
         if (level == inputLevel && (ctx.Input.UpPressedKey || ctx.Input.DownPressedKey))
         {
+            ctx.KeyboardNavActive = true;
             int delta = ctx.Input.DownPressedKey ? 1 : -1;
             for (int n = 0; n <= span.Length; n++)
             {
@@ -144,11 +145,16 @@ internal static class MenuCore
             }
             ctx.RequestWake(ctx.Now + 1.0 / 60.0);
         }
+        bool keyOpened = false;
         if (level == inputLevel && ctx.Input.EnterPressed && selected >= 0 && selected < span.Length)
         {
             var e = span[selected];
             if (e.Enabled && !e.Submenu.IsEmpty && level < MenuState.MaxDepth - 1)
+            {
+                ctx.KeyboardNavActive = true;
                 SetOpen(ms, level, selected);
+                keyOpened = true;
+            }
             else if (e.Enabled && e.Action is not null)
             {
                 e.Action();
@@ -167,7 +173,8 @@ internal static class MenuCore
             int current = ms.Open[level];
             int want = hovered >= 0 && span[hovered].Enabled && !span[hovered].Submenu.IsEmpty
                 ? hovered : -1;
-            bool inSub = current >= 0 && ms.Bounds[level].Contains(mx, my);
+            bool inSub = InSubmenus(ms, level, mx, my);
+            bool keyboardOutside = ctx.KeyboardNavActive && !bounds.Contains(mx, my) && !inSub;
 
             if (want >= 0 && (want == current || ctx.Input.LeftPressed))
                 SetOpen(ms, level, want);
@@ -181,7 +188,7 @@ internal static class MenuCore
                 if (ctx.Now - ms.PendingAt[level] >= SubmenuDelay) SetOpen(ms, level, want);
                 else ctx.RequestWake(ms.PendingAt[level] + SubmenuDelay);
             }
-            else if (!inSub)
+            else if (!inSub && !keyOpened && !keyboardOutside)
                 SetOpen(ms, level, -1);
 
             int open = ms.Open[level];
@@ -235,8 +242,11 @@ internal static class MenuCore
     }
 
     private static bool InSubmenus(MenuState ms, float mx, float my)
+        => InSubmenus(ms, 0, mx, my);
+
+    private static bool InSubmenus(MenuState ms, int fromLevel, float mx, float my)
     {
-        for (int d = 0; d < MenuState.MaxDepth; d++)
+        for (int d = fromLevel; d < MenuState.MaxDepth - 1; d++)
             if (ms.Open[d] >= 0 && ms.Bounds[d].Contains(mx, my)) return true;
         return false;
     }

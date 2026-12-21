@@ -1,3 +1,4 @@
+using System;
 using Spica.Abstractions;
 
 namespace Spica.Runtime;
@@ -28,8 +29,12 @@ public ref struct LayoutScope
     public readonly void Dispose()
     {
         ref var f = ref _ctx.LayoutStack[_frameIndex];
-        float usedW = f.MaxChildW;
-        float usedH = f.MaxChildH;
+        float usedW = f.IsRow
+            ? MathF.Max(0f, f.CursorX - f.Content.X - f.Gap)
+            : f.MaxChildW;
+        float usedH = f.IsRow
+            ? f.MaxChildH
+            : MathF.Max(0f, f.CursorY - f.Content.Y - f.Gap);
         if (f.Wrap)
         {
             usedH = f.CursorY - f.Content.Y + f.RowHeight;

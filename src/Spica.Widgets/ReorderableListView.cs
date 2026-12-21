@@ -94,7 +94,7 @@ public static class ReorderableListViewWidgets
             => ui.ReorderableListCore(view, area, view.InteractionId);
 
         public void ReorderableList(string id, ReorderableListView view, Rect area)
-            => ui.ReorderableListCore(view, area, WidgetId.Hash(id));
+            => ui.ReorderableListCore(view, area, ui.Context.ScopedHash(id));
 
         internal void ReorderableListCore(ReorderableListView view, Rect area, int baseId)
         {

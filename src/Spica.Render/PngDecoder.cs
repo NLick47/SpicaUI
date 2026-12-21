@@ -433,7 +433,7 @@ internal static class PngDecoder
                 if (len > int.MaxValue) throw new InvalidDataException("PNG chunk too large");
                 if (!isIdat)
                 {
-                    Skip((int)len + 4);
+                    Skip((long)len + 4);
                     continue;
                 }
                 if (len == 0)
@@ -456,12 +456,12 @@ internal static class PngDecoder
             return n;
         }
 
-        private void Skip(int count)
+        private void Skip(long count)
         {
-            int left = count;
+            long left = count;
             while (left > 0)
             {
-                int n = _inner.Read(_skip, 0, Math.Min(_skip.Length, left));
+                int n = _inner.Read(_skip, 0, (int)Math.Min(_skip.Length, left));
                 if (n <= 0) return;
                 left -= n;
             }

@@ -52,8 +52,11 @@ public ref struct ScrollViewScope
 
     public readonly void Dispose()
     {
-        ScrollWidgets.Remember(_ctx, _key, _scroll);
-        _ctx.PopClip(_savedClipDepth);
+        if (_key != 0)
+        {
+            ScrollWidgets.Remember(_ctx, _key, _scroll);
+            _ctx.PopClip(_savedClipDepth);
+        }
         _ctx.LayoutDepth = _frameIndex;
     }
 }
@@ -140,7 +143,7 @@ public static class ScrollWidgets
             if (viewport.W <= 0f || viewport.H <= 0f)
                 return new ScrollViewScope(ctx, ctx.LayoutDepth, ctx.ClipStackDepth, 0, default, viewport, 0f, 0f);
 
-            int key = WidgetId.Hash(id);
+            int key = ctx.ScopedHash(id);
             var table = Entries(ctx);
             if (table.Count >= 64 && ctx.FrameIndex % 300 == 0) Sweep(ctx, table);
             var entry = EntryOf(ctx, key, table);

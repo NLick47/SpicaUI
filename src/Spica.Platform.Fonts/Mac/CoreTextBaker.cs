@@ -6,7 +6,7 @@ namespace Spica.Platform.Fonts;
 // 铺不透明白底黑字取 255-R，避开 smoothing 开关
 internal sealed unsafe class CoreTextBaker : IFontRasterizer
 {
-    private readonly nint _font;
+    private nint _font;
     private nint _colorSpace;
     private readonly int _ascent;
     private readonly int _lineHeight;
@@ -38,10 +38,13 @@ internal sealed unsafe class CoreTextBaker : IFontRasterizer
                 url = CoreText.CFURLCreateWithFileSystemPath(0, str, 0, false);
             }
             descriptors = CoreText.CTFontManagerCreateFontDescriptorsFromURL(url);
-            if (descriptors == 0 || CoreText.CFArrayGetCount(descriptors) == 0)
+            long descriptorCount = descriptors != 0 ? CoreText.CFArrayGetCount(descriptors) : 0;
+            if (descriptorCount <= 0)
                 throw new InvalidOperationException($"no font descriptor for: {fontPath}");
 
-            nint descriptor = CoreText.CFArrayGetValueAtIndex(descriptors, 0);
+            int faceIndex = TtcFaces.PickFace(fontPath, PlatformFonts.UserLanguageTag());
+            if (faceIndex >= descriptorCount) faceIndex = (int)descriptorCount - 1;
+            nint descriptor = CoreText.CFArrayGetValueAtIndex(descriptors, faceIndex);
             _font = CoreText.CTFontCreateWithFontDescriptor(descriptor, size, 0);
             if (_font == 0) throw new InvalidOperationException($"CTFontCreateWithFontDescriptor failed: {fontPath}");
         }
@@ -105,8 +108,13 @@ internal sealed unsafe class CoreTextBaker : IFontRasterizer
         if (bb.Size.Width <= 0 || bb.Size.Height <= 0) return false;
 
         const int pad = 2;
-        int w = (int)Math.Ceiling(bb.Size.Width + phaseShift) + pad * 2;
-        int h = (int)Math.Ceiling(bb.Size.Height) + pad * 2;
+        int baseX = pad - (int)MathF.Floor((float)bb.Origin.X);
+        int baseY = pad - (int)MathF.Floor((float)bb.Origin.Y);
+        float right = baseX + phaseShift + (float)bb.Origin.X + (float)bb.Size.Width;
+        float top = baseY + (float)bb.Origin.Y + (float)bb.Size.Height;
+        int w = (int)MathF.Ceiling(right) + pad;
+        int h = (int)MathF.Ceiling(top) + pad;
+        if (w <= 0 || h <= 0) return false;
         int stride = (w * 4 + 15) & ~15;
         int rgbaLen = stride * h;
         if (_rgba.Length < rgbaLen) _rgba = new byte[rgbaLen];
@@ -120,6 +128,8 @@ internal sealed unsafe class CoreTextBaker : IFontRasterizer
                     (nuint)stride, _colorSpace, CoreText.BitmapInfo);
                 if (ctx == 0) return false;
 
+                CoreText.CGContextSetShouldSubpixelPositionFonts(ctx, true);
+                CoreText.CGContextSetShouldSubpixelQuantizeFonts(ctx, false);
                 var identity = CoreText.Identity;
                 CoreText.CGContextSetTextMatrix(ctx, identity);
                 CoreText.CGContextSetTextPosition(ctx, 0, 0);
@@ -134,8 +144,8 @@ internal sealed unsafe class CoreTextBaker : IFontRasterizer
                 CoreText.CGContextSetGrayFillColor(ctx, 0.0, 1.0);
                 var pen = new CoreText.CGPoint
                 {
-                    X = pad - bb.Origin.X - phaseShift,
-                    Y = pad - bb.Origin.Y,
+                    X = baseX + phaseShift,
+                    Y = baseY,
                 };
                 CoreText.CTFontDrawGlyphs(_font, &glyph, &pen, 1, ctx);
             }
@@ -170,10 +180,8 @@ internal sealed unsafe class CoreTextBaker : IFontRasterizer
                 for (int x = 0; x < width; x++)
                     alpha[y * width + x] = mask[(minY + y) * w + (minX + x)];
 
-            float penX = pad - (float)bb.Origin.X - phaseShift;
-            float penY = pad - (float)bb.Origin.Y;
-            bearingX = minX - penX;
-            bearingY = (h - 1 - minY) - penY;
+            bearingX = minX - baseX - phaseShift;
+            bearingY = h - minY - baseY;
             return true;
         }
         finally
@@ -193,6 +201,6 @@ internal sealed unsafe class CoreTextBaker : IFontRasterizer
     public void Dispose()
     {
         if (_colorSpace != 0) { CoreText.ReleaseColorSpace(_colorSpace); _colorSpace = 0; }
-        if (_font != 0) { CoreText.CFRelease(_font); }
+        if (_font != 0) { CoreText.CFRelease(_font); _font = 0; }
     }
 }

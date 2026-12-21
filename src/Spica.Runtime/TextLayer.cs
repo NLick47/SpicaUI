@@ -14,7 +14,21 @@ public struct TextRun
 
 public sealed class TextLayer
 {
+    private struct HitLayout
+    {
+        public GlyphTable? Glyphs;
+        public float Scale;
+        public float Zoom;
+        public float LetterSpacing;
+        public float LineStep;
+        public float TextY;
+        public float AlignX;
+        public float WrapWidth;
+    }
+
     private TextRun[] _runs = new TextRun[256];
+    private HitLayout[] _layouts = new HitLayout[256];
+    private readonly TextLayout.Line[] _hitLines = new TextLayout.Line[256];
     private int _count;
 
     public int Count => _count;
@@ -23,7 +37,11 @@ public sealed class TextLayer
 
     public void Clear()
     {
-        if (_count > 0) Array.Clear(_runs, 0, _count);
+        if (_count > 0)
+        {
+            Array.Clear(_runs, 0, _count);
+            Array.Clear(_layouts, 0, _count);
+        }
         _count = 0;
     }
 
@@ -33,14 +51,34 @@ public sealed class TextLayer
         if (_count >= _runs.Length)
         {
             Array.Resize(ref _runs, _runs.Length * 2);
+            Array.Resize(ref _layouts, _layouts.Length * 2);
         }
-        _runs[_count++] = new TextRun
+        _runs[_count] = new TextRun
         {
             Text = text,
             Bounds = bounds,
             Start = start,
             Length = length,
             LineHeight = lineHeight,
+        };
+        _layouts[_count] = default;
+        _count++;
+    }
+
+    internal void SetHitLayout(int index, GlyphTable glyphs, float scale, float zoom,
+        float letterSpacing, float lineStep, float textY, float alignX, float wrapWidth)
+    {
+        if ((uint)index >= (uint)_count) return;
+        _layouts[index] = new HitLayout
+        {
+            Glyphs = glyphs,
+            Scale = scale,
+            Zoom = zoom,
+            LetterSpacing = letterSpacing,
+            LineStep = lineStep,
+            TextY = textY,
+            AlignX = alignX,
+            WrapWidth = wrapWidth,
         };
     }
 
@@ -55,11 +93,57 @@ public sealed class TextLayer
             if (!run.Bounds.Contains(x, y)) continue;
 
             runIndex = i;
-            int line = (int)((y - run.Bounds.Y) / Math.Max(1f, run.LineHeight));
-            charOffset = line >= 0 ? line : 0;
+            charOffset = HitOffset(in run, in _layouts[i], x, y);
             return true;
         }
         return false;
+    }
+
+    private int HitOffset(in TextRun run, in HitLayout layout, float x, float y)
+    {
+        if (layout.Glyphs is null)
+        {
+            float t = Math.Clamp((x - run.Bounds.X) / Math.Max(1f, run.Bounds.W), 0f, 1f);
+            return Math.Clamp((int)MathF.Round(t * run.Length), 0, run.Length);
+        }
+
+        int lineCount = TextLayout.Wrap(layout.Glyphs, run.Text, layout.WrapWidth,
+            layout.Scale, layout.LetterSpacing, _hitLines);
+        if (lineCount <= 0) return 0;
+
+        int lineIndex = (int)MathF.Floor((y - layout.TextY) / Math.Max(1f, layout.LineStep));
+        lineIndex = Math.Clamp(lineIndex, 0, lineCount - 1);
+        ref readonly var line = ref _hitLines[lineIndex];
+        int lineStart = Math.Clamp(line.Start, 0, run.Text.Length);
+        int lineEnd = Math.Clamp(line.Start + line.Length, lineStart, run.Text.Length);
+
+        float lineX = run.Bounds.X;
+        if (layout.AlignX > 0f)
+            lineX += (run.Bounds.W - line.Width * layout.Zoom) * layout.AlignX;
+
+        var span = run.Text.AsSpan(lineStart, lineEnd - lineStart);
+        float gs = layout.Scale * layout.Zoom;
+        float penX = lineX;
+        int i = 0;
+        while (i < span.Length)
+        {
+            int cpStart = i;
+            int cp = TextLayout.NextCodepoint(span, i, out int step);
+            i += step;
+            if (cp == '\r') continue;
+
+            var font = layout.Glyphs.ResolveFor(cp);
+            float glyphW = font.ResolveAdvance(cp) * gs;
+            if (x <= penX + glyphW * 0.5f)
+                return Math.Clamp(lineStart + cpStart, 0, run.Length);
+            penX += glyphW;
+            if (i < span.Length)
+            {
+                int next = TextLayout.PeekCodepoint(span, i);
+                penX += layout.LetterSpacing + font.GetKern(cp, next) * gs;
+            }
+        }
+        return Math.Clamp(lineEnd, 0, run.Length);
     }
 }
 

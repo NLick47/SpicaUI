@@ -92,7 +92,7 @@ public static class InputExtras
             var m = ui.Theme.Metrics;
             ref readonly var fieldSkin = ref ctx.Styles.Field();
             Rect r = ctx.Allocate(width + m.ControlHeight, m.ControlHeight);
-            int wid = WidgetId.Hash(id);
+            int wid = ctx.ScopedHash(id);
             bool open = ctx.ComboOpenId == wid;
 
             var field = new Rect(r.X, r.Y, width - 2f, r.H);
@@ -130,7 +130,7 @@ public static class InputExtras
             }
 
             // 选项只在帧末画：弹层底板要先于选项，否则会把它们盖住
-            float itemH = m.ControlHeight * 0.85f;
+            float itemH = m.ControlHeight * 0.9f;
             var popup = new Rect(r.X, r.Bottom + 2f, r.W, itemH * options.Length + m.Padding);
             ref var ov = ref ctx.Overlays.Push();
             ov.Variant = ctx.CurrentVariant;
@@ -146,7 +146,7 @@ public static class InputExtras
             {
                 var ir = new Rect(popup.X + m.Padding * 0.5f, popup.Y + m.Padding * 0.5f + itemH * i,
                     popup.W - m.Padding, itemH);
-                var ist = Interaction.Update(ctx, wid ^ (i * 7919), ir, focusable: false);
+                var ist = Interaction.Update(ctx, Interaction.Mix(wid, i), ir, focusable: false);
                 if (list[i] == value) ov.Int0 = i;
                 if (ist.Hovered)
                 {
@@ -156,7 +156,8 @@ public static class InputExtras
                 if (enabled && ist.Clicked) { value = list[i]; ctx.ComboOpenId = 0; }
             }
 
-            if (ctx.Input.LeftPressed && !popup.Contains(ctx.Input.MouseX, ctx.Input.MouseY))
+            if (ctx.Input.LeftPressed && !popup.Contains(ctx.Input.MouseX, ctx.Input.MouseY)
+                && !btn.Contains(ctx.Input.MouseX, ctx.Input.MouseY))
                 ctx.ComboOpenId = 0;
         }
 
@@ -168,7 +169,7 @@ public static class InputExtras
             ref readonly var fieldSkin = ref ctx.Styles.Field();
             ref readonly var buttonSkin = ref ctx.Styles.Button();
             Rect r = ctx.Allocate(width + m.ControlHeight, m.ControlHeight);
-            int wid = WidgetId.Hash(id);
+            int wid = ctx.ScopedHash(id);
 
             if (enabled && ctx.FocusedId == wid)
             {

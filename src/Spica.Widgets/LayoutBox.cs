@@ -44,8 +44,10 @@ public static class LayoutBox
             int frame = ctx.Diagnostics.Frame;
 
             Rect area = ctx.NextSlot();
-            long key = LayoutCache.KeyFor(ctx.LayoutParentKey, ctx.LayoutChildOrdinal, WidgetId.Hash(id));
-            ctx.LayoutChildOrdinal++;
+            long parentKey = ctx.LayoutParentKey;
+            long key = LayoutCache.KeyFor(parentKey, ctx.LayoutChildOrdinal, ctx.ScopedHash(id));
+            int nextOrdinal = ctx.LayoutChildOrdinal + 1;
+            ctx.LayoutChildOrdinal = nextOrdinal;
 
             float availableW = MathF.Max(0f, area.W);
             float availableH = MathF.Max(0f, area.H);
@@ -82,7 +84,18 @@ public static class LayoutBox
                 int idx = ctx.PushLayout(content, t.Spacing, isRow: false, 0f, content.W, 0f, content.H);
 
                 long started = LayoutDebug.Enabled ? Stopwatch.GetTimestamp() : 0;
-                using (ui.Measure()) build(ref ui);
+                ctx.LayoutParentKey = key;
+                ctx.LayoutChildOrdinal = 0;
+                try
+                {
+                    using (ui.Measure()) build(ref ui);
+                }
+                finally
+                {
+                    ctx.LayoutParentKey = parentKey;
+                    ctx.LayoutChildOrdinal = nextOrdinal;
+                    ctx.LayoutDepth = idx;
+                }
                 if (started != 0)
                     measureMs = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
 
@@ -90,7 +103,6 @@ public static class LayoutBox
                 float extentW = f.MaxChildW;
                 float extentH = f.CursorY - content.Y;
                 if (extentH > 0f) extentH -= t.Spacing;
-                ctx.LayoutDepth = idx;
 
                 if (hit)
                 {

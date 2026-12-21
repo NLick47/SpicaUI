@@ -57,7 +57,7 @@ public static class BasicWidgets
 
         public WidgetState Button(string id, ReadOnlySpan<char> label, Rect rect,
             in ButtonStyle style, in ButtonOptions options)
-            => ButtonCoreRectOptions(ref ui, WidgetId.Hash(id), label, rect, style, options);
+            => ButtonCoreRectOptions(ref ui, ui.Context.ScopedHash(id), label, rect, style, options);
 
         public WidgetState Button(int id, [InterpolatedStringHandlerArgument("ui")] TextHandler h,
             Rect rect, in ButtonStyle style, in ButtonOptions options)
@@ -101,7 +101,7 @@ public static class BasicWidgets
 
             float textW = ui.MeasureText(label);
             Rect r = ctx.Allocate(boxSize + gap + textW, Math.Max(boxSize, m.ControlHeight * 0.8f));
-            int wid = WidgetId.Hash(id);
+            int wid = ctx.ScopedHash(id);
             var st = Interaction.Update(ctx, wid, r, focusable: enabled);
 
             if (enabled && st.Hovered) Interaction.SetCursor(ctx, CursorShape.Hand);
@@ -178,7 +178,7 @@ public static class BasicWidgets
 
             float textW = ui.MeasureText(label);
             Rect r = ctx.Allocate(size + gap + textW, Math.Max(size, m.ControlHeight * 0.8f));
-            int wid = WidgetId.Hash(id);
+            int wid = ctx.ScopedHash(id);
             var st = Interaction.Update(ctx, wid, r, focusable: enabled);
 
             if (enabled && st.Hovered) Interaction.SetCursor(ctx, CursorShape.Hand);
@@ -231,7 +231,7 @@ public static class BasicWidgets
             float h = m.ControlHeight * m.SwitchHeightRatio;
             float w = h * m.SwitchWidthRatio;
             Rect r = ctx.Allocate(w, m.ControlHeight);
-            int wid = WidgetId.Hash(id);
+            int wid = ctx.ScopedHash(id);
             var st = Interaction.Update(ctx, wid, r, focusable: enabled);
 
             if (enabled && st.Hovered) Interaction.SetCursor(ctx, CursorShape.Hand);
@@ -292,7 +292,7 @@ public static class BasicWidgets
 
         public WidgetState SliderInput(string id, ref float value01, Rect hit, bool focusable = true,
             float step = 0.01f, CursorShape cursor = CursorShape.ResizeH, bool enabled = true)
-            => SliderInputCore(ref ui, WidgetId.Hash(id), ref value01, hit, focusable, step, cursor, enabled);
+            => SliderInputCore(ref ui, ui.Context.ScopedHash(id), ref value01, hit, focusable, step, cursor, enabled);
 
         public WidgetState SliderInput(int id, ref float value01, Rect hit, bool focusable = true,
             float step = 0.01f, CursorShape cursor = CursorShape.ResizeH, bool enabled = true)
@@ -483,7 +483,7 @@ public static class BasicWidgets
         var ctx = ui.Context;
 
         Rect r = ctx.Allocate(width, height);
-        int wid = WidgetId.Hash(id);
+        int wid = ctx.ScopedHash(id);
         var st = Interaction.Update(ctx, wid, r, focusable: true);
 
         if (st.Hovered) Interaction.SetCursor(ctx, CursorShape.Hand);
@@ -577,7 +577,7 @@ public static class BasicWidgets
         Rect r, in ButtonStyle style)
     {
         var ctx = ui.Context;
-        int wid = WidgetId.Hash(id);
+        int wid = ctx.ScopedHash(id);
         var st = Interaction.Update(ctx, wid, r, focusable: true);
 
         if (st.Hovered) Interaction.SetCursor(ctx, CursorShape.Hand);

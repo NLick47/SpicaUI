@@ -396,10 +396,10 @@ public sealed unsafe class GeometryRenderer : IDisposable
             float qy0 = MathF.Min(MathF.Min(v0.Y, v1.Y), MathF.Min(v2.Y, v3.Y));
             float qy1 = MathF.Max(MathF.Max(v0.Y, v1.Y), MathF.Max(v2.Y, v3.Y));
 
-            if (qx0 < lx && qy0 < ty && OutsideArc(qx0, qx1, qy0, qy1, lx, ty, radius)) return true;
-            if (qx1 > rx && qy0 < ty && OutsideArc(qx0, qx1, qy0, qy1, rx, ty, radius)) return true;
-            if (qx0 < lx && qy1 > by && OutsideArc(qx0, qx1, qy0, qy1, lx, by, radius)) return true;
-            if (qx1 > rx && qy1 > by && OutsideArc(qx0, qx1, qy0, qy1, rx, by, radius)) return true;
+            if (qx0 < lx && qy0 < ty && OutsideArc(qx0, qx1, qy0, qy1, lx, ty, radius, left: true, top: true)) return true;
+            if (qx1 > rx && qy0 < ty && OutsideArc(qx0, qx1, qy0, qy1, rx, ty, radius, left: false, top: true)) return true;
+            if (qx0 < lx && qy1 > by && OutsideArc(qx0, qx1, qy0, qy1, lx, by, radius, left: true, top: false)) return true;
+            if (qx1 > rx && qy1 > by && OutsideArc(qx0, qx1, qy0, qy1, rx, by, radius, left: false, top: false)) return true;
         }
         return false;
     }
@@ -417,13 +417,17 @@ public sealed unsafe class GeometryRenderer : IDisposable
     }
 
     private static bool OutsideArc(float qx0, float qx1, float qy0, float qy1,
-        float arcX, float arcY, float radius)
+        float arcX, float arcY, float radius, bool left, bool top)
     {
         float r2 = radius * radius;
-        float ox0 = MathF.Max(qx0, arcX - radius);
-        float ox1 = MathF.Min(qx1, arcX);
-        float oy0 = MathF.Max(qy0, arcY - radius);
-        float oy1 = MathF.Min(qy1, arcY);
+        float ax0 = left ? arcX - radius : arcX;
+        float ax1 = left ? arcX : arcX + radius;
+        float ay0 = top ? arcY - radius : arcY;
+        float ay1 = top ? arcY : arcY + radius;
+        float ox0 = MathF.Max(qx0, ax0);
+        float ox1 = MathF.Min(qx1, ax1);
+        float oy0 = MathF.Max(qy0, ay0);
+        float oy1 = MathF.Min(qy1, ay1);
         if (ox1 <= ox0 || oy1 <= oy0) return false;
 
         float maxDistSq = 0f;

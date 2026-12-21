@@ -42,7 +42,7 @@ public static class IconWidgets
         }
 
         public WidgetState IconButton(string id, IconId icon, Rect rect, ButtonStyle? style = null)
-            => ui.IconButton(WidgetId.Hash(id), icon, rect, style);
+            => ui.IconButton(ui.Context.ScopedHash(id), icon, rect, style);
 
         // iconSize = 0 表示取按钮短边的 85%，tint 给定时代替状态色
         public WidgetState IconButton(int id, IconId icon, Rect rect, ButtonStyle? style = null,

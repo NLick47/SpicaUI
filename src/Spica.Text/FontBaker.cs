@@ -31,6 +31,7 @@ public sealed unsafe class FontBaker : IDisposable
     public long GlyphsBaked { get; private set; }
 
     private bool _onDemandEnabled;
+    private bool _disposed;
     private static bool _atlasFullReported;
     private byte[] _rgba = Array.Empty<byte>();
 
@@ -48,7 +49,7 @@ public sealed unsafe class FontBaker : IDisposable
 
     public void EnableOnDemand()
     {
-        if (_onDemandEnabled) return;
+        if (_onDemandEnabled || _disposed) return;
         _onDemandEnabled = true;
         _table.OnDemandBaker = cp => Bake(cp);
     }
@@ -316,7 +317,12 @@ public sealed unsafe class FontBaker : IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         _table.OnDemandBaker = null;
+        _table.MetricResolver = null;
+        _pending.Clear();
+        _evictable.Clear();
         _rasterizer.Dispose();
     }
 }

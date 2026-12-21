@@ -222,6 +222,7 @@ public sealed class StyleAtlas : Spica.Runtime.IStyleAtlas, IDisposable
             Array.Clear(_shadows);
             _exactShadows.Clear();
             _exactShadowArea = 0;
+            _glow = null;
             Array.Clear(_circles);
             _circle = default;
         }

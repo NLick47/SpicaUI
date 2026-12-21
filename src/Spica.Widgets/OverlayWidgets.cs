@@ -41,7 +41,7 @@ public static class OverlayWidgets
 
         public void TooltipFor(string id, [InterpolatedStringHandlerArgument("ui")] TextHandler h,
             in Rect anchor, bool hovered, TooltipPlacement placement = TooltipPlacement.Below)
-            => ui.TooltipFor(WidgetId.Hash(id), h.Text, anchor, hovered, placement);
+            => ui.TooltipFor(ui.Context.ScopedHash(id), h.Text, anchor, hovered, placement);
 
         public void TooltipFor(int id, [InterpolatedStringHandlerArgument("ui")] TextHandler h,
             in Rect anchor, bool hovered, TooltipPlacement placement = TooltipPlacement.Below)
@@ -49,7 +49,7 @@ public static class OverlayWidgets
 
         public void TooltipFor(string id, ReadOnlySpan<char> text, in Rect anchor, bool hovered,
             TooltipPlacement placement = TooltipPlacement.Below)
-            => ui.TooltipFor(WidgetId.Hash(id), text, anchor, hovered, placement);
+            => ui.TooltipFor(ui.Context.ScopedHash(id), text, anchor, hovered, placement);
 
         public void TooltipFor(int id, ReadOnlySpan<char> text, in Rect anchor, bool hovered,
             TooltipPlacement placement = TooltipPlacement.Below)
@@ -106,7 +106,7 @@ public static class OverlayWidgets
             ReadOnlySpan<char> confirmLabel, ReadOnlySpan<char> cancelLabel, ref bool open)
         {
             var ctx = ui.Context;
-            int wid = WidgetId.Hash(id);
+            int wid = ctx.ScopedHash(id);
             if (!open)
             {
                 ctx.Values.Set(wid, 0f);
@@ -133,8 +133,9 @@ public static class OverlayWidgets
 
             bool confirmed = false;
 
+            int backdropId = wid ^ 0x33;
             var full = new Rect(0, 0, ctx.ViewportW, ctx.ViewportH);
-            var mst = Interaction.Update(ctx, wid ^ 0x33, full, focusable: false);
+            var mst = Interaction.Update(ctx, backdropId, full, focusable: false);
             if (mst.Clicked) open = false;
 
             ui.Surface(panel, FadeBox(modal.Body.Normal, appear), SurfaceLevel.Overlay, 0f, 1f - appear);
@@ -148,7 +149,7 @@ public static class OverlayWidgets
             float btnW = 96f;
 
             var cancelRect = new Rect(panel.Right - m.Padding - btnW, btnY, btnW, m.ControlHeight);
-            var cst = Interaction.Update(ctx, wid ^ 0x11, cancelRect, focusable: true);
+            var cst = Interaction.Update(ctx, wid ^ 0x11, cancelRect, focusable: true, priorityOver: backdropId);
             if (cst.Hovered) Interaction.SetCursor(ctx, CursorShape.Hand);
             ref readonly var cancelSkin = ref ctx.Styles.Button();
             var cancelState = new VisualState { Hovered = cst.Hovered, Pressed = cst.Held, Focused = cst.Focused };
@@ -161,7 +162,7 @@ public static class OverlayWidgets
             if (cst.Clicked || cst.Activated) open = false;
 
             var okRect = new Rect(cancelRect.X - btnW - m.Spacing, btnY, btnW, m.ControlHeight);
-            var ost = Interaction.Update(ctx, wid ^ 0x22, okRect, focusable: true);
+            var ost = Interaction.Update(ctx, wid ^ 0x22, okRect, focusable: true, priorityOver: backdropId);
             if (ost.Hovered) Interaction.SetCursor(ctx, CursorShape.Hand);
             using (ui.Variant(Variants.Primary))
             {
@@ -193,7 +194,7 @@ public static class OverlayWidgets
 
             float w = ctx.MenuWidth;
             Rect r = ctx.Allocate(w, m.ControlHeight * 0.9f);
-            var st = Interaction.Update(ctx, WidgetId.Hash(id), r, focusable: enabled);
+            var st = Interaction.Update(ctx, ctx.ScopedHash(id), r, focusable: enabled);
 
             if (enabled && st.Hovered) Interaction.SetCursor(ctx, CursorShape.Hand);
 

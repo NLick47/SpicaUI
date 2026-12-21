@@ -410,7 +410,7 @@ public static class Interaction
     public static void SetCursor(UiContext ctx, CursorShape shape) => ctx.Platform?.SetCursor(shape);
 
     public static WidgetState Widget(UiContext ctx, string id, in Rect r, bool focusable = true)
-        => Update(ctx, WidgetId.Hash(id), r, focusable);
+        => Update(ctx, ctx.ScopedHash(id), r, focusable);
 
     public static BoxStyle LerpBox(in BoxStyle a, in BoxStyle b, float t)
     {

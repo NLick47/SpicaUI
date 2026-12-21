@@ -246,16 +246,19 @@ public sealed class ImageAtlas
             _rounded[key] = existing;
             return existing.Rect;
         }
-        img.RoundCorners(radius * 0.5f);
-        if (!TryBlit(img.Width, img.Height, img.Rgba, out var entry))
+        float shortSide = MathF.Min(img.Width, img.Height);
+        float cornerRadius = radius * 0.5f;
+        var pixels = img.Rgba;
+        if (shortSide > 0f && cornerRadius > 0f)
+            pixels = img.CornerMasked(cornerRadius / shortSide).Rgba;
+        if (!TryBlit(img.Width, img.Height, pixels, out var entry))
         {
             ReportFull(name, img.Width, img.Height);
             return null;
         }
         entry.LastUsed = ++_tick;
         _rounded[key] = entry;
-        float shortSide = MathF.Min(img.Width, img.Height);
-        if (shortSide > 0f) _roundedRatio[name] = radius * 0.5f / shortSide;
+        if (shortSide > 0f) _roundedRatio[name] = cornerRadius / shortSide;
         return entry.Rect;
     }
 

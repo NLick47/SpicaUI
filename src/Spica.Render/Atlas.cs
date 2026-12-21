@@ -276,7 +276,7 @@ public sealed class Atlas : IDisposable
             Movable = movable,
         };
         _blockCount++;
-        _imageAllocatedBytes += (long)padW * padH;
+        _imageAllocatedBytes += (long)padW * padH * 4;
         rect = new AtlasRect(free.X, free.Y, w, h, _size, _size);
         return ((gen & BlockGenMask) << BlockSlotBits) | (slot + 1);
     }
@@ -291,7 +291,7 @@ public sealed class Atlas : IDisposable
             Array.Resize(ref _freeBlockSlots, _freeBlockSlots.Length * 2);
         _freeBlockSlots[_freeBlockSlotCount++] = slot;
         _blockCount--;
-        _imageAllocatedBytes -= (long)w * h;
+        _imageAllocatedBytes -= (long)w * h * 4;
         AddFreeRect(x, y, w, h);
     }
 
@@ -684,7 +684,7 @@ public sealed class Atlas : IDisposable
         {
             int rowStart = y * _size * 4;
             // pin 行带里 x < _pinX 的启动字形不可回收，只能清它之后的
-            int from = y < _pinY + _pinRow ? _pinX * 4 : 0;
+            int from = y < _pinY + _pinRow ? Math.Clamp(_pinX, 0, _size) * 4 : 0;
             Array.Clear(_pixels, rowStart + from, _size * 4 - from);
         }
         MarkDirty(0, startY, _size, Math.Max(0, endY - startY));

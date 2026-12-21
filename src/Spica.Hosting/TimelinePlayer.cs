@@ -36,19 +36,20 @@ public sealed class TimelinePlayer : IInputSource
 
     public double Time(long frame, double windowNow)
     {
-        if (_relative) return windowNow;
-
+        if (!_began) return windowNow;
         long local = frame - _start;
         if (local >= _timeline.Count)
         {
             Finished = true;
             return windowNow;
         }
+        if (_relative) return windowNow;
         return _timeline.StateAt((int)local).Time;
     }
 
     public void Read(InputSnapshot input, long frame)
     {
+        if (!_began) return;
         long local = frame - _start;
         if (local < 0 || local >= _timeline.Count) return;
         _timeline.StateAt((int)local).ApplyTo(input);
@@ -56,7 +57,7 @@ public sealed class TimelinePlayer : IInputSource
 
     public TimelineEnd Exit(long frame)
     {
-        if (ShotPath is null) return TimelineEnd.Continue;
+        if (!_began || ShotPath is null) return TimelineEnd.Continue;
 
         long local = frame - _start;
         if (local < 0) return TimelineEnd.Continue;

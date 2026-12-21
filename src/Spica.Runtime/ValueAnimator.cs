@@ -7,11 +7,16 @@ public sealed class ValueAnimator
     private struct Entry
     {
         public int Key;
+        public byte State;
         public float Current;
         public float Target;
         public float Velocity;
         public double LastUsed;
     }
+
+    private const byte SlotEmpty = 0;
+    private const byte SlotUsed = 1;
+    private const byte SlotTombstone = 2;
 
     private Entry[] _entries;
     private int _count;
@@ -36,10 +41,10 @@ public sealed class ValueAnimator
         for (int probe = 0; probe < _entries.Length; probe++)
         {
             int idx = (i + probe) & mask;
-            int k = _entries[idx].Key;
-            if (k == 0) return tombstone >= 0 ? tombstone : idx;
-            if (k == -1) { if (tombstone < 0) tombstone = idx; continue; }
-            if (k == key) return idx;
+            ref readonly var e = ref _entries[idx];
+            if (e.State == SlotEmpty) return tombstone >= 0 ? tombstone : idx;
+            if (e.State == SlotTombstone) { if (tombstone < 0) tombstone = idx; continue; }
+            if (e.Key == key) return idx;
         }
         return tombstone;
     }
@@ -52,7 +57,7 @@ public sealed class ValueAnimator
             Rehash(_entries.Length * 2);
             return FindSlot(key);
         }
-        if (_entries[slot].Key == key) return slot;
+        if (_entries[slot].State == SlotUsed && _entries[slot].Key == key) return slot;
         if (_count * 2 >= _entries.Length)
         {
             Rehash(_entries.Length * 2);
@@ -78,10 +83,11 @@ public sealed class ValueAnimator
         e.LastUsed = ctx.Now;
 
         // 墓碑槽也要初始化，否则这个 id 的动画值永远停在 0
-        if (e.Key == 0 || e.Key == -1)
+        if (e.State != SlotUsed)
         {
-            if (e.Key == -1) _tombstones--;
+            if (e.State == SlotTombstone) _tombstones--;
             e.Key = key;
+            e.State = SlotUsed;
             e.Current = target;
             e.Target = target;
             _count++;
@@ -122,10 +128,11 @@ public sealed class ValueAnimator
         ref var e = ref _entries[slot];
         e.LastUsed = ctx.Now;
 
-        if (e.Key == 0 || e.Key == -1)
+        if (e.State != SlotUsed)
         {
-            if (e.Key == -1) _tombstones--;
+            if (e.State == SlotTombstone) _tombstones--;
             e.Key = key;
+            e.State = SlotUsed;
             e.Current = target;
             e.Target = target;
             e.Velocity = 0f;
@@ -168,7 +175,7 @@ public sealed class ValueAnimator
     public float Get(int key, float defaultValue = 0f)
     {
         int slot = FindSlot(key);
-        if (slot < 0 || _entries[slot].Key != key) return defaultValue;
+        if (slot < 0 || _entries[slot].State != SlotUsed || _entries[slot].Key != key) return defaultValue;
         return _entries[slot].Current;
     }
 
@@ -178,10 +185,11 @@ public sealed class ValueAnimator
         if (slot < 0) return;
         ref var e = ref _entries[slot];
         e.LastUsed = 0;
-        if (e.Key == 0 || e.Key == -1)
+        if (e.State != SlotUsed)
         {
-            if (e.Key == -1) _tombstones--;
+            if (e.State == SlotTombstone) _tombstones--;
             e.Key = key;
+            e.State = SlotUsed;
             _count++;
         }
         e.Current = value;
@@ -196,9 +204,9 @@ public sealed class ValueAnimator
         for (int i = 0; i < _entries.Length; i++)
         {
             ref var e = ref _entries[i];
-            if (e.Key <= 0) continue;
+            if (e.State != SlotUsed) continue;
             if (now - e.LastUsed <= seconds) continue;
-            e.Key = -1;
+            e.State = SlotTombstone;
             e.Current = 0f;
             e.Target = 0f;
             e.Velocity = 0f;
@@ -218,7 +226,7 @@ public sealed class ValueAnimator
         _tombstones = 0;
         for (int i = 0; i < old.Length; i++)
         {
-            if (old[i].Key <= 0) continue;
+            if (old[i].State != SlotUsed) continue;
             int slot = FindSlot(old[i].Key);
             if (slot < 0) continue;
             _entries[slot] = old[i];

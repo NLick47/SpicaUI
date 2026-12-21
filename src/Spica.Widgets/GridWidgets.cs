@@ -24,7 +24,7 @@ public static class GridWidgets
         public Rect ProductGridCell(Rect area, scoped ReadOnlySpan<float> columns, int rows, int col, int row,
             float gap = 0f, int colSpan = 1, int rowSpan = 1)
         {
-            if (columns.IsEmpty || rows <= 0 || col < 0 || row < 0) return default;
+            if (columns.IsEmpty || rows <= 0 || col < 0 || row < 0 || col >= columns.Length) return default;
             float totalGapX = gap * (columns.Length - 1);
             float available = MathF.Max(0f, area.W - totalGapX);
 
@@ -44,12 +44,13 @@ public static class GridWidgets
                 x += cw + gap;
             }
 
+            int endCol = Math.Min(columns.Length, col + Math.Max(0, colSpan));
             float w = 0f;
-            for (int i = col; i < Math.Min(columns.Length, col + colSpan); i++)
+            for (int i = col; i < endCol; i++)
             {
                 float cw = columns[i] > 0f ? columns[i] : flexible * (MathF.Max(0.0001f, -columns[i]) / weightTotal);
                 w += cw;
-                if (i + 1 < col + colSpan) w += gap;
+                if (i + 1 < endCol) w += gap;
             }
 
             float ch = MathF.Max(0f, (area.H - gap * (rows - 1)) / rows);

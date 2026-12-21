@@ -441,9 +441,15 @@ internal static class JpegDecoder
             foreach (var c in frame.Comps)
                 if (c.Id == id) { found = c; break; }
             if (found is null) throw new InvalidDataException("JPEG scan references unknown component");
+            if (found.Tq >= quantTables.Length)
+                throw new InvalidDataException("Invalid JPEG quant table id");
+            int dcId = tables >> 4;
+            int acId = tables & 15;
+            if (dcId >= dcTables.Length || acId >= acTables.Length)
+                throw new InvalidDataException("Invalid JPEG huffman table id");
             found.Quant = quantTables[found.Tq] ?? throw new InvalidDataException("JPEG missing quant table");
-            found.Dc = dcTables[tables >> 4] ?? throw new InvalidDataException("JPEG missing DC huffman table");
-            found.Ac = acTables[tables & 15] ?? throw new InvalidDataException("JPEG missing AC huffman table");
+            found.Dc = dcTables[dcId] ?? throw new InvalidDataException("JPEG missing DC huffman table");
+            found.Ac = acTables[acId] ?? throw new InvalidDataException("JPEG missing AC huffman table");
             scan[i] = found;
         }
 

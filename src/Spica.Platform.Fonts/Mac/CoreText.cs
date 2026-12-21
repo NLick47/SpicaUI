@@ -104,6 +104,12 @@ internal static unsafe class CoreText
     [DllImport(CgLib, EntryPoint = "CGContextRelease", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void CGContextReleaseInternal(nint ctx);
 
+    [DllImport(CgLib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void CGContextSetShouldSubpixelPositionFonts(nint ctx, bool value);
+
+    [DllImport(CgLib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void CGContextSetShouldSubpixelQuantizeFonts(nint ctx, bool value);
+
     internal static void ReleaseColorSpace(nint space) => CGColorSpaceReleaseInternal(space);
     internal static void ReleaseContext(nint ctx) => CGContextReleaseInternal(ctx);
 

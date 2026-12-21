@@ -750,7 +750,7 @@ public sealed class ImageStore : IDisposable
         }
         if (!MakeRoom(entry, bytes))
         {
-            FailEntry(entry, "image budget exceeded");
+            ParkEntry(entry);
             ArrayPool<byte>.Shared.Return(res.Buffer);
             return;
         }
@@ -763,7 +763,7 @@ public sealed class ImageStore : IDisposable
             if (block >= 0) break;
             if (!EvictOne(entry))
             {
-                FailEntry(entry, "image region full");
+                ParkEntry(entry);
                 ArrayPool<byte>.Shared.Return(res.Buffer);
                 return;
             }
@@ -825,6 +825,14 @@ public sealed class ImageStore : IDisposable
         victim.State = ImageState.Evicted;
         _evictions++;
         return true;
+    }
+
+    private static void ParkEntry(Entry entry)
+    {
+        entry.State = ImageState.Evicted;
+        entry.BlockId = -1;
+        entry.Bytes = 0;
+        entry.Token.Cancelled = false;
     }
 
     private void FailEntry(Entry entry, string error)

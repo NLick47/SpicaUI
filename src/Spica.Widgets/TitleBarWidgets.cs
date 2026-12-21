@@ -113,15 +113,13 @@ public static class TitleBarWidgets
                 bool onLeft = (systemButtons.X - bounds.X) <= (bounds.Right - systemButtons.Right);
                 if (onLeft)
                 {
-                    float reserved = overlap.W;
-                    caption = new Rect(bounds.X + reserved, bounds.Y,
-                        MathF.Max(0f, bounds.W - reserved), bounds.H);
+                    float cut = MathF.Min(bounds.Right, MathF.Max(bounds.X, systemButtons.Right));
+                    caption = new Rect(cut, bounds.Y, MathF.Max(0f, bounds.Right - cut), bounds.H);
                 }
                 else
                 {
-                    float reserved = overlap.W;
-                    caption = new Rect(bounds.X, bounds.Y,
-                        MathF.Max(0f, bounds.W - reserved), bounds.H);
+                    float cut = MathF.Max(bounds.X, MathF.Min(bounds.Right, systemButtons.X));
+                    caption = new Rect(bounds.X, bounds.Y, MathF.Max(0f, cut - bounds.X), bounds.H);
                 }
             }
 
@@ -147,7 +145,7 @@ public static class TitleBarWidgets
         {
             var ctx = ui.Context;
             var chrome = ctx.Styles.Chrome();
-            var st = Interaction.Update(ctx, WidgetId.Hash(id), r, focusable: false);
+            var st = Interaction.Update(ctx, ctx.ScopedHash(id), r, focusable: false);
 
             if (st.Hovered) Interaction.SetCursor(ctx, CursorShape.Hand);
 

@@ -33,8 +33,23 @@ public ref struct ContainerScope
     public readonly void Dispose()
     {
         ref var f = ref _ctx.LayoutStack[_frameIndex];
-        float usedW = _fixedSize ? _fixedW : f.MaxChildW + _extraW;
-        float usedH = _fixedSize ? _fixedH : f.MaxChildH + _extraH;
+        float usedW, usedH;
+        if (_fixedSize)
+        {
+            usedW = _fixedW;
+            usedH = _fixedH;
+        }
+        else
+        {
+            float extentW = f.IsRow
+                ? MathF.Max(0f, f.CursorX - f.Content.X - f.Gap)
+                : f.MaxChildW;
+            float extentH = f.IsRow
+                ? f.MaxChildH
+                : MathF.Max(0f, f.CursorY - f.Content.Y - f.Gap);
+            usedW = extentW + _extraW;
+            usedH = extentH + _extraH;
+        }
 
         _ctx.LayoutDepth = _frameIndex;
 

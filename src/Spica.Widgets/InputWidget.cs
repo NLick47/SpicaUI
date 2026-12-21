@@ -57,7 +57,7 @@ public static class InputWidget
         var m = ui.Theme.Metrics;
         var input = ctx.Input;
 
-        int wid = WidgetId.Hash(id);
+        int wid = ctx.ScopedHash(id);
         var st = Interaction.Update(ctx, wid, r, focusable: enabled);
 
         value ??= string.Empty;
@@ -226,6 +226,12 @@ public static class InputWidget
                     }
                     if (!input.ShiftDown) ctx.SelectionStart = ctx.CaretPos;
                 }
+                else if (!singleLine && input.EnterPressed)
+                {
+                    value = TextEditing.InsertAtCaret(ctx, value, "\n".AsSpan());
+                    ctx.InputGoalX = -1f;
+                    ctx.InputCaretLine = -1;
+                }
             }
 
             if (!historyApplied && !input.TextInput.IsEmpty)
@@ -260,12 +266,12 @@ public static class InputWidget
                 TextEditing.History(ctx, wid).Record(beforeValue, beforeCaret, beforeAnchor);
         }
 
-        // 组字文本先当成临时插入的正文排版：后面的字要让位，折行、滚动、光标都按它算
+        // 组字文本先当成临时插入的正文排版：后面的字要让位，折行、光标都按它算
         bool composing = focused && !input.Preedit.IsEmpty;
         ReadOnlySpan<char> shown = value;
         int preeditStart = 0;
         int preeditLength = 0;
-        int caretIndex = ctx.CaretPos;
+        int composingCaretIndex = 0;
         if (composing)
         {
             int from = ctx.CaretPos, to = from;
@@ -288,17 +294,30 @@ public static class InputWidget
             int cursor = Math.Clamp(input.PreeditCursor, 0, preedit.Length);
             if (cursor > 0 && cursor < preedit.Length && char.IsLowSurrogate(preedit[cursor])
                 && char.IsHighSurrogate(preedit[cursor - 1])) cursor--;
-            caretIndex = from + cursor;
+            composingCaretIndex = from + cursor;
+            if (password)
+            {
+                int prefixCount = CodepointCount(shown[..preeditStart]);
+                int suffixStart = preeditStart + preeditLength;
+                int suffixCount = suffixStart < shown.Length ? CodepointCount(shown[suffixStart..]) : 0;
+                int maskLen = prefixCount + preeditLength + suffixCount;
+                var mask = ctx.RentText(maskLen);
+                int pos = 0;
+                for (int k = 0; k < prefixCount; k++) mask[pos++] = '•';
+                shown.Slice(preeditStart, preeditLength).CopyTo(mask[pos..]);
+                pos += preeditLength;
+                for (int k = 0; k < suffixCount; k++) mask[pos++] = '•';
+                shown = mask[..maskLen];
+                preeditStart = prefixCount;
+                composingCaretIndex = prefixCount + cursor;
+            }
         }
-
-        // 密码绘制用等长圆点，索引与原值一一对应；正在组的那段保持可见，不然输入法没法选词
-        if (password && shown.Length > 0)
+        else if (password && shown.Length > 0)
         {
-            var mask = ctx.RentText(shown.Length);
-            mask.Fill('•');
-            if (composing)
-                shown.Slice(preeditStart, preeditLength).CopyTo(mask[preeditStart..]);
-            shown = mask;
+            int cpCount = CodepointCount(shown);
+            var mask = ctx.RentText(cpCount);
+            for (int k = 0; k < cpCount; k++) mask[k] = '•';
+            shown = mask[..cpCount];
         }
 
         int lineCount = glyphs is null
@@ -322,6 +341,7 @@ public static class InputWidget
 
                 int at = IndexAtPoint(glyphs, scale, spacing, shown, lineCount, singleLine,
                     mx, my, lineStep, out int line);
+                if (password) at = ValueIndexAtMask(value, at);
                 if (input.LeftPressed && !input.ShiftDown) ctx.SelectionStart = at;
                 ctx.CaretPos = at;
                 // 点在折行接缝上时按点中的那一行画，别跳到上一行末尾
@@ -340,6 +360,7 @@ public static class InputWidget
 
                 int at = IndexAtPoint(glyphs, scale, spacing, shown, lineCount, singleLine,
                     mx, my, lineStep, out _);
+                if (password) at = ValueIndexAtMask(value, at);
                 TextEditing.SelectWordAt(ctx, value, at);
                 ctx.CaretBlinkAt = ctx.Now;
                 ctx.InputGoalX = -1f;
@@ -349,7 +370,8 @@ public static class InputWidget
 
         if (focused && glyphs is not null && lineCount > 0 && input.Preedit.IsEmpty)
         {
-            CaretAt(Lines, lineCount, ctx.CaretPos, ctx.InputCaretLine, out int line, out int inLine);
+            int layoutCaret = password ? MaskIndex(value, ctx.CaretPos) : ctx.CaretPos;
+            CaretAt(Lines, lineCount, layoutCaret, ctx.InputCaretLine, out int line, out int inLine);
 
             if (!singleLine && (input.UpPressedKey || input.DownPressedKey))
             {
@@ -361,8 +383,9 @@ public static class InputWidget
                 if ((uint)target < (uint)lineCount)
                 {
                     var targetLine = Lines[target];
-                    ctx.CaretPos = targetLine.Start + IndexAtX(glyphs, scale, spacing,
+                    int targetMask = targetLine.Start + IndexAtX(glyphs, scale, spacing,
                         shown.Slice(targetLine.Start, targetLine.Length), goal);
+                    ctx.CaretPos = password ? ValueIndexAtMask(value, targetMask) : targetMask;
                     if (!input.ShiftDown) ctx.SelectionStart = ctx.CaretPos;
                     ctx.InputCaretLine = target;
                 }
@@ -372,9 +395,10 @@ public static class InputWidget
             }
             else if (input.HomePressed || input.EndPressed)
             {
-                ctx.CaretPos = input.HomePressed
+                int targetMask = input.HomePressed
                     ? Lines[line].Start
                     : Lines[line].Start + Lines[line].Length;
+                ctx.CaretPos = password ? ValueIndexAtMask(value, targetMask) : targetMask;
                 if (!input.ShiftDown) ctx.SelectionStart = ctx.CaretPos;
                 ctx.InputGoalX = -1f;
                 ctx.InputCaretLine = line;
@@ -383,6 +407,12 @@ public static class InputWidget
 
         if (focused && (input.AnyKeyPressed || !input.TextInput.IsEmpty))
             ctx.CaretBlinkAt = ctx.Now;
+
+        int caretIndex = composing
+            ? composingCaretIndex
+            : password ? MaskIndex(value, ctx.CaretPos) : ctx.CaretPos;
+        if (caretIndex < 0) caretIndex = 0;
+        else if (caretIndex > shown.Length) caretIndex = shown.Length;
 
         float caretX = 0f;
         int caretLine = 0;
@@ -452,8 +482,8 @@ public static class InputWidget
             {
                 if (focused && glyphs is not null && !composing)
                 {
-                    DrawSelection(ref ui, ctx, glyphs, shown, drawArea, lineCount, lineStep, lineTop,
-                        styleScale, spacing, textStyle.Bold);
+                    DrawSelection(ref ui, ctx, glyphs, value, shown, drawArea, lineCount, lineStep, lineTop,
+                        styleScale, spacing, textStyle.Bold, password);
                 }
                 ui.Text(shown, drawArea, textStyle);
             }
@@ -602,6 +632,49 @@ public static class InputWidget
         return text.Length;
     }
 
+    private static int CodepointCount(ReadOnlySpan<char> text)
+    {
+        int count = 0;
+        for (int i = 0; i < text.Length;)
+        {
+            NextCodepoint(text, i, out int step);
+            i += step;
+            count++;
+        }
+        return count;
+    }
+
+    private static int MaskIndex(string value, int valueIndex)
+    {
+        if (valueIndex <= 0 || value.Length == 0) return 0;
+        if (valueIndex >= value.Length) return CodepointCount(value.AsSpan());
+        int count = 0;
+        int i = 0;
+        var span = value.AsSpan();
+        while (i < valueIndex && i < span.Length)
+        {
+            NextCodepoint(span, i, out int step);
+            i += step;
+            count++;
+        }
+        return count;
+    }
+
+    private static int ValueIndexAtMask(string value, int maskIndex)
+    {
+        if (maskIndex <= 0) return 0;
+        int count = 0;
+        int i = 0;
+        var span = value.AsSpan();
+        while (i < span.Length && count < maskIndex)
+        {
+            NextCodepoint(span, i, out int step);
+            i += step;
+            count++;
+        }
+        return i;
+    }
+
     private static int NextCodepoint(ReadOnlySpan<char> text, int index, out int step)
     {
         char c = text[index];
@@ -615,12 +688,17 @@ public static class InputWidget
     }
 
     private static void DrawSelection(ref Ui ui, UiContext ctx, GlyphTable glyphs,
-        ReadOnlySpan<char> text, in Rect area, int lineCount, float lineStep, float lineTop,
-        float styleScale, float spacing, bool bold)
+        string value, ReadOnlySpan<char> text, in Rect area, int lineCount, float lineStep, float lineTop,
+        float styleScale, float spacing, bool bold, bool password)
     {
         if (!TextEditing.HasSelection(ctx)) return;
 
         int a = TextEditing.SelStart(ctx), b = TextEditing.SelEnd(ctx);
+        if (password)
+        {
+            a = MaskIndex(value, a);
+            b = MaskIndex(value, b);
+        }
         if (a >= b) return;
 
         var color = ctx.Styles.Field().Selection.Normal;

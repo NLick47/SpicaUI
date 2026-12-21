@@ -52,6 +52,7 @@ public static class ChoiceStripWidgets
     }
 
     private static readonly ConditionalWeakTable<UiContext, Dictionary<int, WheelEntry>> Wheels = new();
+    private static readonly int DefaultIdBase = WidgetId.Hash("spica.choice-strip");
 
     private static int Wrap(int value, int count)
     {
@@ -101,6 +102,7 @@ public static class ChoiceStripWidgets
             float gap = slots > 1 ? MathF.Max(0f, (usable - slots * itemW) / (slots - 1)) : 0f;
             int center = slots / 2;
 
+            int baseId = options.IdBase != 0 ? options.IdBase : DefaultIdBase;
             int request = -1;
             bool activated = false;
             int activatedIndex = -1;
@@ -110,11 +112,11 @@ public static class ChoiceStripWidgets
             {
                 int index = count <= slots ? slot : Wrap(active + slot - center, count);
                 var rect = new Rect(x0 + slot * (itemW + gap), area.Y, itemW, area.H);
-                var st = Interaction.Update(ctx, options.IdBase + index, rect, focusable: true,
+                var st = Interaction.Update(ctx, baseId + index, rect, focusable: true,
                     tabStop: index == active);
                 if (st.Hovered || st.Held) Interaction.SetCursor(ctx, CursorShape.Hand);
                 bool isActive = index == active;
-                float selectT = ui.AnimValue(WidgetId.Mix(options.IdBase, 0x5354 + slot), isActive ? 1f : 0f, 0.09f);
+                float selectT = ui.AnimValue(WidgetId.Mix(baseId, 0x5354 + slot), isActive ? 1f : 0f, 0.09f);
                 var info = new ChoiceSlot
                 {
                     Index = index,
@@ -154,7 +156,7 @@ public static class ChoiceStripWidgets
                 && input.WheelPixelsX != 0f)
             {
                 float threshold = options.WheelThreshold > 0f ? options.WheelThreshold : 80f;
-                int step = WheelStep(ctx, options.IdBase, input.WheelPixelsX, threshold);
+                int step = WheelStep(ctx, baseId, input.WheelPixelsX, threshold);
                 if (step != 0) request = Wrap(active + step, count);
             }
 
@@ -163,7 +165,7 @@ public static class ChoiceStripWidgets
                 selected = request;
                 result.Selected = request;
                 result.Changed = true;
-                if (focused >= 0) ctx.FocusedId = options.IdBase + request;
+                if (focused >= 0) ctx.FocusedId = baseId + request;
             }
             result.Activated = activated;
             result.ActivatedIndex = activatedIndex;

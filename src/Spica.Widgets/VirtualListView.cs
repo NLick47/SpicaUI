@@ -74,7 +74,7 @@ public static class VirtualListViewWidgets
         public void VirtualList(VirtualListView view, Rect area) => ui.VirtualListCore(view, area, view.InteractionId);
 
         public void VirtualList(string id, VirtualListView view, Rect area)
-            => ui.VirtualListCore(view, area, WidgetId.Hash(id));
+            => ui.VirtualListCore(view, area, ui.Context.ScopedHash(id));
 
         internal void VirtualListCore(VirtualListView view, Rect area, int baseId)
         {
@@ -179,16 +179,16 @@ public static class VirtualListViewWidgets
                         Interaction.DrawFocusRing(ctx, ref ui,
                             new Rect(row.X + 2f, row.Y + 2f, row.W - 4f, row.H - 4f), 6f);
 
-                    if (st.Clicked)
-                    {
-                        view.SelectedIndex = i;
-                        view.OnRowClicked?.Invoke(i);
-                        if (!selected) view.OnSelectionChanged?.Invoke(i);
-                    }
-                    else if (st.DoubleClicked || st.Activated)
+                    if (st.DoubleClicked || st.Activated)
                     {
                         view.SelectedIndex = i;
                         view.OnRowActivated?.Invoke(i);
+                        if (!selected) view.OnSelectionChanged?.Invoke(i);
+                    }
+                    else if (st.Clicked)
+                    {
+                        view.SelectedIndex = i;
+                        view.OnRowClicked?.Invoke(i);
                         if (!selected) view.OnSelectionChanged?.Invoke(i);
                     }
                 }

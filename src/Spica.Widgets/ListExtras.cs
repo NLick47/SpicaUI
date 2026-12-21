@@ -16,20 +16,22 @@ public static class ListExtras
             ref readonly var skin = ref ctx.Styles.List();
             float w = ctx.LayoutDepth > 0 ? ctx.LayoutStack[ctx.LayoutDepth - 1].Content.W : 240f;
             Rect outer = ctx.Allocate(w, height);
-            int listId = WidgetId.Hash(id);
+            int listId = ctx.ScopedHash(id);
 
             ui.Box(outer, skin.Body.Normal);
 
             float itemH = m.ControlHeight * 0.85f;
             int result = selected;
+            bool ownsDrag = ctx.DragId != 0 && ctx.DragIndex >= 0
+                && ctx.DragId == Interaction.Mix(listId, ctx.DragIndex);
 
-            if (ctx.Dragging && ctx.DragIndex >= 0 && ctx.DragIndex < items.Length)
+            if (ownsDrag && ctx.Dragging && ctx.DragIndex < items.Length)
             {
                 float dist = (ctx.DragY - ctx.DragStartY) / itemH;
                 ctx.DragTarget = Math.Clamp(ctx.DragIndex + (int)MathF.Round(dist), 0, items.Length - 1);
             }
 
-            if (ctx.DragId != 0 && !ctx.Input.LeftDown)
+            if (ownsDrag && !ctx.Input.LeftDown)
             {
                 if (ctx.Dragging && ctx.DragTarget >= 0 && ctx.DragTarget != ctx.DragIndex
                     && ctx.DragIndex < items.Length && ctx.DragTarget < items.Length)
@@ -50,7 +52,7 @@ public static class ListExtras
             for (int i = 0; i < visible; i++)
             {
                 var row = new Rect(outer.X + 2f, outer.Y + 2f + itemH * i, outer.W - 4f, itemH);
-                int rid = listId ^ (i * 15485863);
+                int rid = Interaction.Mix(listId, i);
                 var st = Interaction.Update(ctx, rid, row, focusable: false);
                 if (st.Clicked) result = i;
 
@@ -66,7 +68,7 @@ public static class ListExtras
                 if (ctx.DragId == rid && MathF.Abs(ctx.DragY - ctx.DragStartY) > m.DragThreshold)
                     ctx.Dragging = true;
 
-                bool skip = ctx.Dragging && i == ctx.DragIndex;
+                bool skip = ownsDrag && ctx.Dragging && i == ctx.DragIndex;
                 if (i == result && !skip)
                     ui.Box(row, new BoxStyle
                     {
@@ -77,7 +79,7 @@ public static class ListExtras
                     ui.Box(row, skin.Row.Hover);
 
                 if (skip) continue;
-                if (ctx.Dragging && i == ctx.DragTarget)
+                if (ownsDrag && ctx.Dragging && i == ctx.DragTarget)
                     ui.Fill(new Rect(row.X, row.Y, row.W, 2f), skin.Marker.Selected);
 
                 ui.Text(items[i], new Rect(row.X + 16f, row.Y, row.W - 20f, row.H),
