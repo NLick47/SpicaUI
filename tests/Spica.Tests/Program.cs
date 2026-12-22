@@ -35,6 +35,7 @@ internal static partial class Program
         ("input/scripting", InputScripting),
         ("interaction/anim", InteractionAnimation),
         ("theme/composition", ThemeComposition),
+        ("theme/catalog", ThemeCatalogChecks),
         ("theme/variants", VariantStyleChecks),
         ("text/layer", TextLayerChecks),
         ("keyboard/activation", KeyboardActivation),

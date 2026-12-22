@@ -47,7 +47,7 @@ internal sealed partial class GalleryView
     private ColorScheme? _schemeOverride;
     private int _accent;
     private int _motion;
-    private Theme _dark, _light;
+    private readonly ThemeCatalog _catalog;
 
     private bool _modalOpen;
 
@@ -93,15 +93,23 @@ internal sealed partial class GalleryView
         _modalOpen = Environment.GetEnvironmentVariable("SPICA_DEMO_MODAL") is not null;
         _accent = ParseIndex("SPICA_DEMO_ACCENT", GalleryTheme.AccentCount);
         _motion = ParseIndex("SPICA_DEMO_MOTION", GalleryTheme.MotionCount);
-        _dark = GalleryTheme.Create(ColorScheme.Dark, _accent, _motion);
-        _light = GalleryTheme.Create(ColorScheme.Light, _accent, _motion);
+        _catalog = new ThemeCatalog()
+            .Add(new ThemeInfo("gallery-dark", "Gallery Dark", ThemeAppearance.Dark),
+                () => GalleryTheme.Create(ColorScheme.Dark, _accent, _motion), isDefaultForAppearance: true)
+            .Add(new ThemeInfo("gallery-light", "Gallery Light", ThemeAppearance.Light),
+                () => GalleryTheme.Create(ColorScheme.Light, _accent, _motion), isDefaultForAppearance: true);
     }
 
     public ColorScheme? SchemeOverride => _schemeOverride;
 
-    public Theme DarkTheme => _dark;
+    public IThemeCatalog Catalog => _catalog;
 
-    public Theme LightTheme => _light;
+    public ThemeSelection Selection => _schemeOverride switch
+    {
+        ColorScheme.Dark => ThemeSelection.Of("gallery-dark"),
+        ColorScheme.Light => ThemeSelection.Of("gallery-light"),
+        _ => ThemeSelection.System,
+    };
 
     public void Update(in HostFrame frame)
     {
@@ -155,11 +163,7 @@ internal sealed partial class GalleryView
         ui.EndFrame();
     }
 
-    private void ApplyTheme()
-    {
-        _dark = GalleryTheme.Create(ColorScheme.Dark, _accent, _motion);
-        _light = GalleryTheme.Create(ColorScheme.Light, _accent, _motion);
-    }
+    private void ApplyTheme() => _catalog.Invalidate();
 
     private void SetPage(int index, double now)
     {

@@ -5,7 +5,10 @@ namespace Spica.Runtime;
 
 public sealed class Theme
 {
+    public string Id { get; init; } = "";
     public string Name { get; init; } = "Default";
+    public ThemeAppearance Appearance { get; init; } = ThemeAppearance.Dark;
+    public bool IsLight => Appearance == ThemeAppearance.Light;
     public Palette Palette { get; init; } = Palette.Dark;
     public Metrics Metrics { get; init; } = Metrics.Default;
     public Motion Motion { get; init; } = Motion.Default;
@@ -16,7 +19,9 @@ public sealed class Theme
 
     public Theme WithBreakpoints(Breakpoints breakpoints) => new()
     {
+        Id = Id,
         Name = Name,
+        Appearance = Appearance,
         Palette = Palette,
         Metrics = Metrics,
         Motion = Motion,
@@ -77,6 +82,7 @@ public sealed class Theme
     public static Theme From(Palette p, Metrics m, Motion mo, string name) => new()
     {
         Name = name,
+        Appearance = ColorTone.IsLight(p.Background) ? ThemeAppearance.Light : ThemeAppearance.Dark,
         Palette = p,
         Metrics = m,
         Motion = mo,
@@ -85,6 +91,7 @@ public sealed class Theme
     public static Theme From(Palette p, Metrics m, Motion mo, string name, ThemeTokens tokens) => new()
     {
         Name = name,
+        Appearance = ColorTone.IsLight(p.Background) ? ThemeAppearance.Light : ThemeAppearance.Dark,
         Palette = p,
         Metrics = m,
         Motion = mo,
@@ -95,6 +102,7 @@ public sealed class Theme
         TypeScale typeScale) => new()
     {
         Name = name,
+        Appearance = ColorTone.IsLight(p.Background) ? ThemeAppearance.Light : ThemeAppearance.Dark,
         Palette = p,
         Metrics = m,
         Motion = mo,
@@ -104,9 +112,11 @@ public sealed class Theme
 
     public Theme With(Palette? p = null, Metrics? m = null, Motion? mo = null, string? name = null,
         ThemeTokens? tokens = null, TypeScale? typeScale = null, Breakpoints? breakpoints = null,
-        Func<Theme, ThemeStyles>? styles = null) => new()
+        Func<Theme, ThemeStyles>? styles = null, string? id = null, ThemeAppearance? appearance = null) => new()
     {
+        Id = id ?? Id,
         Name = name ?? Name,
+        Appearance = appearance ?? Appearance,
         Palette = p ?? Palette,
         Metrics = m ?? Metrics,
         Motion = mo ?? Motion,
@@ -117,11 +127,16 @@ public sealed class Theme
         StyleFactory = styles ?? StyleFactory,
     };
 
+    public Theme WithIdentity(string id, string name, ThemeAppearance appearance)
+        => With(id: id, name: name, appearance: appearance);
+
     public Theme WithStyles(Func<Theme, ThemeStyles> factory) => With(styles: factory);
 
     public Theme WithScale(float scale) => new()
     {
+        Id = Id,
         Name = Name,
+        Appearance = Appearance,
         Palette = Palette,
         Metrics = Metrics.Scaled(scale),
         Motion = Motion,
@@ -130,10 +145,10 @@ public sealed class Theme
         StyleFactory = StyleFactory,
     };
 
-    public static readonly Theme Default = new() { Name = "Default", Palette = Palette.Dark };
-    public static readonly Theme Dark = new() { Name = "Dark", Palette = Palette.Dark };
-    public static readonly Theme Light = new() { Name = "Light", Palette = Palette.Light };
-    public static readonly Theme Midnight = new() { Name = "Midnight", Palette = Palette.Midnight };
-    public static readonly Theme Compact = new() { Name = "Compact", Palette = Palette.Dark, Metrics = Metrics.Compact };
-    public static readonly Theme Relaxed = new() { Name = "Relaxed", Palette = Palette.Light, Metrics = Metrics.Comfortable, Motion = Motion.Relaxed };
+    public static readonly Theme Default = new() { Id = "default", Name = "Default", Palette = Palette.Dark };
+    public static readonly Theme Dark = new() { Id = "dark", Name = "Dark", Appearance = ThemeAppearance.Dark, Palette = Palette.Dark };
+    public static readonly Theme Light = new() { Id = "light", Name = "Light", Appearance = ThemeAppearance.Light, Palette = Palette.Light };
+    public static readonly Theme Midnight = new() { Id = "midnight", Name = "Midnight", Appearance = ThemeAppearance.Dark, Palette = Palette.Midnight };
+    public static readonly Theme Compact = new() { Id = "compact", Name = "Compact", Palette = Palette.Dark, Metrics = Metrics.Compact };
+    public static readonly Theme Relaxed = new() { Id = "relaxed", Name = "Relaxed", Appearance = ThemeAppearance.Light, Palette = Palette.Light, Metrics = Metrics.Comfortable, Motion = Motion.Relaxed };
 }

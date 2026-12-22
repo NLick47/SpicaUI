@@ -16,6 +16,8 @@ C Spica.Abstractions.Rect(System.Single, System.Single, System.Single, System.Si
 C Spica.Abstractions.ResponsiveValue<T>(T, T, T)
 C Spica.Abstractions.TableLayout(in Spica.Abstractions.Rect, System.ReadOnlySpan<Spica.Abstractions.ColumnSpec>, System.Single)
 C Spica.Abstractions.TextureHandle(System.IntPtr)
+C Spica.Abstractions.ThemeInfo(System.String, System.String, Spica.Abstractions.ThemeAppearance, System.String)
+C Spica.Abstractions.ThemeSelection(System.String)
 C Spica.Abstractions.TypeScale(System.Single, System.Single[])
 C Spica.Hosting.FontRecipeContext(System.Single, System.Int32, System.String, System.String, System.String, System.String, Spica.Render.Atlas)
 C Spica.Hosting.FontSession(Spica.Text.FontBaker, Spica.Text.FontBakery, Spica.Text.FontBakery, Spica.Abstractions.FontSet)
@@ -72,6 +74,8 @@ C Spica.Runtime.TextLayoutCache()
 C Spica.Runtime.TextSelectionState()
 C Spica.Runtime.TextShapeRequest(System.Single, System.Single, System.Boolean)
 C Spica.Runtime.Theme()
+C Spica.Runtime.ThemeCatalog()
+C Spica.Runtime.ThemeController(Spica.Runtime.Theme, System.Double)
 C Spica.Runtime.ThemeScope(Spica.Runtime.UiContext, Spica.Runtime.Theme)
 C Spica.Runtime.ToastQueue()
 C Spica.Runtime.TransitionResult(System.Single, System.Boolean, System.Boolean, System.Boolean)
@@ -286,6 +290,9 @@ F Spica.Abstractions.TableAlign.value__ : System.Int32
 F Spica.Abstractions.TextStyle.Default : Spica.Abstractions.TextStyle
 F Spica.Abstractions.TextureHandle.Null : Spica.Abstractions.TextureHandle
 F Spica.Abstractions.TextureHandle.Value : System.IntPtr
+F Spica.Abstractions.ThemeAppearance.Dark : Spica.Abstractions.ThemeAppearance
+F Spica.Abstractions.ThemeAppearance.Light : Spica.Abstractions.ThemeAppearance
+F Spica.Abstractions.ThemeAppearance.value__ : System.Int32
 F Spica.Abstractions.TypeScale.Default : Spica.Abstractions.TypeScale
 F Spica.Abstractions.Variant.Id : System.Int32
 F Spica.Abstractions.Vertex.A : System.Single
@@ -842,6 +849,12 @@ F Spica.Widgets.VirtualRowInfo.PressT : System.Single
 F Spica.Widgets.VirtualRowInfo.Rect : Spica.Abstractions.Rect
 F Spica.Widgets.VirtualRowInfo.RowId : System.Int32
 F Spica.Widgets.VirtualRowInfo.Selected : System.Boolean
+M Spica.Abstractions.AccentTokens.Equals(Spica.Abstractions.AccentTokens) -> System.Boolean
+M Spica.Abstractions.AccentTokens.Equals(System.Object) -> System.Boolean
+M Spica.Abstractions.AccentTokens.GetHashCode() -> System.Int32
+M Spica.Abstractions.AccentTokens.ToString() -> System.String
+M Spica.Abstractions.AccentTokens.op_Equality(Spica.Abstractions.AccentTokens, Spica.Abstractions.AccentTokens) -> System.Boolean
+M Spica.Abstractions.AccentTokens.op_Inequality(Spica.Abstractions.AccentTokens, Spica.Abstractions.AccentTokens) -> System.Boolean
 M Spica.Abstractions.AmbientTokens.Equals(Spica.Abstractions.AmbientTokens) -> System.Boolean
 M Spica.Abstractions.AmbientTokens.Equals(System.Object) -> System.Boolean
 M Spica.Abstractions.AmbientTokens.GetHashCode() -> System.Int32
@@ -935,12 +948,24 @@ M Spica.Abstractions.ColumnSpec.GetHashCode() -> System.Int32
 M Spica.Abstractions.ColumnSpec.ToString() -> System.String
 M Spica.Abstractions.ColumnSpec.op_Equality(Spica.Abstractions.ColumnSpec, Spica.Abstractions.ColumnSpec) -> System.Boolean
 M Spica.Abstractions.ColumnSpec.op_Inequality(Spica.Abstractions.ColumnSpec, Spica.Abstractions.ColumnSpec) -> System.Boolean
+M Spica.Abstractions.EffectTokens.Equals(Spica.Abstractions.EffectTokens) -> System.Boolean
+M Spica.Abstractions.EffectTokens.Equals(System.Object) -> System.Boolean
+M Spica.Abstractions.EffectTokens.GetHashCode() -> System.Int32
+M Spica.Abstractions.EffectTokens.ToString() -> System.String
+M Spica.Abstractions.EffectTokens.op_Equality(Spica.Abstractions.EffectTokens, Spica.Abstractions.EffectTokens) -> System.Boolean
+M Spica.Abstractions.EffectTokens.op_Inequality(Spica.Abstractions.EffectTokens, Spica.Abstractions.EffectTokens) -> System.Boolean
 M Spica.Abstractions.FieldStyle.Equals(Spica.Abstractions.FieldStyle) -> System.Boolean
 M Spica.Abstractions.FieldStyle.Equals(System.Object) -> System.Boolean
 M Spica.Abstractions.FieldStyle.GetHashCode() -> System.Int32
 M Spica.Abstractions.FieldStyle.ToString() -> System.String
 M Spica.Abstractions.FieldStyle.op_Equality(Spica.Abstractions.FieldStyle, Spica.Abstractions.FieldStyle) -> System.Boolean
 M Spica.Abstractions.FieldStyle.op_Inequality(Spica.Abstractions.FieldStyle, Spica.Abstractions.FieldStyle) -> System.Boolean
+M Spica.Abstractions.FieldTokens.Equals(Spica.Abstractions.FieldTokens) -> System.Boolean
+M Spica.Abstractions.FieldTokens.Equals(System.Object) -> System.Boolean
+M Spica.Abstractions.FieldTokens.GetHashCode() -> System.Int32
+M Spica.Abstractions.FieldTokens.ToString() -> System.String
+M Spica.Abstractions.FieldTokens.op_Equality(Spica.Abstractions.FieldTokens, Spica.Abstractions.FieldTokens) -> System.Boolean
+M Spica.Abstractions.FieldTokens.op_Inequality(Spica.Abstractions.FieldTokens, Spica.Abstractions.FieldTokens) -> System.Boolean
 M Spica.Abstractions.FontSet.Get(System.Int32) -> Spica.Abstractions.GlyphTable
 M Spica.Abstractions.FontSet.Nearest(System.Single, out System.Single) -> Spica.Abstractions.GlyphTable
 M Spica.Abstractions.FontSet.NearestExisting(System.Single, out System.Single) -> Spica.Abstractions.GlyphTable
@@ -1019,6 +1044,12 @@ M Spica.Abstractions.IconGeometry.Rasterize(Spica.Abstractions.IconId, System.In
 M Spica.Abstractions.IconSet.FallbackGlyph(Spica.Abstractions.IconId) -> System.String
 M Spica.Abstractions.IconSet.Set(Spica.Abstractions.IconId, Spica.Abstractions.AtlasRect) -> System.Void
 M Spica.Abstractions.IconSet.TryGet(Spica.Abstractions.IconId, out Spica.Abstractions.AtlasRect) -> System.Boolean
+M Spica.Abstractions.LineTokens.Equals(Spica.Abstractions.LineTokens) -> System.Boolean
+M Spica.Abstractions.LineTokens.Equals(System.Object) -> System.Boolean
+M Spica.Abstractions.LineTokens.GetHashCode() -> System.Int32
+M Spica.Abstractions.LineTokens.ToString() -> System.String
+M Spica.Abstractions.LineTokens.op_Equality(Spica.Abstractions.LineTokens, Spica.Abstractions.LineTokens) -> System.Boolean
+M Spica.Abstractions.LineTokens.op_Inequality(Spica.Abstractions.LineTokens, Spica.Abstractions.LineTokens) -> System.Boolean
 M Spica.Abstractions.ListStyle.Equals(Spica.Abstractions.ListStyle) -> System.Boolean
 M Spica.Abstractions.ListStyle.Equals(System.Object) -> System.Boolean
 M Spica.Abstractions.ListStyle.GetHashCode() -> System.Int32
@@ -1039,6 +1070,12 @@ M Spica.Abstractions.Look<T>.WithPressed(T) -> Spica.Abstractions.Look<T>
 M Spica.Abstractions.Look<T>.WithSelected(T) -> Spica.Abstractions.Look<T>
 M Spica.Abstractions.Look<T>.op_Equality(Spica.Abstractions.Look<T>, Spica.Abstractions.Look<T>) -> System.Boolean
 M Spica.Abstractions.Look<T>.op_Inequality(Spica.Abstractions.Look<T>, Spica.Abstractions.Look<T>) -> System.Boolean
+M Spica.Abstractions.MediaTokens.Equals(Spica.Abstractions.MediaTokens) -> System.Boolean
+M Spica.Abstractions.MediaTokens.Equals(System.Object) -> System.Boolean
+M Spica.Abstractions.MediaTokens.GetHashCode() -> System.Int32
+M Spica.Abstractions.MediaTokens.ToString() -> System.String
+M Spica.Abstractions.MediaTokens.op_Equality(Spica.Abstractions.MediaTokens, Spica.Abstractions.MediaTokens) -> System.Boolean
+M Spica.Abstractions.MediaTokens.op_Inequality(Spica.Abstractions.MediaTokens, Spica.Abstractions.MediaTokens) -> System.Boolean
 M Spica.Abstractions.MenuStyle.Equals(Spica.Abstractions.MenuStyle) -> System.Boolean
 M Spica.Abstractions.MenuStyle.Equals(System.Object) -> System.Boolean
 M Spica.Abstractions.MenuStyle.GetHashCode() -> System.Int32
@@ -1089,6 +1126,12 @@ M Spica.Abstractions.PlayerTokens.GetHashCode() -> System.Int32
 M Spica.Abstractions.PlayerTokens.ToString() -> System.String
 M Spica.Abstractions.PlayerTokens.op_Equality(Spica.Abstractions.PlayerTokens, Spica.Abstractions.PlayerTokens) -> System.Boolean
 M Spica.Abstractions.PlayerTokens.op_Inequality(Spica.Abstractions.PlayerTokens, Spica.Abstractions.PlayerTokens) -> System.Boolean
+M Spica.Abstractions.PopupTokens.Equals(Spica.Abstractions.PopupTokens) -> System.Boolean
+M Spica.Abstractions.PopupTokens.Equals(System.Object) -> System.Boolean
+M Spica.Abstractions.PopupTokens.GetHashCode() -> System.Int32
+M Spica.Abstractions.PopupTokens.ToString() -> System.String
+M Spica.Abstractions.PopupTokens.op_Equality(Spica.Abstractions.PopupTokens, Spica.Abstractions.PopupTokens) -> System.Boolean
+M Spica.Abstractions.PopupTokens.op_Inequality(Spica.Abstractions.PopupTokens, Spica.Abstractions.PopupTokens) -> System.Boolean
 M Spica.Abstractions.ProgressStyle.Equals(Spica.Abstractions.ProgressStyle) -> System.Boolean
 M Spica.Abstractions.ProgressStyle.Equals(System.Object) -> System.Boolean
 M Spica.Abstractions.ProgressStyle.GetHashCode() -> System.Int32
@@ -1168,6 +1211,12 @@ M Spica.Abstractions.SegmentedStyle.GetHashCode() -> System.Int32
 M Spica.Abstractions.SegmentedStyle.ToString() -> System.String
 M Spica.Abstractions.SegmentedStyle.op_Equality(Spica.Abstractions.SegmentedStyle, Spica.Abstractions.SegmentedStyle) -> System.Boolean
 M Spica.Abstractions.SegmentedStyle.op_Inequality(Spica.Abstractions.SegmentedStyle, Spica.Abstractions.SegmentedStyle) -> System.Boolean
+M Spica.Abstractions.SegmentedTokens.Equals(Spica.Abstractions.SegmentedTokens) -> System.Boolean
+M Spica.Abstractions.SegmentedTokens.Equals(System.Object) -> System.Boolean
+M Spica.Abstractions.SegmentedTokens.GetHashCode() -> System.Int32
+M Spica.Abstractions.SegmentedTokens.ToString() -> System.String
+M Spica.Abstractions.SegmentedTokens.op_Equality(Spica.Abstractions.SegmentedTokens, Spica.Abstractions.SegmentedTokens) -> System.Boolean
+M Spica.Abstractions.SegmentedTokens.op_Inequality(Spica.Abstractions.SegmentedTokens, Spica.Abstractions.SegmentedTokens) -> System.Boolean
 M Spica.Abstractions.SliderStyle.Equals(Spica.Abstractions.SliderStyle) -> System.Boolean
 M Spica.Abstractions.SliderStyle.Equals(System.Object) -> System.Boolean
 M Spica.Abstractions.SliderStyle.GetHashCode() -> System.Int32
@@ -1180,6 +1229,12 @@ M Spica.Abstractions.SongRowTokens.GetHashCode() -> System.Int32
 M Spica.Abstractions.SongRowTokens.ToString() -> System.String
 M Spica.Abstractions.SongRowTokens.op_Equality(Spica.Abstractions.SongRowTokens, Spica.Abstractions.SongRowTokens) -> System.Boolean
 M Spica.Abstractions.SongRowTokens.op_Inequality(Spica.Abstractions.SongRowTokens, Spica.Abstractions.SongRowTokens) -> System.Boolean
+M Spica.Abstractions.SurfaceTokens.Equals(Spica.Abstractions.SurfaceTokens) -> System.Boolean
+M Spica.Abstractions.SurfaceTokens.Equals(System.Object) -> System.Boolean
+M Spica.Abstractions.SurfaceTokens.GetHashCode() -> System.Int32
+M Spica.Abstractions.SurfaceTokens.ToString() -> System.String
+M Spica.Abstractions.SurfaceTokens.op_Equality(Spica.Abstractions.SurfaceTokens, Spica.Abstractions.SurfaceTokens) -> System.Boolean
+M Spica.Abstractions.SurfaceTokens.op_Inequality(Spica.Abstractions.SurfaceTokens, Spica.Abstractions.SurfaceTokens) -> System.Boolean
 M Spica.Abstractions.SwitchStyle.Equals(Spica.Abstractions.SwitchStyle) -> System.Boolean
 M Spica.Abstractions.SwitchStyle.Equals(System.Object) -> System.Boolean
 M Spica.Abstractions.SwitchStyle.GetHashCode() -> System.Int32
@@ -1229,6 +1284,28 @@ M Spica.Abstractions.TextStyle.GetHashCode() -> System.Int32
 M Spica.Abstractions.TextStyle.ToString() -> System.String
 M Spica.Abstractions.TextStyle.op_Equality(Spica.Abstractions.TextStyle, Spica.Abstractions.TextStyle) -> System.Boolean
 M Spica.Abstractions.TextStyle.op_Inequality(Spica.Abstractions.TextStyle, Spica.Abstractions.TextStyle) -> System.Boolean
+M Spica.Abstractions.TextTokens.Equals(Spica.Abstractions.TextTokens) -> System.Boolean
+M Spica.Abstractions.TextTokens.Equals(System.Object) -> System.Boolean
+M Spica.Abstractions.TextTokens.GetHashCode() -> System.Int32
+M Spica.Abstractions.TextTokens.ToString() -> System.String
+M Spica.Abstractions.TextTokens.op_Equality(Spica.Abstractions.TextTokens, Spica.Abstractions.TextTokens) -> System.Boolean
+M Spica.Abstractions.TextTokens.op_Inequality(Spica.Abstractions.TextTokens, Spica.Abstractions.TextTokens) -> System.Boolean
+M Spica.Abstractions.ThemeInfo.<Clone>$() -> Spica.Abstractions.ThemeInfo
+M Spica.Abstractions.ThemeInfo.Deconstruct(out System.String, out System.String, out Spica.Abstractions.ThemeAppearance, out System.String) -> System.Void
+M Spica.Abstractions.ThemeInfo.Equals(Spica.Abstractions.ThemeInfo) -> System.Boolean
+M Spica.Abstractions.ThemeInfo.Equals(System.Object) -> System.Boolean
+M Spica.Abstractions.ThemeInfo.GetHashCode() -> System.Int32
+M Spica.Abstractions.ThemeInfo.ToString() -> System.String
+M Spica.Abstractions.ThemeInfo.op_Equality(Spica.Abstractions.ThemeInfo, Spica.Abstractions.ThemeInfo) -> System.Boolean
+M Spica.Abstractions.ThemeInfo.op_Inequality(Spica.Abstractions.ThemeInfo, Spica.Abstractions.ThemeInfo) -> System.Boolean
+M Spica.Abstractions.ThemeSelection.Deconstruct(out System.String) -> System.Void
+M Spica.Abstractions.ThemeSelection.Equals(Spica.Abstractions.ThemeSelection) -> System.Boolean
+M Spica.Abstractions.ThemeSelection.Equals(System.Object) -> System.Boolean
+M Spica.Abstractions.ThemeSelection.GetHashCode() -> System.Int32
+M Spica.Abstractions.ThemeSelection.Of(System.String) -> Spica.Abstractions.ThemeSelection
+M Spica.Abstractions.ThemeSelection.ToString() -> System.String
+M Spica.Abstractions.ThemeSelection.op_Equality(Spica.Abstractions.ThemeSelection, Spica.Abstractions.ThemeSelection) -> System.Boolean
+M Spica.Abstractions.ThemeSelection.op_Inequality(Spica.Abstractions.ThemeSelection, Spica.Abstractions.ThemeSelection) -> System.Boolean
 M Spica.Abstractions.ThemeTokens.Equals(Spica.Abstractions.ThemeTokens) -> System.Boolean
 M Spica.Abstractions.ThemeTokens.Equals(System.Object) -> System.Boolean
 M Spica.Abstractions.ThemeTokens.From(in Spica.Abstractions.Palette) -> Spica.Abstractions.ThemeTokens
@@ -1512,6 +1589,10 @@ M Spica.Runtime.IStyleAtlas.Shadow(System.Single, System.Single, out System.Sing
 M Spica.Runtime.IStyleAtlas.ShadowSpread(System.Single) -> System.Single
 M Spica.Runtime.ITextShaper.Measure(System.ReadOnlySpan<System.Char>, in Spica.Runtime.TextShapeRequest) -> System.Single
 M Spica.Runtime.ITextShaper.Shape(System.ReadOnlySpan<System.Char>, in Spica.Runtime.TextShapeRequest, System.Span<Spica.Runtime.ShapedGlyph>) -> System.Int32
+M Spica.Runtime.IThemeCatalog.DefaultThemeId(Spica.Abstractions.ThemeAppearance) -> System.String
+M Spica.Runtime.IThemeCatalog.Find(System.String) -> Spica.Abstractions.ThemeInfo
+M Spica.Runtime.IThemeCatalog.Resolve(Spica.Abstractions.ThemeSelection, Spica.Runtime.ColorScheme) -> Spica.Runtime.Theme
+M Spica.Runtime.IThemeCatalog.Resolve(System.String) -> Spica.Runtime.Theme
 M Spica.Runtime.ITrayIcon.HideNotification() -> System.Void
 M Spica.Runtime.ITrayIcon.SetContextMenuRequested(System.Action<System.Int32,System.Int32>) -> System.Void
 M Spica.Runtime.ITrayIcon.SetIcon(Spica.Runtime.TrayIconImage) -> System.Void
@@ -1767,10 +1848,22 @@ M Spica.Runtime.Theme.From(Spica.Abstractions.Palette, Spica.Abstractions.Metric
 M Spica.Runtime.Theme.From(Spica.Abstractions.Palette, Spica.Abstractions.Metrics, Spica.Abstractions.Motion, System.String, Spica.Abstractions.ThemeTokens) -> Spica.Runtime.Theme
 M Spica.Runtime.Theme.From(Spica.Abstractions.Palette, Spica.Abstractions.Metrics, Spica.Abstractions.Motion, System.String, Spica.Abstractions.ThemeTokens, Spica.Abstractions.TypeScale) -> Spica.Runtime.Theme
 M Spica.Runtime.Theme.SnapScale(System.Single) -> System.Single
-M Spica.Runtime.Theme.With(System.Nullable<Spica.Abstractions.Palette>, System.Nullable<Spica.Abstractions.Metrics>, System.Nullable<Spica.Abstractions.Motion>, System.String, System.Nullable<Spica.Abstractions.ThemeTokens>, Spica.Abstractions.TypeScale, System.Nullable<Spica.Abstractions.Breakpoints>, System.Func<Spica.Runtime.Theme,Spica.Runtime.ThemeStyles>) -> Spica.Runtime.Theme
+M Spica.Runtime.Theme.With(System.Nullable<Spica.Abstractions.Palette>, System.Nullable<Spica.Abstractions.Metrics>, System.Nullable<Spica.Abstractions.Motion>, System.String, System.Nullable<Spica.Abstractions.ThemeTokens>, Spica.Abstractions.TypeScale, System.Nullable<Spica.Abstractions.Breakpoints>, System.Func<Spica.Runtime.Theme,Spica.Runtime.ThemeStyles>, System.String, System.Nullable<Spica.Abstractions.ThemeAppearance>) -> Spica.Runtime.Theme
 M Spica.Runtime.Theme.WithBreakpoints(Spica.Abstractions.Breakpoints) -> Spica.Runtime.Theme
+M Spica.Runtime.Theme.WithIdentity(System.String, System.String, Spica.Abstractions.ThemeAppearance) -> Spica.Runtime.Theme
 M Spica.Runtime.Theme.WithScale(System.Single) -> Spica.Runtime.Theme
 M Spica.Runtime.Theme.WithStyles(System.Func<Spica.Runtime.Theme,Spica.Runtime.ThemeStyles>) -> Spica.Runtime.Theme
+M Spica.Runtime.ThemeCatalog.Add(Spica.Abstractions.ThemeInfo, System.Func<Spica.Runtime.Theme>, System.Boolean) -> Spica.Runtime.ThemeCatalog
+M Spica.Runtime.ThemeCatalog.Add(Spica.Runtime.Theme, System.Boolean) -> Spica.Runtime.ThemeCatalog
+M Spica.Runtime.ThemeCatalog.DefaultThemeId(Spica.Abstractions.ThemeAppearance) -> System.String
+M Spica.Runtime.ThemeCatalog.Find(System.String) -> Spica.Abstractions.ThemeInfo
+M Spica.Runtime.ThemeCatalog.Invalidate() -> System.Void
+M Spica.Runtime.ThemeCatalog.Resolve(Spica.Abstractions.ThemeSelection, Spica.Runtime.ColorScheme) -> Spica.Runtime.Theme
+M Spica.Runtime.ThemeCatalog.Resolve(System.String) -> Spica.Runtime.Theme
+M Spica.Runtime.ThemeController.Evaluate(System.Double) -> Spica.Runtime.Theme
+M Spica.Runtime.ThemeController.SetTarget(Spica.Runtime.Theme, System.Double, System.Boolean) -> System.Boolean
+M Spica.Runtime.ThemeController.Snap(Spica.Runtime.Theme) -> System.Void
+M Spica.Runtime.ThemeMixer.Lerp(Spica.Runtime.Theme, Spica.Runtime.Theme, System.Single) -> Spica.Runtime.Theme
 M Spica.Runtime.ThemeScope.Dispose() -> System.Void
 M Spica.Runtime.ThemeStyles.Create(Spica.Runtime.Theme) -> Spica.Runtime.ThemeStyles
 M Spica.Runtime.ThemeStyles.GetButton(Spica.Abstractions.Variant) -> Spica.Abstractions.ButtonStyle
@@ -2250,6 +2343,21 @@ M Spica.Widgets.WidgetWidgets.Widget(ref Spica.Runtime.Ui, System.String, Spica.
 M Spica.Widgets.WidgetWidgets.WidgetFocusRing(ref Spica.Runtime.Ui, Spica.Abstractions.Rect, System.Single) -> System.Void
 M Spica.Widgets.WidgetWidgets.WidgetTooltip(ref Spica.Runtime.Ui, System.String, Spica.Runtime.TextHandler, Spica.Abstractions.Rect, System.Boolean) -> System.Void
 M Spica.Widgets.WidgetWidgets.WidgetTooltip(ref Spica.Runtime.Ui, System.String, System.ReadOnlySpan<System.Char>, Spica.Abstractions.Rect, System.Boolean) -> System.Void
+P Spica.Abstractions.AccentTokens.Alt : Spica.Abstractions.Color
+P Spica.Abstractions.AccentTokens.Cool : Spica.Abstractions.Color
+P Spica.Abstractions.AccentTokens.CoolFill : Spica.Abstractions.Color
+P Spica.Abstractions.AccentTokens.CoolRim : Spica.Abstractions.Color
+P Spica.Abstractions.AccentTokens.Gold : Spica.Abstractions.Color
+P Spica.Abstractions.AccentTokens.GoldFill : Spica.Abstractions.Color
+P Spica.Abstractions.AccentTokens.GoldRim : Spica.Abstractions.Color
+P Spica.Abstractions.AccentTokens.GradientTo : Spica.Abstractions.Color
+P Spica.Abstractions.AccentTokens.OnPrimary : Spica.Abstractions.Color
+P Spica.Abstractions.AccentTokens.Primary : Spica.Abstractions.Color
+P Spica.Abstractions.AccentTokens.Soft : Spica.Abstractions.Color
+P Spica.Abstractions.AccentTokens.SoftClear : Spica.Abstractions.Color
+P Spica.Abstractions.AccentTokens.SoftRim : Spica.Abstractions.Color
+P Spica.Abstractions.AccentTokens.SoftTo : Spica.Abstractions.Color
+P Spica.Abstractions.AccentTokens.Warm : Spica.Abstractions.Color
 P Spica.Abstractions.AmbientTokens.BackdropBottom : Spica.Abstractions.Color
 P Spica.Abstractions.AmbientTokens.BackdropTop : Spica.Abstractions.Color
 P Spica.Abstractions.AmbientTokens.GlowPrimary : Spica.Abstractions.Color
@@ -2300,11 +2408,34 @@ P Spica.Abstractions.ColorTone.Dark : Spica.Abstractions.MediaTone
 P Spica.Abstractions.ColorTone.Light : Spica.Abstractions.MediaTone
 P Spica.Abstractions.ColumnSpec.Flex : System.Single
 P Spica.Abstractions.ColumnSpec.Width : System.Single
+P Spica.Abstractions.EffectTokens.CardShadow : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.CardShadowHover : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.ChromeIcon : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.GlassRim : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.GlassTint : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.GlowPrimary : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.GlowSecondary : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.Like : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.Live : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.Overlay : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.PopoverGlassTint : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.Scrim : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.ScrimClear : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.ToastBorder : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.ToastFill : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.ToastText : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.WhiteRim : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.WhiteScrim : Spica.Abstractions.Color
+P Spica.Abstractions.EffectTokens.WhiteText : Spica.Abstractions.Color
 P Spica.Abstractions.FieldStyle.Box : Spica.Abstractions.Look<Spica.Abstractions.BoxStyle>
 P Spica.Abstractions.FieldStyle.Caret : Spica.Abstractions.Look<Spica.Abstractions.Color>
 P Spica.Abstractions.FieldStyle.Placeholder : Spica.Abstractions.Look<Spica.Abstractions.Color>
 P Spica.Abstractions.FieldStyle.Selection : Spica.Abstractions.Look<Spica.Abstractions.Color>
 P Spica.Abstractions.FieldStyle.Text : Spica.Abstractions.Look<Spica.Abstractions.TextStyle>
+P Spica.Abstractions.FieldTokens.Background : Spica.Abstractions.Color
+P Spica.Abstractions.FieldTokens.Border : Spica.Abstractions.Color
+P Spica.Abstractions.FieldTokens.KeycapBackground : Spica.Abstractions.Color
+P Spica.Abstractions.FieldTokens.KeycapBorder : Spica.Abstractions.Color
 P Spica.Abstractions.FontSet.Count : System.Int32
 P Spica.Abstractions.FontSet.CreatedTables : System.Int32
 P Spica.Abstractions.FontSet.MaxBakedSizes : System.Int32
@@ -2333,9 +2464,19 @@ P Spica.Abstractions.GlyphTable.KernPairCount : System.Int32
 P Spica.Abstractions.GridLayout.CellHeight : System.Single
 P Spica.Abstractions.GridLayout.CellWidth : System.Single
 P Spica.Abstractions.GridLayout.Columns : System.Int32
+P Spica.Abstractions.HeroTokens.ActionBackground : Spica.Abstractions.Color
+P Spica.Abstractions.HeroTokens.ActionHoverBackground : Spica.Abstractions.Color
+P Spica.Abstractions.HeroTokens.ActionText : Spica.Abstractions.Color
 P Spica.Abstractions.HeroTokens.Background : Spica.Abstractions.Color
+P Spica.Abstractions.HeroTokens.ControlBorder : Spica.Abstractions.Color
+P Spica.Abstractions.HeroTokens.ControlFill : Spica.Abstractions.Color
+P Spica.Abstractions.HeroTokens.ControlFillHover : Spica.Abstractions.Color
 P Spica.Abstractions.HeroTokens.GradientFrom : Spica.Abstractions.Color
 P Spica.Abstractions.HeroTokens.GradientTo : Spica.Abstractions.Color
+P Spica.Abstractions.HeroTokens.PillHoverAlpha : System.Single
+P Spica.Abstractions.HeroTokens.RowActionBorder : Spica.Abstractions.Color
+P Spica.Abstractions.HeroTokens.RowActive : Spica.Abstractions.Color
+P Spica.Abstractions.HeroTokens.RowHover : Spica.Abstractions.Color
 P Spica.Abstractions.HeroTokens.Scrim : Spica.Abstractions.Color
 P Spica.Abstractions.HeroTokens.Shadow : Spica.Abstractions.Color
 P Spica.Abstractions.HeroTokens.SubtitleText : Spica.Abstractions.Color
@@ -2345,6 +2486,15 @@ P Spica.Abstractions.IRenderBackend.LastError : System.String
 P Spica.Abstractions.IRenderBackend.Name : System.String
 P Spica.Abstractions.IRenderBackend.SupportsShaderBlur : System.Boolean
 P Spica.Abstractions.IRenderBackend.SupportsStencil : System.Boolean
+P Spica.Abstractions.LineTokens.Border : Spica.Abstractions.Color
+P Spica.Abstractions.LineTokens.BorderStrong : Spica.Abstractions.Color
+P Spica.Abstractions.LineTokens.Hairline : Spica.Abstractions.Color
+P Spica.Abstractions.LineTokens.HairlineStrong : Spica.Abstractions.Color
+P Spica.Abstractions.LineTokens.Shadow : Spica.Abstractions.Color
+P Spica.Abstractions.LineTokens.ShadowHover : Spica.Abstractions.Color
+P Spica.Abstractions.LineTokens.ShadowStrong : Spica.Abstractions.Color
+P Spica.Abstractions.LineTokens.Tick : Spica.Abstractions.Color
+P Spica.Abstractions.LineTokens.Track : Spica.Abstractions.Color
 P Spica.Abstractions.ListStyle.Body : Spica.Abstractions.Look<Spica.Abstractions.BoxStyle>
 P Spica.Abstractions.ListStyle.Label : Spica.Abstractions.Look<Spica.Abstractions.TextStyle>
 P Spica.Abstractions.ListStyle.Marker : Spica.Abstractions.Look<Spica.Abstractions.Color>
@@ -2355,6 +2505,55 @@ P Spica.Abstractions.Look<T>.Hover : T
 P Spica.Abstractions.Look<T>.Normal : T
 P Spica.Abstractions.Look<T>.Pressed : T
 P Spica.Abstractions.Look<T>.Selected : T
+P Spica.Abstractions.MediaTokens.ControlInkDark : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.ControlInkLight : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.CoverBorder : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.CoverHoverBorder : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.CoverShadow : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.CoverShadowHover : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.DetailGlowPrimaryAlpha : System.Single
+P Spica.Abstractions.MediaTokens.DetailGlowPrimaryMix : System.Single
+P Spica.Abstractions.MediaTokens.DetailGlowPrimaryTarget : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.DetailGlowSecondaryAlpha : System.Single
+P Spica.Abstractions.MediaTokens.DetailGlowSecondaryMix : System.Single
+P Spica.Abstractions.MediaTokens.DetailGlowSecondaryTarget : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.DetailHalo : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.DetailInk : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.DetailInkDim : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.DetailInkFaint : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.DetailPrimaryMix : System.Single
+P Spica.Abstractions.MediaTokens.DetailPrimaryTarget : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.DetailSecondaryMix : System.Single
+P Spica.Abstractions.MediaTokens.DetailSecondaryTarget : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.DetailSecondaryTargetMix : System.Single
+P Spica.Abstractions.MediaTokens.HaloCoverBorder : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.PlaceholderHighlightMix : System.Single
+P Spica.Abstractions.MediaTokens.PlaceholderShadeMix : System.Single
+P Spica.Abstractions.MediaTokens.PlaceholderTarget : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.SurfaceBorder : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.SurfaceShadow : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.VinylBaseAlpha : System.Single
+P Spica.Abstractions.MediaTokens.VinylBaseMix : System.Single
+P Spica.Abstractions.MediaTokens.VinylBaseTarget : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.VinylControlMax : System.Single
+P Spica.Abstractions.MediaTokens.VinylControlMin : System.Single
+P Spica.Abstractions.MediaTokens.VinylEdgeBlend : System.Single
+P Spica.Abstractions.MediaTokens.VinylGroove : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.VinylHaloRadiusFactor : System.Single
+P Spica.Abstractions.MediaTokens.VinylSheenPrimary : System.Single
+P Spica.Abstractions.MediaTokens.VinylSheenSecondary : System.Single
+P Spica.Abstractions.MediaTokens.WashGlowAlpha : System.Single
+P Spica.Abstractions.MediaTokens.WashGlowMix : System.Single
+P Spica.Abstractions.MediaTokens.WashGlowSideAlpha : System.Single
+P Spica.Abstractions.MediaTokens.WashGlowSideMix : System.Single
+P Spica.Abstractions.MediaTokens.WashGlowSideTarget : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.WashGlowTarget : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.WashPrimarySourceMix : System.Single
+P Spica.Abstractions.MediaTokens.WashPrimaryTarget : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.WashPrimaryTargetMix : System.Single
+P Spica.Abstractions.MediaTokens.WashSecondarySourceMix : System.Single
+P Spica.Abstractions.MediaTokens.WashSecondaryTarget : Spica.Abstractions.Color
+P Spica.Abstractions.MediaTokens.WashSecondaryTargetMix : System.Single
 P Spica.Abstractions.MenuStyle.Body : Spica.Abstractions.Look<Spica.Abstractions.BoxStyle>
 P Spica.Abstractions.MenuStyle.Check : Spica.Abstractions.Look<Spica.Abstractions.Color>
 P Spica.Abstractions.MenuStyle.Divider : Spica.Abstractions.Look<Spica.Abstractions.Color>
@@ -2449,6 +2648,9 @@ P Spica.Abstractions.PlayerTokens.SecondaryText : Spica.Abstractions.Color
 P Spica.Abstractions.PlayerTokens.Thumb : Spica.Abstractions.Color
 P Spica.Abstractions.PlayerTokens.Track : Spica.Abstractions.Color
 P Spica.Abstractions.PlayerTokens.TrackFill : Spica.Abstractions.Color
+P Spica.Abstractions.PopupTokens.Background : Spica.Abstractions.Color
+P Spica.Abstractions.PopupTokens.Border : Spica.Abstractions.Color
+P Spica.Abstractions.PopupTokens.HoverBackground : Spica.Abstractions.Color
 P Spica.Abstractions.ProgressStyle.Fill : Spica.Abstractions.Look<Spica.Abstractions.Color>
 P Spica.Abstractions.ProgressStyle.Track : Spica.Abstractions.Look<Spica.Abstractions.BoxStyle>
 P Spica.Abstractions.RadioStyle.Border : Spica.Abstractions.Look<Spica.Abstractions.Color>
@@ -2475,6 +2677,15 @@ P Spica.Abstractions.SegmentedStyle.Label : Spica.Abstractions.Look<Spica.Abstra
 P Spica.Abstractions.SegmentedStyle.Shadow : Spica.Abstractions.Color
 P Spica.Abstractions.SegmentedStyle.Thumb : Spica.Abstractions.Look<Spica.Abstractions.BoxStyle>
 P Spica.Abstractions.SegmentedStyle.Track : Spica.Abstractions.Look<Spica.Abstractions.BoxStyle>
+P Spica.Abstractions.SegmentedTokens.HoverFill : Spica.Abstractions.Color
+P Spica.Abstractions.SegmentedTokens.SelectedText : Spica.Abstractions.Color
+P Spica.Abstractions.SegmentedTokens.Shadow : Spica.Abstractions.Color
+P Spica.Abstractions.SegmentedTokens.ThumbBorder : Spica.Abstractions.Color
+P Spica.Abstractions.SegmentedTokens.ThumbBottom : Spica.Abstractions.Color
+P Spica.Abstractions.SegmentedTokens.ThumbTop : Spica.Abstractions.Color
+P Spica.Abstractions.SegmentedTokens.TrackBorder : Spica.Abstractions.Color
+P Spica.Abstractions.SegmentedTokens.TrackBottom : Spica.Abstractions.Color
+P Spica.Abstractions.SegmentedTokens.TrackTop : Spica.Abstractions.Color
 P Spica.Abstractions.SliderStyle.Fill : Spica.Abstractions.Look<Spica.Abstractions.Color>
 P Spica.Abstractions.SliderStyle.Halo : Spica.Abstractions.Look<Spica.Abstractions.Color>
 P Spica.Abstractions.SliderStyle.Thumb : Spica.Abstractions.Look<Spica.Abstractions.Color>
@@ -2486,6 +2697,12 @@ P Spica.Abstractions.SongRowTokens.HoverBackground : Spica.Abstractions.Color
 P Spica.Abstractions.SongRowTokens.PrimaryText : Spica.Abstractions.Color
 P Spica.Abstractions.SongRowTokens.SecondaryText : Spica.Abstractions.Color
 P Spica.Abstractions.SongRowTokens.SelectedBackground : Spica.Abstractions.Color
+P Spica.Abstractions.SurfaceTokens.Active : Spica.Abstractions.Color
+P Spica.Abstractions.SurfaceTokens.Alt : Spica.Abstractions.Color
+P Spica.Abstractions.SurfaceTokens.Base : Spica.Abstractions.Color
+P Spica.Abstractions.SurfaceTokens.Canvas : Spica.Abstractions.Color
+P Spica.Abstractions.SurfaceTokens.CanvasBottom : Spica.Abstractions.Color
+P Spica.Abstractions.SurfaceTokens.Panel : Spica.Abstractions.Color
 P Spica.Abstractions.SwitchStyle.Knob : Spica.Abstractions.Look<Spica.Abstractions.Color>
 P Spica.Abstractions.SwitchStyle.KnobShadow : Spica.Abstractions.Look<Spica.Abstractions.Color>
 P Spica.Abstractions.SwitchStyle.Track : Spica.Abstractions.Look<Spica.Abstractions.BoxStyle>
@@ -2536,7 +2753,19 @@ P Spica.Abstractions.TextStyle.ShadowOffsetY : System.Single
 P Spica.Abstractions.TextStyle.Strike : System.Boolean
 P Spica.Abstractions.TextStyle.Underline : System.Boolean
 P Spica.Abstractions.TextStyle.Zoom : System.Single
+P Spica.Abstractions.TextTokens.Muted : Spica.Abstractions.Color
+P Spica.Abstractions.TextTokens.Primary : Spica.Abstractions.Color
+P Spica.Abstractions.TextTokens.Secondary : Spica.Abstractions.Color
 P Spica.Abstractions.TextureHandle.IsNull : System.Boolean
+P Spica.Abstractions.ThemeInfo.Appearance : Spica.Abstractions.ThemeAppearance
+P Spica.Abstractions.ThemeInfo.Description : System.String
+P Spica.Abstractions.ThemeInfo.Id : System.String
+P Spica.Abstractions.ThemeInfo.Name : System.String
+P Spica.Abstractions.ThemeSelection.FollowsSystem : System.Boolean
+P Spica.Abstractions.ThemeSelection.NormalizedId : System.String
+P Spica.Abstractions.ThemeSelection.System : Spica.Abstractions.ThemeSelection
+P Spica.Abstractions.ThemeSelection.ThemeId : System.String
+P Spica.Abstractions.ThemeTokens.Accent : Spica.Abstractions.AccentTokens
 P Spica.Abstractions.ThemeTokens.Ambient : Spica.Abstractions.AmbientTokens
 P Spica.Abstractions.ThemeTokens.Body : Spica.Abstractions.TextStyle
 P Spica.Abstractions.ThemeTokens.BodyStrong : Spica.Abstractions.TextStyle
@@ -2545,14 +2774,22 @@ P Spica.Abstractions.ThemeTokens.Card : Spica.Abstractions.CardTokens
 P Spica.Abstractions.ThemeTokens.Chip : Spica.Abstractions.ChipTokens
 P Spica.Abstractions.ThemeTokens.Display : Spica.Abstractions.TextStyle
 P Spica.Abstractions.ThemeTokens.Divider : Spica.Abstractions.Color
+P Spica.Abstractions.ThemeTokens.Effect : Spica.Abstractions.EffectTokens
+P Spica.Abstractions.ThemeTokens.Field : Spica.Abstractions.FieldTokens
 P Spica.Abstractions.ThemeTokens.HeaderBackground : Spica.Abstractions.Color
 P Spica.Abstractions.ThemeTokens.Hero : Spica.Abstractions.HeroTokens
 P Spica.Abstractions.ThemeTokens.IsDefault : System.Boolean
+P Spica.Abstractions.ThemeTokens.Line : Spica.Abstractions.LineTokens
+P Spica.Abstractions.ThemeTokens.Media : Spica.Abstractions.MediaTokens
 P Spica.Abstractions.ThemeTokens.Nav : Spica.Abstractions.NavTokens
 P Spica.Abstractions.ThemeTokens.Player : Spica.Abstractions.PlayerTokens
+P Spica.Abstractions.ThemeTokens.Popup : Spica.Abstractions.PopupTokens
+P Spica.Abstractions.ThemeTokens.Segmented : Spica.Abstractions.SegmentedTokens
 P Spica.Abstractions.ThemeTokens.SidebarBackground : Spica.Abstractions.Color
 P Spica.Abstractions.ThemeTokens.SongRow : Spica.Abstractions.SongRowTokens
+P Spica.Abstractions.ThemeTokens.Surface : Spica.Abstractions.SurfaceTokens
 P Spica.Abstractions.ThemeTokens.Table : Spica.Abstractions.TableTokens
+P Spica.Abstractions.ThemeTokens.Text : Spica.Abstractions.TextTokens
 P Spica.Abstractions.ThemeTokens.Title : Spica.Abstractions.TextStyle
 P Spica.Abstractions.ToastStyle.Accent : Spica.Abstractions.Look<Spica.Abstractions.Color>
 P Spica.Abstractions.ToastStyle.Body : Spica.Abstractions.Look<Spica.Abstractions.BoxStyle>
@@ -2603,6 +2840,7 @@ P Spica.Hosting.HostOptions.MinWindowHeight : System.Int32
 P Spica.Hosting.HostOptions.MinWindowWidth : System.Int32
 P Spica.Hosting.HostOptions.OverlayChrome : System.Boolean
 P Spica.Hosting.HostOptions.ShotSettleFrames : System.Int32
+P Spica.Hosting.HostOptions.ThemeTransitionSeconds : System.Double
 P Spica.Hosting.HostOptions.TransparentWindow : System.Boolean
 P Spica.Hosting.HostOptions.WindowCornerRadius : System.Single
 P Spica.Hosting.HostServices.Context : Spica.Runtime.UiContext
@@ -2615,14 +2853,13 @@ P Spica.Hosting.HostServices.Renderer : Spica.Render.GeometryRenderer
 P Spica.Hosting.HostServices.Window : Spica.Platform.IUiWindow
 P Spica.Hosting.IHostedApp.AnimationsEnabled : System.Boolean
 P Spica.Hosting.IHostedApp.ContentReady : System.Boolean
-P Spica.Hosting.IHostedApp.DarkTheme : Spica.Runtime.Theme
-P Spica.Hosting.IHostedApp.ForcedScheme : System.Nullable<Spica.Runtime.ColorScheme>
 P Spica.Hosting.IHostedApp.FrameRateLimit : System.Int32
 P Spica.Hosting.IHostedApp.GlyphCore : System.String
 P Spica.Hosting.IHostedApp.GlyphText : System.String
 P Spica.Hosting.IHostedApp.Height : System.Int32
-P Spica.Hosting.IHostedApp.LightTheme : Spica.Runtime.Theme
 P Spica.Hosting.IHostedApp.ShotReady : System.Boolean
+P Spica.Hosting.IHostedApp.ThemeSelection : Spica.Abstractions.ThemeSelection
+P Spica.Hosting.IHostedApp.Themes : Spica.Runtime.IThemeCatalog
 P Spica.Hosting.IHostedApp.Title : System.String
 P Spica.Hosting.IHostedApp.Width : System.Int32
 P Spica.Hosting.IInputSource.Finished : System.Boolean
@@ -2802,6 +3039,7 @@ P Spica.Runtime.FrameDiagnostics.Attribution : System.String
 P Spica.Runtime.FrameDiagnostics.GrowCounters : System.String
 P Spica.Runtime.ISystemAppearanceService.ColorScheme : Spica.Runtime.ColorScheme
 P Spica.Runtime.ISystemAppearanceService.ReduceMotion : System.Boolean
+P Spica.Runtime.IThemeCatalog.Themes : System.Collections.Generic.IReadOnlyList<Spica.Abstractions.ThemeInfo>
 P Spica.Runtime.ITrayIcon.Visible : System.Boolean
 P Spica.Runtime.IWindowChrome.Caps : Spica.Runtime.WindowChromeCapabilities
 P Spica.Runtime.IWindowChrome.IsMaximized : System.Boolean
@@ -2875,6 +3113,7 @@ P Spica.Runtime.TextShapeRequest.Bold : System.Boolean
 P Spica.Runtime.TextShapeRequest.LetterSpacing : System.Single
 P Spica.Runtime.TextShapeRequest.Scale : System.Single
 P Spica.Runtime.Theme.Accent : Spica.Abstractions.Color
+P Spica.Runtime.Theme.Appearance : Spica.Abstractions.ThemeAppearance
 P Spica.Runtime.Theme.Background : Spica.Abstractions.Color
 P Spica.Runtime.Theme.Border : Spica.Abstractions.Color
 P Spica.Runtime.Theme.BorderWidth : System.Single
@@ -2882,6 +3121,8 @@ P Spica.Runtime.Theme.BoxStyle : Spica.Abstractions.BoxStyle
 P Spica.Runtime.Theme.Breakpoints : Spica.Abstractions.Breakpoints
 P Spica.Runtime.Theme.Danger : Spica.Abstractions.Color
 P Spica.Runtime.Theme.FontSize : System.Single
+P Spica.Runtime.Theme.Id : System.String
+P Spica.Runtime.Theme.IsLight : System.Boolean
 P Spica.Runtime.Theme.Metrics : Spica.Abstractions.Metrics
 P Spica.Runtime.Theme.Motion : Spica.Abstractions.Motion
 P Spica.Runtime.Theme.Name : System.String
@@ -2904,6 +3145,11 @@ P Spica.Runtime.Theme.TextStyle : Spica.Abstractions.TextStyle
 P Spica.Runtime.Theme.Tokens : Spica.Abstractions.ThemeTokens
 P Spica.Runtime.Theme.TypeScale : Spica.Abstractions.TypeScale
 P Spica.Runtime.Theme.Warning : Spica.Abstractions.Color
+P Spica.Runtime.ThemeCatalog.Themes : System.Collections.Generic.IReadOnlyList<Spica.Abstractions.ThemeInfo>
+P Spica.Runtime.ThemeController.Shown : Spica.Runtime.Theme
+P Spica.Runtime.ThemeController.Target : Spica.Runtime.Theme
+P Spica.Runtime.ThemeController.TransitionSeconds : System.Double
+P Spica.Runtime.ThemeController.Transitioning : System.Boolean
 P Spica.Runtime.ThemeStyles.Button : Spica.Abstractions.ButtonStyle
 P Spica.Runtime.ThemeStyles.Card : Spica.Abstractions.CardStyle
 P Spica.Runtime.ThemeStyles.Checkbox : Spica.Abstractions.CheckboxStyle
@@ -3208,6 +3454,7 @@ P Spica.Widgets.VirtualListView.ShowScrollBar : System.Boolean
 P Spica.Widgets.VirtualListView.ViewportHeight : System.Single
 P Spica.Widgets.VirtualWindow.Overscan : System.Int32
 P Spica.Widgets.VirtualWindow.RowHeight : System.Int32
+T Spica.Abstractions.AccentTokens
 T Spica.Abstractions.AmbientTokens
 T Spica.Abstractions.AtlasRect
 T Spica.Abstractions.BackendCaps
@@ -3223,7 +3470,9 @@ T Spica.Abstractions.ChromeStyle
 T Spica.Abstractions.Color
 T Spica.Abstractions.ColorTone
 T Spica.Abstractions.ColumnSpec
+T Spica.Abstractions.EffectTokens
 T Spica.Abstractions.FieldStyle
+T Spica.Abstractions.FieldTokens
 T Spica.Abstractions.FontSet
 T Spica.Abstractions.GlassStyle
 T Spica.Abstractions.Glyph
@@ -3244,9 +3493,11 @@ T Spica.Abstractions.IconId
 T Spica.Abstractions.IconSet
 T Spica.Abstractions.IconShape
 T Spica.Abstractions.IconShapeKind
+T Spica.Abstractions.LineTokens
 T Spica.Abstractions.ListStyle
 T Spica.Abstractions.Look
 T Spica.Abstractions.Look<T>
+T Spica.Abstractions.MediaTokens
 T Spica.Abstractions.MediaTone
 T Spica.Abstractions.MenuStyle
 T Spica.Abstractions.Metrics
@@ -3257,6 +3508,7 @@ T Spica.Abstractions.NavTokens
 T Spica.Abstractions.NineSlice
 T Spica.Abstractions.Palette
 T Spica.Abstractions.PlayerTokens
+T Spica.Abstractions.PopupTokens
 T Spica.Abstractions.ProgressStyle
 T Spica.Abstractions.RadioStyle
 T Spica.Abstractions.Rect
@@ -3267,9 +3519,11 @@ T Spica.Abstractions.ScrollAxis
 T Spica.Abstractions.ScrollBarStyle
 T Spica.Abstractions.ScrollState
 T Spica.Abstractions.SegmentedStyle
+T Spica.Abstractions.SegmentedTokens
 T Spica.Abstractions.SizeClass
 T Spica.Abstractions.SliderStyle
 T Spica.Abstractions.SongRowTokens
+T Spica.Abstractions.SurfaceTokens
 T Spica.Abstractions.SwitchStyle
 T Spica.Abstractions.TableAlign
 T Spica.Abstractions.TableColumn
@@ -3279,7 +3533,11 @@ T Spica.Abstractions.TableStyle
 T Spica.Abstractions.TableTokens
 T Spica.Abstractions.TabsStyle
 T Spica.Abstractions.TextStyle
+T Spica.Abstractions.TextTokens
 T Spica.Abstractions.TextureHandle
+T Spica.Abstractions.ThemeAppearance
+T Spica.Abstractions.ThemeInfo
+T Spica.Abstractions.ThemeSelection
 T Spica.Abstractions.ThemeTokens
 T Spica.Abstractions.ToastStyle
 T Spica.Abstractions.TooltipStyle
@@ -3352,6 +3610,7 @@ T Spica.Runtime.IPlatformServices
 T Spica.Runtime.IStyleAtlas
 T Spica.Runtime.ISystemAppearanceService
 T Spica.Runtime.ITextShaper
+T Spica.Runtime.IThemeCatalog
 T Spica.Runtime.ITrayIcon
 T Spica.Runtime.ITrayStatusBar
 T Spica.Runtime.IWindowChrome
@@ -3414,6 +3673,9 @@ T Spica.Runtime.TextSelectionWidgets
 T Spica.Runtime.TextShapeRequest
 T Spica.Runtime.TextWidgets
 T Spica.Runtime.Theme
+T Spica.Runtime.ThemeCatalog
+T Spica.Runtime.ThemeController
+T Spica.Runtime.ThemeMixer
 T Spica.Runtime.ThemeScope
 T Spica.Runtime.ThemeStyles
 T Spica.Runtime.TitleBarStyle

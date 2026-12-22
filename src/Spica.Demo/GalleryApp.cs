@@ -30,12 +30,10 @@ internal sealed class GalleryApp : IHostedApp
 
     public string GlyphCore => SpicaGlyphs.Core;
 
-    public Theme DarkTheme => _view.DarkTheme;
-
-    public Theme LightTheme => _view.LightTheme;
+    public IThemeCatalog Themes => _view.Catalog;
 
     // 界面里可以切外观
-    public ColorScheme? ForcedScheme => _view.SchemeOverride;
+    public ThemeSelection ThemeSelection => _view.Selection;
 
     // 离屏关动画，截图才可复现
     public bool AnimationsEnabled =>

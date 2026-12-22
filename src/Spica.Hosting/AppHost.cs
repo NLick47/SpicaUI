@@ -35,12 +35,11 @@ public interface IHostedApp
     /// </summary>
     string GlyphCore => "";
 
-    Theme DarkTheme { get; }
+    /// <summary>应用主题目录（可包含任意数量的命名主题）。</summary>
+    IThemeCatalog Themes { get; }
 
-    Theme LightTheme { get; }
-
-    // 强制外观（截图用）；null 跟随系统。
-    ColorScheme? ForcedScheme => null;
+    /// <summary>当前选择的主题；默认跟随系统外观，由宿主解析为目标主题。</summary>
+    ThemeSelection ThemeSelection => ThemeSelection.System;
 
     // 应用层帧率上限（Hz）；0 表示不限制，跟随显示器刷新率。
     int FrameRateLimit => 0;
@@ -183,6 +182,9 @@ public sealed class HostOptions
 
     /// <summary>真实窗口允许缩到的最小逻辑高度；0 表示不设最小尺寸（框架默认）。</summary>
     public int MinWindowHeight { get; init; }
+
+    /// <summary>主题切换过渡时长（秒）；≤0 表示瞬时切换。</summary>
+    public double ThemeTransitionSeconds { get; init; } = 0.22;
 }
 
 // 一个走完整个生命周期的 UI 主机：建窗口 → 建渲染器 → 烘字体 → 主循环 → 释放。
@@ -320,7 +322,9 @@ public static class AppHost
 
         RebuildFonts(window.DpiScale);
 
-        ctx.Theme = ThemeFor(app, app.ForcedScheme ?? ColorScheme.Dark);
+        Theme initialTheme = ResolveTheme(app, platform);
+        ctx.Theme = initialTheme;
+        var themeController = new ThemeController(initialTheme, options.ThemeTransitionSeconds);
 
         var benchDraw = benchFrames > 0 ? new List<double>(benchFrames) : null;
         var benchSubmit = benchFrames > 0 ? new List<double>(benchFrames) : null;
@@ -360,7 +364,8 @@ public static class AppHost
         double nextFrameAt = window.Now;
         double lastFrameNow = double.NegativeInfinity;
         bool prevVisible = window.Visible;
-        ColorScheme observedScheme = app.ForcedScheme ?? platform?.ColorScheme ?? ColorScheme.Dark;
+        ColorScheme observedScheme = platform?.ColorScheme ?? ColorScheme.Dark;
+        ThemeSelection observedSelection = app.ThemeSelection;
         long schedTicks = 0, schedFrames = 0, schedPresents = 0, schedSliceWakeups = 0;
         bool schedTrace = Environment.GetEnvironmentVariable("SPICA_SCHED_TRACE") is not null;
         double schedStart = window.Now;
@@ -395,10 +400,12 @@ public static class AppHost
                 else
                 {
                     double schedNow = window.Now;
-                    var schemeNow = app.ForcedScheme ?? platform?.ColorScheme ?? ColorScheme.Dark;
-                    if (schemeNow != observedScheme)
+                    var schemeNow = platform?.ColorScheme ?? ColorScheme.Dark;
+                    var selectionNow = app.ThemeSelection;
+                    if (schemeNow != observedScheme || selectionNow != observedSelection)
                     {
                         observedScheme = schemeNow;
+                        observedSelection = selectionNow;
                         scheduler!.MarkDirty(WakeReason.Theme);
                     }
                     bool visibleNow = window.Visible;
@@ -465,7 +472,15 @@ public static class AppHost
                 var tickFrame = new HostFrame(tickNow, tickDt, frame, observedScheme, ctx, contentReady);
                 try { app.Update(tickFrame); }
                 catch (Exception ex) { ReportFrameError("Update", ex); }
-                ctx.Theme = ThemeFor(app, observedScheme);
+                Theme tickTarget = ResolveTheme(app, platform);
+                bool tickThemeChanged = themeController.SetTarget(tickTarget, tickNow,
+                    ctx.AnimationsEnabled && !ctx.SystemReduceMotion);
+                ctx.Theme = themeController.Evaluate(tickNow);
+                if (tickThemeChanged || themeController.Transitioning)
+                {
+                    scheduler!.MarkDirty(WakeReason.Theme);
+                    nextFrameAt = Math.Min(nextFrameAt, tickNow);
+                }
 
                 // 图片解码结果入账/上传仍在 tick 里推进；有新上传就安排一帧显示新图
                 if (window.Visible)
@@ -493,6 +508,7 @@ public static class AppHost
                         imageStore.Pause();
                         mainImagesPaused = true;
                     }
+                    // 隐藏期间不再需要主题切换旧画面，提前释放整窗快照纹理
                     if (transition is not null)
                     {
                         transition.Dispose();
@@ -567,7 +583,7 @@ public static class AppHost
                 }
             }
 
-            var scheme = app.ForcedScheme ?? platform?.ColorScheme ?? ColorScheme.Dark;
+            var scheme = platform?.ColorScheme ?? ColorScheme.Dark;
             observedScheme = scheme;
             double now = ctx.Now;
             lastFrameNow = now;
@@ -595,7 +611,10 @@ public static class AppHost
 
             try { app.Update(hostFrame); }
             catch (Exception ex) { ReportFrameError("Update", ex); }
-            ctx.Theme = ThemeFor(app, scheme);
+            Theme targetTheme = ResolveTheme(app, platform);
+            themeController.SetTarget(targetTheme, now, ctx.AnimationsEnabled && !ctx.SystemReduceMotion);
+            ctx.Theme = themeController.Evaluate(now);
+            observedSelection = app.ThemeSelection;
 
             bool drawMain = window.Visible;
             if (drawMain && !visibleBeforePump) frameDue = window.Now;
@@ -697,7 +716,7 @@ public static class AppHost
                     if (transition is { Active: true })
                         ctx.RequestWakeAt(now + (modernSchedule ? ModernFramePeriod() : 1.0 / 60.0));
 
-                    // 透明窗口：帧末把四角之外按抗锯齿圆角裁掉，过渡层也在裁切之前画完
+                    // 透明窗口：帧末把四角之外按抗锯齿圆角裁掉
                     if (transparentWindow && options.WindowCornerRadius > 0f)
                         backend.ApplyRoundedWindowMask(ctx.ViewportW, ctx.ViewportH, options.WindowCornerRadius);
 
@@ -761,13 +780,26 @@ public static class AppHost
             try { window.SyncTextInput(ctx.Input, drawMain && ctx.HasFocus); }
             catch (Exception ex) { ReportFrameError("SyncTextInput", ex); }
 
+            // 输入处理（Draw 内点击）可能改了主题选择：立刻排下一帧启动过渡，不等下一个 tick
+            if (modernSchedule)
+            {
+                var selectionAfterDraw = app.ThemeSelection;
+                if (selectionAfterDraw != observedSelection)
+                {
+                    observedSelection = selectionAfterDraw;
+                    scheduler!.MarkDirty(WakeReason.Theme);
+                    nextFrameAt = Math.Min(nextFrameAt, now);
+                }
+            }
+
             if (modernSchedule)
             {
                 schedTicks++;
                 schedFrames++;
                 if (drawMain) schedPresents++;
-                // 可见卫星/过渡目前按连续帧驱动；其余情况以本帧排出的 NextWake 为准
-                bool continuous = transition is { Active: true } || AnySatelliteVisible(satellites);
+                // 主题过渡与可见卫星按连续帧驱动；其余情况以本帧排出的 NextWake 为准
+                bool continuous = themeController.Transitioning || transition is { Active: true }
+                    || AnySatelliteVisible(satellites);
                 nextFrameAt = FrameScheduler.NextFrameDeadline(now, ctx.NextWakeAt,
                     ModernFramePeriod(), continuous);
                 double tickPeriod = app.TickInterval(window.Visible);
@@ -846,8 +878,8 @@ public static class AppHost
         window.Dispose();
     }
 
-    private static Theme ThemeFor(IHostedApp app, ColorScheme scheme)
-        => scheme == ColorScheme.Light ? app.LightTheme : app.DarkTheme;
+    private static Theme ResolveTheme(IHostedApp app, PlatformServices? platform)
+        => app.Themes.Resolve(app.ThemeSelection, platform?.ColorScheme ?? ColorScheme.Unknown);
 
     private static long _lastErrorLogAt;
     private static int _suppressedFrameErrors;
