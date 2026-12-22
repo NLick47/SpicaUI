@@ -1,20 +1,51 @@
 <Project>
-  <!-- SDL 原生库按 RID 取用：osx-arm64 / osx-x64 / linux-x64 / win-x64 -->
+  <!-- SDL 原生库按 RID 取用：osx-arm64 / osx-x64 / linux-x64 / linux-arm64 / win-x64 -->
   <PropertyGroup>
     <SpicaNativeRoot>$(MSBuildThisFileDirectory)../native</SpicaNativeRoot>
     <SpicaNativeRid Condition="'$(SpicaNativeRid)' == '' and '$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</SpicaNativeRid>
     <SpicaNativeRid Condition="'$(SpicaNativeRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</SpicaNativeRid>
     <SpicaNativeDir Condition="'$(SpicaNativeDir)' == ''">$(SpicaNativeRoot)/$(SpicaNativeRid)</SpicaNativeDir>
+    <SpicaNativeStatic Condition="$(SpicaNativeRid.StartsWith('win'))">$(SpicaNativeDir)/SDL3.lib</SpicaNativeStatic>
+    <SpicaNativeStatic Condition="'$(SpicaNativeStatic)' == ''">$(SpicaNativeDir)/SDL3.a</SpicaNativeStatic>
   </PropertyGroup>
 
-  <ItemGroup Condition="Exists('$(SpicaNativeDir)')">
+  <ItemGroup Condition="Exists('$(SpicaNativeDir)') and '$(PublishAot)' != 'true'">
     <None Include="$(SpicaNativeDir)/*.dylib;$(SpicaNativeDir)/*.so*;$(SpicaNativeDir)/*.dll"
           Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(PublishAot)' == 'true' and Exists('$(SpicaNativeStatic)')">
+    <DirectPInvoke Include="SDL3" />
+    <NativeLibrary Include="$(SpicaNativeStatic)" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(PublishAot)' == 'true' and $(SpicaNativeRid.StartsWith('osx'))">
+    <NativeFramework Include="Cocoa" />
+    <NativeFramework Include="Metal" />
+    <NativeFramework Include="QuartzCore" />
+    <NativeFramework Include="CoreMedia" />
+    <NativeFramework Include="CoreVideo" />
+    <NativeFramework Include="IOKit" />
+    <NativeFramework Include="Carbon" />
+    <NativeFramework Include="CoreServices" />
+    <NativeFramework Include="CoreGraphics" />
+    <NativeFramework Include="AppKit" />
+    <LinkerArg Include="-Wl,-weak_framework,UniformTypeIdentifiers" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(PublishAot)' == 'true' and $(SpicaNativeRid.StartsWith('win'))">
+    <LinkerArg Include="gdi32.lib" />
+    <LinkerArg Include="winmm.lib" />
+    <LinkerArg Include="imm32.lib" />
+    <LinkerArg Include="uuid.lib" />
+    <LinkerArg Include="setupapi.lib" />
+    <LinkerArg Include="shell32.lib" />
+  </ItemGroup>
+
   <Target Name="SpicaNativeAssets" BeforeTargets="Build" Condition="'$(SpicaSkipNativeCheck)' != 'true'">
     <ItemGroup>
-      <_SpicaNativeFound Include="$(SpicaNativeDir)/*" />
+      <_SpicaNativeFound Include="$(SpicaNativeStatic)" Condition="'$(PublishAot)' == 'true'" />
+      <_SpicaNativeFound Include="$(SpicaNativeDir)/*.dylib;$(SpicaNativeDir)/*.so*;$(SpicaNativeDir)/*.dll" Condition="'$(PublishAot)' != 'true'" />
     </ItemGroup>
     <Warning Condition="'@(_SpicaNativeFound)' == ''"
              Text="找不到 $(SpicaNativeRid) 的原生库：把 SDL3 放进 $(SpicaNativeDir)/，或设置 SpicaSkipNativeCheck=true 关闭检查" />
