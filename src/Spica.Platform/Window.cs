@@ -360,6 +360,14 @@ public sealed unsafe class Window : IUiWindow
 
     public void Delay(int ms) => Sdl.SDL_Delay((uint)ms);
 
+    public void DelayPrecise(double seconds)
+    {
+        if (_disposed || seconds <= 0.0) return;
+        double ns = seconds * 1_000_000_000.0;
+        if (ns >= ulong.MaxValue) ns = ulong.MaxValue;
+        Sdl.SDL_DelayPrecise((ulong)ns);
+    }
+
     public bool HasPendingEvents => _pendingCount > 0;
 
     // 等事件而不是按帧轮询：有输入立刻醒，空闲时不占 CPU。事件先存着，等 PumpEvents 在帧首统一分发。

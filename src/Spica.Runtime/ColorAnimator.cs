@@ -115,7 +115,7 @@ public sealed class ColorAnimator
 
         if (MathF.Abs(e.R - e.TR) > 0.0005f || MathF.Abs(e.G - e.TG) > 0.0005f
             || MathF.Abs(e.B - e.TB) > 0.0005f || MathF.Abs(e.A - e.TA) > 0.0005f)
-            ctx.RequestWakeAt(ctx.Now + 1.0 / 120.0);
+            ctx.RequestWakeAt(ctx.Now);
         else
         {
             e.R = e.TR;

@@ -101,7 +101,7 @@ public static class VirtualListViewWidgets
             float scrollBefore = view.Scroll.Y;
             if (pointerOver) ScrollWheel.Apply(ref view.Scroll, ctx, t);
             if (view.Scroll.Step(t.Motion, ScrollWheel.FrameDelta(ctx), maxScroll, ctx.Now))
-                ctx.RequestWakeAt(ctx.Now + 1.0 / 120.0);
+                ctx.RequestWakeAt(ctx.Now);
             if (view.Scroll.Y > maxScroll && (view.Scroll.Goal is null || view.Scroll.Goal > maxScroll))
                 view.Scroll.JumpTo(maxScroll, maxScroll);
 

@@ -222,7 +222,7 @@ public static class PopupMenuWidgets
                 if (input.DownPressedKey || input.UpPressedKey)
                 {
                     slot.Move(input.DownPressedKey ? 1 : -1);
-                    ctx.RequestWakeAt(ctx.Now + 1.0 / 60.0);
+                    ctx.RequestWakeAt(ctx.Now);
                 }
                 if (input.EnterPressed && slot.Selected >= 0 && slot.Selected < span.Length)
                 {

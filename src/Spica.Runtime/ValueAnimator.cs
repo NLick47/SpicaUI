@@ -111,7 +111,7 @@ public sealed class ValueAnimator
 
         // 未收敛要登记唤醒，否则空闲休眠会停在中途
         if (MathF.Abs(e.Current - e.Target) > 0.0005f)
-            ctx.RequestWake(ctx.Now + 1.0 / 120.0);
+            ctx.RequestWake(ctx.Now);
         else
             e.Current = e.Target;
 
@@ -162,7 +162,7 @@ public sealed class ValueAnimator
 
         // 没稳住要登记唤醒，否则空闲休眠会停在半路
         if (MathF.Abs(e.Current - target) > 0.0005f || MathF.Abs(e.Velocity) > 0.0005f)
-            ctx.RequestWake(ctx.Now + 1.0 / 120.0);
+            ctx.RequestWake(ctx.Now);
         else
         {
             e.Current = target;

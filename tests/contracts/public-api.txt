@@ -1323,6 +1323,7 @@ M Spica.Hosting.TimelinePlayer.Read(Spica.Runtime.InputSnapshot, System.Int64) -
 M Spica.Hosting.TimelinePlayer.Time(System.Int64, System.Double) -> System.Double
 M Spica.Platform.IUiWindow.Activate() -> System.Void
 M Spica.Platform.IUiWindow.Delay(System.Int32) -> System.Void
+M Spica.Platform.IUiWindow.DelayPrecise(System.Double) -> System.Void
 M Spica.Platform.IUiWindow.PumpEvents(Spica.Runtime.InputSnapshot) -> System.Void
 M Spica.Platform.IUiWindow.SetLogicalSize(System.Int32, System.Int32) -> System.Void
 M Spica.Platform.IUiWindow.SetTitle(System.String) -> System.Void
@@ -1346,6 +1347,7 @@ M Spica.Platform.PlatformServices.SetReopenHandler(System.Action) -> System.Void
 M Spica.Platform.PlatformServices.TryGetClipboardText(out System.String) -> System.Boolean
 M Spica.Platform.Window.Activate() -> System.Void
 M Spica.Platform.Window.Delay(System.Int32) -> System.Void
+M Spica.Platform.Window.DelayPrecise(System.Double) -> System.Void
 M Spica.Platform.Window.Dispose() -> System.Void
 M Spica.Platform.Window.PumpEvents(Spica.Runtime.InputSnapshot) -> System.Void
 M Spica.Platform.Window.SetAlwaysOnTop(System.Boolean) -> System.Void
@@ -2615,6 +2617,7 @@ P Spica.Hosting.IHostedApp.AnimationsEnabled : System.Boolean
 P Spica.Hosting.IHostedApp.ContentReady : System.Boolean
 P Spica.Hosting.IHostedApp.DarkTheme : Spica.Runtime.Theme
 P Spica.Hosting.IHostedApp.ForcedScheme : System.Nullable<Spica.Runtime.ColorScheme>
+P Spica.Hosting.IHostedApp.FrameRateLimit : System.Int32
 P Spica.Hosting.IHostedApp.GlyphCore : System.String
 P Spica.Hosting.IHostedApp.GlyphText : System.String
 P Spica.Hosting.IHostedApp.Height : System.Int32

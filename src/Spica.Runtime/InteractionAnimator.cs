@@ -126,7 +126,7 @@ public sealed class InteractionAnimator
         if (MathF.Abs(e.Hover - (hovered ? 1f : 0f)) > 0.001f ||
             MathF.Abs(e.Press - (pressed ? 1f : 0f)) > 0.001f)
         {
-            ctx.RequestWake(ctx.Now + 1.0 / 120.0);
+            ctx.RequestWake(ctx.Now);
         }
     }
 

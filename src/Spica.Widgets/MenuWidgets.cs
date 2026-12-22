@@ -143,7 +143,7 @@ internal static class MenuCore
                 if (selected >= span.Length) selected = 0;
                 if (selected >= 0 && selected < span.Length && span[selected].Enabled) break;
             }
-            ctx.RequestWake(ctx.Now + 1.0 / 60.0);
+            ctx.RequestWake(ctx.Now);
         }
         bool keyOpened = false;
         if (level == inputLevel && ctx.Input.EnterPressed && selected >= 0 && selected < span.Length)

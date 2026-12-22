@@ -82,7 +82,7 @@ internal static class ScrollBar
         if (moved)
         {
             thumbY = track.Y + (track.H - thumbH) * (scroll.Y / maxScroll);
-            ctx.RequestWakeAt(ctx.Now + 1.0 / 120.0);
+            ctx.RequestWakeAt(ctx.Now);
         }
 
         bool show = thumbSt.Hovered || thumbSt.Held || pointerOver || (scroll.InputAt > 0 && now - scroll.InputAt < 0.9);
@@ -146,7 +146,7 @@ internal static class ScrollBar
         if (moved)
         {
             thumbX = track.X + (track.W - thumbW) * (scroll.X / maxScroll);
-            ctx.RequestWakeAt(ctx.Now + 1.0 / 120.0);
+            ctx.RequestWakeAt(ctx.Now);
         }
 
         bool show = thumbSt.Hovered || thumbSt.Held || pointerOver || (scroll.InputAt > 0 && now - scroll.InputAt < 0.9);

@@ -73,7 +73,7 @@ public static class Transitions
                     float eased = Ease.Apply(state.Open ? enterEase : exitEase, (float)t);
                     value = state.From + (state.To - state.From) * eased;
                     animating = true;
-                    ctx.RequestWakeAt(ctx.Now + 1.0 / 120.0);
+                    ctx.RequestWakeAt(ctx.Now);
                 }
             }
 

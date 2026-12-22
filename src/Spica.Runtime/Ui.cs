@@ -153,7 +153,8 @@ public ref struct Ui
         double t = (_ctx.Now - startedAt) / duration;
         if (t >= 1.0) return 1f;
         if (t < 0.0) t = 0.0;
-        _ctx.RequestWake(startedAt + duration);
+        // 动画期间按宿主显示节拍逐帧续帧（高刷新率下跟随实际刷新率）
+        _ctx.RequestWake(_ctx.Now);
         return Ease.Apply(ease, (float)t);
     }
 

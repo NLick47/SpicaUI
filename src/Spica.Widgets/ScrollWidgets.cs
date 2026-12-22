@@ -207,7 +207,7 @@ public static class ScrollWidgets
                 ScrollAxis.Horizontal => scroll.Step2D(t.Motion, ScrollWheel.FrameDelta(ctx), maxX, 0f, ctx.Now),
                 _ => scroll.Step2D(t.Motion, ScrollWheel.FrameDelta(ctx), maxX, maxY, ctx.Now),
             };
-            if (stepping) ctx.RequestWakeAt(ctx.Now + 1.0 / 120.0);
+            if (stepping) ctx.RequestWakeAt(ctx.Now);
             if (MathF.Abs(scroll.X - xBefore) > 0.01f || MathF.Abs(scroll.Y - yBefore) > 0.01f
                 || ScrollWheel.RecentlyScrolled(scroll, ctx.Now))
                 ctx.ScrollActive = true;
@@ -270,7 +270,7 @@ public static class ScrollWidgets
             if (changed)
             {
                 entry.Revision++;
-                ctx.RequestWakeAt(ctx.Now + 1.0 / 60.0);
+                ctx.RequestWakeAt(ctx.Now);
             }
             dbg.Node(nodeKey, viewport.W, viewport.H,
                 axis == ScrollAxis.Vertical ? viewport.W : totalW, totalH, hit, false, measureMs);

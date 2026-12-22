@@ -272,7 +272,7 @@ public static class FrameWidgets
                 view.Text(text, r,
                     label with { Color = Fade(label.Color, alpha), AlignX = 0.5f });
 
-                if (age < lifetime) ctx.RequestWake(ctx.Now + 1.0 / 60.0);
+                if (age < lifetime) ctx.RequestWake(ctx.Now);
 
                 drawn++;
                 if (drawn >= 3) break;

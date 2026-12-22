@@ -59,6 +59,15 @@ public interface IUiWindow : IDisposable
 
     void SyncTextInput(in InputSnapshot input, bool anyFocused);
     void Delay(int ms);
+
+    /// <summary>高精度等待（纳秒级）；用于按显示器刷新节拍排帧。离屏/测试实现可退化为毫秒等待。</summary>
+    void DelayPrecise(double seconds)
+    {
+        if (seconds <= 0.0) return;
+        double ms = Math.Ceiling(seconds * 1000.0);
+        Delay(ms >= int.MaxValue ? int.MaxValue : (int)ms);
+    }
+
     void SetTitle(string title);
 
     /// <summary>按逻辑尺寸调整窗口大小；离屏宿主与不支持缩放的平台可保持空实现。</summary>

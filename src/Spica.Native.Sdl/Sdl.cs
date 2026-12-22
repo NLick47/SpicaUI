@@ -262,6 +262,9 @@ internal static unsafe class Sdl
     internal static extern void SDL_Delay(uint ms);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern bool SDL_DelayPrecise(ulong ns);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     internal static extern ulong SDL_GetPerformanceCounter();
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]

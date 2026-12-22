@@ -46,7 +46,7 @@ public static class TableWidgets
             float scrollAtFrameStart = view.Scroll.Y;
             if (pointerOver) ScrollWheel.Apply(ref view.Scroll, ctx, t);
             if (view.Scroll.Step(t.Motion, ScrollWheel.FrameDelta(ctx), maxScroll, ctx.Now))
-                ctx.RequestWakeAt(ctx.Now + 1.0 / 120.0);
+                ctx.RequestWakeAt(ctx.Now);
             if (UiProbe.Enabled)
                 ctx.Probe.Scroll(view.InteractionId, view.Scroll.Y, maxScroll, viewportH, contentH);
 

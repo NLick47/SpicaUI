@@ -42,6 +42,9 @@ public interface IHostedApp
     // 强制外观（截图用）；null 跟随系统。
     ColorScheme? ForcedScheme => null;
 
+    // 应用层帧率上限（Hz）；0 表示不限制，跟随显示器刷新率。
+    int FrameRateLimit => 0;
+
     // 离屏默认关动画，动力性由应用的环境变量决定。
     bool AnimationsEnabled => false;
 
@@ -346,7 +349,13 @@ public static class AppHost
         double frameDue = window.Now;
 
         // 按需出帧状态（仅 modernSchedule 使用）：tick 与渲染帧分离，空转时只走 tick。
-        double modernFramePeriod = 1.0 / Math.Clamp(window.RefreshRate, 30f, 60f);
+        double ModernFramePeriod()
+        {
+            double hz = Math.Max(30f, window.RefreshRate);
+            int limit = app.FrameRateLimit;
+            if (limit > 0) hz = Math.Min(hz, limit);
+            return 1.0 / Math.Max(30.0, hz);
+        }
         double nextTickAt = window.Now;
         double nextFrameAt = window.Now;
         double lastFrameNow = double.NegativeInfinity;
@@ -407,10 +416,23 @@ public static class AppHost
                     if (!modernFrameDue && !modernTickDue)
                     {
                         double dueBeforeWait = Math.Min(nextTickAt, nextFrameAt);
-                        int waitMs = FrameScheduler.WaitMilliseconds(schedNow, nextTickAt, nextFrameAt);
+                        double waitSeconds = dueBeforeWait - schedNow;
                         bool gotEvent = false;
-                        if (waitMs > 0) gotEvent = window.WaitEvents(waitMs);
-                        if (gotEvent) scheduler.MarkDirty(WakeReason.Input);
+                        int waitMs = 0;
+                        bool waitedSlice = false;
+                        // 高刷新率下毫秒取整会直接错过 vsync：临近帧截止时用高精度等待，
+                        // 事件留到下一帧 PumpEvents 统一处理（延迟不超过一帧间隔）。
+                        if (nextFrameAt <= nextTickAt && waitSeconds > 0.0 && waitSeconds <= 0.05)
+                        {
+                            window.DelayPrecise(waitSeconds);
+                        }
+                        else
+                        {
+                            waitMs = FrameScheduler.WaitMilliseconds(schedNow, nextTickAt, nextFrameAt);
+                            if (waitMs > 0) gotEvent = window.WaitEvents(waitMs);
+                            if (gotEvent) scheduler.MarkDirty(WakeReason.Input);
+                            waitedSlice = waitMs == FrameScheduler.MaxSliceMs;
+                        }
                         schedNow = window.Now;
                         modernFrameDue = scheduler.HasDirty || window.HasPendingEvents
                                          || schedNow >= nextFrameAt - 1e-9;
@@ -418,7 +440,7 @@ public static class AppHost
                         if (!modernFrameDue && !modernTickDue)
                         {
                             // 只有最近截止时间本身就超出兜底切片时，这次醒来才算兜底命中
-                            if (waitMs == FrameScheduler.MaxSliceMs
+                            if (waitedSlice
                                 && dueBeforeWait > schedNow + FrameScheduler.MaxSliceMs / 1000.0)
                                 schedSliceWakeups++;
                             continue;
@@ -673,7 +695,7 @@ public static class AppHost
                         }
                     }
                     if (transition is { Active: true })
-                        ctx.RequestWakeAt(now + (modernSchedule ? modernFramePeriod : 1.0 / 60.0));
+                        ctx.RequestWakeAt(now + (modernSchedule ? ModernFramePeriod() : 1.0 / 60.0));
 
                     // 透明窗口：帧末把四角之外按抗锯齿圆角裁掉，过渡层也在裁切之前画完
                     if (transparentWindow && options.WindowCornerRadius > 0f)
@@ -746,7 +768,8 @@ public static class AppHost
                 if (drawMain) schedPresents++;
                 // 可见卫星/过渡目前按连续帧驱动；其余情况以本帧排出的 NextWake 为准
                 bool continuous = transition is { Active: true } || AnySatelliteVisible(satellites);
-                nextFrameAt = FrameScheduler.NextFrameDeadline(now, ctx.NextWakeAt, modernFramePeriod, continuous);
+                nextFrameAt = FrameScheduler.NextFrameDeadline(now, ctx.NextWakeAt,
+                    ModernFramePeriod(), continuous);
                 double tickPeriod = app.TickInterval(window.Visible);
                 if (!(tickPeriod >= 1.0 / 240.0)) tickPeriod = 1.0 / 240.0;
                 if (tickPeriod > 2.0) tickPeriod = 2.0;
