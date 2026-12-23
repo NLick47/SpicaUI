@@ -5,26 +5,31 @@ using Spica.Render;
 using Spica.Render.Sdl;
 using Spica.Runtime;
 using Spica.Text;
+using Spica.Widgets;
 
 namespace Spica.Hosting;
 
-// 附属窗口里的内容：字体配方、每帧的 update / draw。主窗口的应用通过 HostServices.OpenSatellite 创建。
-public interface ISatelliteApp
+// 附属窗口里的内容：字体配方、每帧的 update / draw。主窗口的应用通过 HostServices.OpenWindow 创建。
+public interface IWindowApp
 {
-    FontSession BuildFonts(in FontRecipeContext recipe);
+    FontSession BuildFonts(in FontRecipeContext recipe) => recipe.BuildOnDemand();
+
+    void Attach(SecondaryWindow window) { }
 
     void Update(in HostFrame frame);
 
     void Draw(ref Ui ui);
+
+    void Detach() { }
 }
 
-public sealed class SatelliteOptions
+public sealed class SecondaryWindowOptions
 {
     public string Title { get; init; } = "";
     public int Width { get; init; }
     public int Height { get; init; }
 
-    /// <summary>Atlas edge in pixels. Satellites draw text and icons only, so a small atlas is enough.</summary>
+    /// <summary>Atlas edge in pixels. Secondary windows mainly draw text and icons, so a small atlas is enough.</summary>
     public int AtlasSize { get; init; } = 1024;
 
     /// <summary>Reserve an image region and expose an ImageStore (shares the host decode cache).</summary>
@@ -41,12 +46,12 @@ public sealed class SatelliteOptions
 
 // 主窗口之外的一个窗口：有自己的渲染器、图集、UiContext 和字体。
 // 宿主在主窗口画完之后驱动它；Visible 为 false 时不出帧。
-public sealed class SatelliteWindow : IDisposable
+public sealed class SecondaryWindow : IDisposable
 {
-    private readonly ISatelliteApp _app;
+    private readonly IWindowApp _app;
     private readonly IUiWindow _window;
     private readonly Window? _native;
-    private readonly SdlRenderBackend _backend;
+    private readonly IRenderBackend _backend;
     private readonly GeometryRenderer _renderer;
     private readonly IPlatformServices? _platform;
     private readonly string _glyphs;
@@ -65,7 +70,7 @@ public sealed class SatelliteWindow : IDisposable
 
     public bool IsDisposed => _disposed;
 
-    /// <summary>Hidden satellites are not drawn. The window appears only after its first drawn frame.</summary>
+    /// <summary>Hidden windows are not drawn. The window appears only after its first drawn frame.</summary>
     public bool Visible
     {
         get => _visible;
@@ -104,42 +109,35 @@ public sealed class SatelliteWindow : IDisposable
     /// <summary>窗口位置/全局鼠标坐标与逻辑坐标之间的倍率。</summary>
     public float CoordinateScale => _native?.CoordinateScale ?? 1f;
 
-    internal SatelliteWindow(SatelliteOptions options, ISatelliteApp app, bool headless, float scale,
+    private readonly record struct WindowBackend(IUiWindow Window, Window? Native, IRenderBackend Backend);
+
+    internal SecondaryWindow(SecondaryWindowOptions options, IWindowApp app, bool headless, float scale,
         IPlatformServices? platform, string frameworkGlyphs, bool animationsEnabled,
         ImageDecodeCache? decodeCache = null)
+        : this(options, app, CreateWindowBackend(options, headless, scale), platform, frameworkGlyphs,
+            animationsEnabled, decodeCache)
+    {
+    }
+
+    internal SecondaryWindow(SecondaryWindowOptions options, IWindowApp app, IUiWindow window,
+        IRenderBackend backend, string frameworkGlyphs, bool animationsEnabled)
+        : this(options, app, new WindowBackend(window, null, backend), null, frameworkGlyphs,
+            animationsEnabled, null)
+    {
+    }
+
+    private SecondaryWindow(SecondaryWindowOptions options, IWindowApp app, WindowBackend windowBackend,
+        IPlatformServices? platform, string frameworkGlyphs, bool animationsEnabled,
+        ImageDecodeCache? decodeCache)
     {
         _app = app;
+        _window = windowBackend.Window;
+        _native = windowBackend.Native;
+        _backend = windowBackend.Backend;
         _platform = platform;
         _glyphs = frameworkGlyphs;
         _transparent = options.Transparent;
 
-        if (headless)
-        {
-            _window = new OffscreenWindow(options.Title, options.Width, options.Height, scale);
-        }
-        else
-        {
-            _native = new Window(new WindowOptions
-            {
-                Title = options.Title,
-                Width = options.Width,
-                Height = options.Height,
-                Resizable = false,
-                Borderless = options.Borderless,
-                Transparent = options.Transparent,
-                AlwaysOnTop = options.AlwaysOnTop,
-                Focusable = options.Focusable,
-                Utility = options.Utility,
-                Hidden = true,
-                X = options.X,
-                Y = options.Y,
-            });
-            _window = _native;
-        }
-
-#pragma warning disable CS0618 // Legacy IUiWindow.Renderer is the SDL host handle used to create the backend.
-        _backend = new SdlRenderBackend(_window.Renderer, logicalPresentation: true);
-#pragma warning restore CS0618
         _renderer = new GeometryRenderer(_backend, Math.Max(256, options.AtlasSize), _window.DpiScale);
         if (options.Images)
         {
@@ -160,6 +158,61 @@ public sealed class SatelliteWindow : IDisposable
             AnimationsEnabled = animationsEnabled,
         };
         RebuildFonts(_window.DpiScale);
+        try
+        {
+            _app.Attach(this);
+        }
+        catch
+        {
+            _disposed = true;
+            ImageStore?.Dispose();
+            _font?.Dispose();
+            _renderer.Dispose();
+            _window.Dispose();
+            throw;
+        }
+    }
+
+    private static WindowBackend CreateWindowBackend(SecondaryWindowOptions options, bool headless, float scale)
+    {
+        IUiWindow window;
+        Window? native = null;
+        if (headless)
+        {
+            window = new OffscreenWindow(options.Title, options.Width, options.Height, scale);
+        }
+        else
+        {
+            native = new Window(new WindowOptions
+            {
+                Title = options.Title,
+                Width = options.Width,
+                Height = options.Height,
+                Resizable = false,
+                Borderless = options.Borderless,
+                Transparent = options.Transparent,
+                AlwaysOnTop = options.AlwaysOnTop,
+                Focusable = options.Focusable,
+                Utility = options.Utility,
+                Hidden = true,
+                X = options.X,
+                Y = options.Y,
+            });
+            window = native;
+        }
+
+        try
+        {
+#pragma warning disable CS0618 // Legacy IUiWindow.Renderer is the SDL host handle used to create the backend.
+            var backend = new SdlRenderBackend(window.Renderer, logicalPresentation: true);
+#pragma warning restore CS0618
+            return new WindowBackend(window, native, backend);
+        }
+        catch
+        {
+            window.Dispose();
+            throw;
+        }
     }
 
     public void SetPosition(int x, int y) => _native?.SetPosition(x, y);
@@ -187,7 +240,7 @@ public sealed class SatelliteWindow : IDisposable
     {
         if (_disposed) return;
         try { FrameCore(main, theme); }
-        catch (Exception ex) { AppHost.ReportFrameError("Satellite", ex); }
+        catch (Exception ex) { AppHost.ReportFrameError("SecondaryWindow", ex); }
     }
 
     private void FrameCore(in HostFrame main, Theme theme)
@@ -205,7 +258,10 @@ public sealed class SatelliteWindow : IDisposable
         // Update 一直跑：显示和隐藏就是它决定的；隐藏时不画也不提交
         var frame = new HostFrame(main.Now, main.Dt, main.Index, main.Scheme, ctx, main.ContentReady);
         try { _app.Update(frame); }
-        catch (Exception ex) { AppHost.ReportFrameError("Satellite.Update", ex); }
+        catch (Exception ex) { AppHost.ReportFrameError("SecondaryWindow.Update", ex); }
+        // 窗口尺寸可能在 Update 中通过 SetSize 改变；本帧绘制必须立刻使用新的逻辑尺寸
+        ctx.ViewportW = _window.LogicalWidth;
+        ctx.ViewportH = _window.LogicalHeight;
         if (!_visible) return;
         ctx.Theme = theme;
 
@@ -232,10 +288,11 @@ public sealed class SatelliteWindow : IDisposable
         try
         {
             _app.Draw(ref ui);
+            ui.EndFrame();
         }
         catch (Exception ex)
         {
-            AppHost.ReportFrameError("Satellite.Draw", ex);
+            AppHost.ReportFrameError("SecondaryWindow.Draw", ex);
             ctx.ResetFrameContent();
             AppHost.DrawSafeFrame(ref ui);
         }
@@ -281,6 +338,8 @@ public sealed class SatelliteWindow : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        try { _app.Detach(); }
+        catch (Exception ex) { AppHost.ReportFrameError("SecondaryWindow.Detach", ex); }
         ImageStore?.Dispose();
         _font?.Dispose();
         _renderer.Dispose();

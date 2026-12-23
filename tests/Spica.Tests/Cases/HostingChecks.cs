@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Spica.Abstractions;
 using Spica.Hosting;
+using Spica.Platform;
 using Spica.Runtime;
 using Spica.Widgets;
 
@@ -93,6 +94,112 @@ internal static partial class Program
         Check("relative shot fires after begin", earlyShot.Exit(2) == TimelineEnd.Shot);
     }
 
+
+
+    private sealed class FakeUiWindow : IUiWindow
+    {
+        public bool Disposed;
+        public int PumpCount;
+
+#pragma warning disable CS0618
+        public nint Renderer => 0;
+#pragma warning restore CS0618
+        public int LogicalWidth { get; private set; } = 200;
+        public int LogicalHeight { get; private set; } = 100;
+        public int PixelWidth => LogicalWidth;
+        public int PixelHeight => LogicalHeight;
+        public float DpiScale => 1f;
+        public double Now => 0;
+        public bool ShouldClose { get; set; }
+        public bool Visible { get; set; }
+        public Func<bool>? OnCloseRequested { get; set; }
+
+        public void PumpEvents(InputSnapshot input) => PumpCount++;
+        public void SyncTextInput(in InputSnapshot input, bool anyFocused) { }
+        public void Delay(int ms) { }
+        public void SetTitle(string title) { }
+        public void SetLogicalSize(int width, int height)
+        {
+            LogicalWidth = Math.Max(1, width);
+            LogicalHeight = Math.Max(1, height);
+        }
+        public void Dispose() => Disposed = true;
+    }
+
+    private sealed class TestWindowApp : IWindowApp
+    {
+        public int AttachCount;
+        public int DetachCount;
+        public int DrawCount;
+        public bool Posted;
+        public bool Resized;
+        public float DrawW;
+        public float DrawH;
+        public SecondaryWindow? Window;
+
+        public void Attach(SecondaryWindow window)
+        {
+            AttachCount++;
+            Window = window;
+        }
+
+        public void Update(in HostFrame frame)
+        {
+            if (Window is { } window && !Resized)
+            {
+                Resized = true;
+                window.SetSize(123, 77);
+            }
+        }
+
+        public void Draw(ref Ui ui)
+        {
+            DrawCount++;
+            DrawW = ui.Context.ViewportW;
+            DrawH = ui.Context.ViewportH;
+            ui.Post(() => Posted = true);
+        }
+
+        public void Detach() => DetachCount++;
+    }
+
+    private static void SecondaryWindowChecks()
+    {
+        Console.WriteLine("[Hosting/secondary window]");
+        var fakeWindow = new FakeUiWindow();
+        var backend = new FakeBackend();
+        var app = new TestWindowApp();
+        var window = new SecondaryWindow(new SecondaryWindowOptions
+        {
+            Title = "secondary",
+            Width = 200,
+            Height = 100,
+            AtlasSize = 512,
+        }, app, fakeWindow, backend, "", animationsEnabled: false);
+
+        Check("secondary window attaches in constructor",
+            app.AttachCount == 1 && ReferenceEquals(app.Window, window));
+        Check("secondary window keeps native window hidden until first frame",
+            !window.Visible && fakeWindow.PumpCount == 0);
+
+        var main = new HostFrame(0.0, 0.016f, 0, ColorScheme.Dark, new UiContext(), true);
+        window.Visible = true;
+        window.Frame(in main, Theme.Dark);
+        Check("secondary window pumps input and draws once",
+            fakeWindow.PumpCount == 1 && app.DrawCount == 1,
+            $"pump={fakeWindow.PumpCount} draw={app.DrawCount}");
+        Check("secondary window syncs viewport after update resize",
+            app.DrawW == 123f && app.DrawH == 77f,
+            $"{app.DrawW}x{app.DrawH}");
+        Check("secondary window ends frame for deferred work", app.Posted);
+
+        window.Dispose();
+        window.Dispose();
+        Check("secondary window detaches exactly once on first dispose",
+            app.DetachCount == 1 && window.IsDisposed && fakeWindow.Disposed,
+            $"detach={app.DetachCount} disposed={fakeWindow.Disposed}");
+    }
+
     private static void SchedulerChecks()
     {
         Console.WriteLine("[Hosting/scheduler]");
@@ -123,7 +230,7 @@ internal static partial class Program
         // 未来的定时请求（光标闪烁、toast 到期）精确排到那一刻
         Check("future wake keeps its deadline",
             Math.Abs(FrameScheduler.NextFrameDeadline(10.0, 10.53, frame, false) - 10.53) < 1e-9);
-        // 过渡/可见卫星按帧节拍连续排
+        // 过渡/可见附属窗口按帧节拍连续排
         Check("continuous mode uses frame period",
             Math.Abs(FrameScheduler.NextFrameDeadline(10.0, 12.0, frame, true) - (10.0 + frame)) < 1e-9);
 

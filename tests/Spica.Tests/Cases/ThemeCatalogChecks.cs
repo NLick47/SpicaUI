@@ -78,8 +78,26 @@ internal static partial class Program
         Check("mixer interpolates nested semantic tokens",
             mixed.ResolvedTokens.Accent.Primary == Color.Lerp(
                 Theme.Light.ResolvedTokens.Accent.Primary, Theme.Dark.ResolvedTokens.Accent.Primary, 0.5f)
-            && mixed.ResolvedTokens.Hero.ActionBackground == Color.Lerp(
-                Theme.Light.ResolvedTokens.Hero.ActionBackground, Theme.Dark.ResolvedTokens.Hero.ActionBackground, 0.5f));
+            && mixed.ResolvedTokens.Table.HoverRow == Color.Lerp(
+                Theme.Light.ResolvedTokens.Table.HoverRow, Theme.Dark.ResolvedTokens.Table.HoverRow, 0.5f));
+        var extA = new TestThemeExtension(new Color(10, 20, 30, 255), 1f);
+        var extB = new TestThemeExtension(new Color(110, 120, 130, 255), 3f);
+        Theme extLight = Theme.Light.WithExtension(extA);
+        Theme extDark = Theme.Dark.WithExtension(extB);
+        Theme extMixed = ThemeMixer.Lerp(extLight, extDark, 0.25f);
+        var extResult = extMixed.Extension as TestThemeExtension;
+        Check("mixer interpolates application theme extension",
+            extResult is not null
+            && extResult.Color == Color.Lerp(extA.Color, extB.Color, 0.25f)
+            && MathF.Abs(extResult.Ratio - 1.5f) < 0.0001f);
+        Check("theme With and scale preserve extension",
+            ReferenceEquals(extLight.With(name: "renamed").Extension, extA)
+            && ReferenceEquals(extLight.WithScale(1.1f).Extension, extA));
+        Check("mixer keeps non-empty extension during transition",
+            ReferenceEquals(ThemeMixer.Lerp(extLight, Theme.Dark, 0.25f).Extension, extA)
+            && ReferenceEquals(ThemeMixer.Lerp(extLight, Theme.Dark, 0.75f).Extension, extA)
+            && ReferenceEquals(ThemeMixer.Lerp(Theme.Light, extDark, 0.25f).Extension, extB)
+            && ReferenceEquals(ThemeMixer.Lerp(Theme.Light, extDark, 0.75f).Extension, extB));
         Check("mixer keeps target identity", mixed.Id == Theme.Dark.Id && mixed.Appearance == ThemeAppearance.Dark);
 
         // Style factory derives from mixed tokens, so custom styles also blend
@@ -142,5 +160,14 @@ internal static partial class Program
         Check("snap replaces current without transition",
             ReferenceEquals(retarget.Target, Theme.Light) && !retarget.Transitioning
             && ReferenceEquals(retarget.Evaluate(1), Theme.Light));
+    }
+
+    private sealed record TestThemeExtension(Color Color, float Ratio) : IThemeExtension
+    {
+        public IThemeExtension Lerp(IThemeExtension other, float t)
+        {
+            if (other is not TestThemeExtension to) return this;
+            return new TestThemeExtension(Color.Lerp(Color, to.Color, t), Ratio + (to.Ratio - Ratio) * t);
+        }
     }
 }

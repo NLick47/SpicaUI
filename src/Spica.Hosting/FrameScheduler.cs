@@ -53,7 +53,7 @@ internal sealed class FrameScheduler
     }
 
     // 一帧渲染完后，根据本帧所有窗口汇总的 NextWake 算下一次渲染时刻。
-    // 连续动画（或卫星窗口可见/过渡中）按封顶帧率排；请求比一帧还早的也按一帧间隔节流，避免空转。
+    // 连续动画（或附属窗口可见/过渡中）按封顶帧率排；请求比一帧还早的也按一帧间隔节流，避免空转。
     public static double NextFrameDeadline(double now, double nextWakeAt, double framePeriod, bool continuous)
     {
         if (continuous) return now + framePeriod;

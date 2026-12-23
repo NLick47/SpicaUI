@@ -11,5 +11,6 @@
     <ProjectReference Include="../Spica.Render.Sdl/Spica.Render.Sdl.csproj" />
     <ProjectReference Include="../Spica.Platform/Spica.Platform.csproj" />
     <ProjectReference Include="../Spica.Text/Spica.Text.csproj" />
+    <ProjectReference Include="../Spica.Widgets/Spica.Widgets.csproj" />
   </ItemGroup>
 </Project>

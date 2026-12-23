@@ -73,7 +73,7 @@ public readonly record struct TrayTextSpan(int Start, int Length, Color Color);
 /// <summary>macOS 菜单栏悬停控制条上的一个按钮。</summary>
 public sealed record TrayStatusBarButton(IconId Icon, Action? Action = null);
 
-/// <summary>macOS 菜单栏状态条内容：空闲/播放时显示的文字、文字颜色、分段着色与悬停按钮。</summary>
+/// <summary>状态栏项内容：显示文本、文字颜色、分段着色与悬停时的按钮。</summary>
 /// <param name="Spans">可选的分段着色范围；未覆盖部分沿用 <paramref name="TextColor"/>。</param>
 /// <param name="Buttons">悬停时显示的控制按钮；右侧固定展示 Logo 图标。</param>
 public readonly record struct TrayStatusBarState(
@@ -82,13 +82,13 @@ public readonly record struct TrayStatusBarState(
     ReadOnlyMemory<TrayTextSpan> Spans = default,
     TrayStatusBarButton[]? Buttons = null);
 
-/// <summary>macOS 菜单栏「文字/歌词 + 悬停播放控制」样式（类似 QQ 音乐状态栏）。</summary>
+/// <summary>状态栏项的自定义内容配置：文字 + 悬停控制区。</summary>
 public sealed class TrayStatusBarOptions
 {
-    /// <summary>右侧圆形 Logo 的模板图绘制器。</summary>
+    /// <summary>右侧图标的模板图绘制器。</summary>
     public TrayIconPainter? IconPainter { get; init; }
 
-    /// <summary>点击右侧 Logo（文字模式下点击整项）时调用。</summary>
+    /// <summary>点击图标（文字模式下点击整项）时调用。</summary>
     public Action? Activated { get; init; }
 }
 
@@ -97,7 +97,7 @@ public sealed class TrayIconOptions
     /// <summary>鼠标悬停时显示的提示文字。</summary>
     public string ToolTip { get; init; } = "";
 
-    /// <summary>macOS 菜单栏状态条选项；设置后菜单栏项显示文字 + Logo，悬停时切换为播放控制。</summary>
+    /// <summary>状态栏项选项；设置后菜单栏项显示文字 + 图标，悬停时切换为自定义按钮。</summary>
     public TrayStatusBarOptions? StatusBar { get; init; }
 
     /// <summary>固定图标；系统需要其他尺寸时会缩放。</summary>
@@ -122,7 +122,7 @@ public sealed class TrayIconOptions
 /// <summary>支持 macOS 状态栏文字/悬停控制的托盘图标。</summary>
 public interface ITrayStatusBar : ITrayIcon
 {
-    /// <summary>更新状态栏显示文字与播放/喜欢状态；可在每帧调用，实现内部只在变化时重绘。</summary>
+    /// <summary>更新状态栏显示内容；可在每帧调用，实现内部只在变化时重绘。</summary>
     void SetStatusBar(in TrayStatusBarState state);
 }
 

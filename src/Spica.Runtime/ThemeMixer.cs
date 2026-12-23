@@ -26,6 +26,7 @@ public static class ThemeMixer
             Metrics = to.Metrics,
             Motion = to.Motion,
             Tokens = MixTokens(a, b, t),
+            Extension = MixExtension(from.Extension, to.Extension, t),
             TypeScale = to.TypeScale,
             Breakpoints = to.Breakpoints,
             StyleFactory = to.StyleFactory,
@@ -72,10 +73,7 @@ public static class ThemeMixer
         Divider = C(a.Divider, b.Divider, t),
         Card = MixCard(a.Card, b.Card, t),
         Table = MixTable(a.Table, b.Table, t),
-        Player = MixPlayer(a.Player, b.Player, t),
         Nav = MixNav(a.Nav, b.Nav, t),
-        SongRow = MixSongRow(a.SongRow, b.SongRow, t),
-        Hero = MixHero(a.Hero, b.Hero, t),
         Chip = MixChip(a.Chip, b.Chip, t),
         Ambient = MixAmbient(a.Ambient, b.Ambient, t),
         Surface = MixSurface(a.Surface, b.Surface, t),
@@ -86,7 +84,6 @@ public static class ThemeMixer
         Popup = MixPopup(a.Popup, b.Popup, t),
         Segmented = MixSegmented(a.Segmented, b.Segmented, t),
         Effect = MixEffect(a.Effect, b.Effect, t),
-        Media = MixMedia(a.Media, b.Media, t),
         Caption = MixText(a.Caption, b.Caption, t),
         Body = MixText(a.Body, b.Body, t),
         BodyStrong = MixText(a.BodyStrong, b.BodyStrong, t),
@@ -114,27 +111,6 @@ public static class ThemeMixer
         HoverRow = C(a.HoverRow, b.HoverRow, t),
     };
 
-    private static PlayerTokens MixPlayer(in PlayerTokens a, in PlayerTokens b, float t) => new()
-    {
-        Background = C(a.Background, b.Background, t),
-        Border = C(a.Border, b.Border, t),
-        PrimaryText = C(a.PrimaryText, b.PrimaryText, t),
-        SecondaryText = C(a.SecondaryText, b.SecondaryText, t),
-        Accent = C(a.Accent, b.Accent, t),
-        Track = C(a.Track, b.Track, t),
-        TrackFill = C(a.TrackFill, b.TrackFill, t),
-        PrimaryButtonBackground = C(a.PrimaryButtonBackground, b.PrimaryButtonBackground, t),
-        OnPrimaryButton = C(a.OnPrimaryButton, b.OnPrimaryButton, t),
-        GlassTop = C(a.GlassTop, b.GlassTop, t),
-        GlassBottom = C(a.GlassBottom, b.GlassBottom, t),
-        GlassRim = C(a.GlassRim, b.GlassRim, t),
-        ProgressTrack = C(a.ProgressTrack, b.ProgressTrack, t),
-        ProgressFill = C(a.ProgressFill, b.ProgressFill, t),
-        Thumb = C(a.Thumb, b.Thumb, t),
-        QualityBackground = C(a.QualityBackground, b.QualityBackground, t),
-        QualityText = C(a.QualityText, b.QualityText, t),
-    };
-
     private static NavTokens MixNav(in NavTokens a, in NavTokens b, float t) => new()
     {
         NormalText = C(a.NormalText, b.NormalText, t),
@@ -146,37 +122,6 @@ public static class ThemeMixer
         SectionText = C(a.SectionText, b.SectionText, t),
         ItemText = C(a.ItemText, b.ItemText, t),
         ActiveIndicator = C(a.ActiveIndicator, b.ActiveIndicator, t),
-    };
-
-    private static SongRowTokens MixSongRow(in SongRowTokens a, in SongRowTokens b, float t) => new()
-    {
-        Background = C(a.Background, b.Background, t),
-        SelectedBackground = C(a.SelectedBackground, b.SelectedBackground, t),
-        HoverBackground = C(a.HoverBackground, b.HoverBackground, t),
-        PrimaryText = C(a.PrimaryText, b.PrimaryText, t),
-        SecondaryText = C(a.SecondaryText, b.SecondaryText, t),
-        Divider = C(a.Divider, b.Divider, t),
-    };
-
-    private static HeroTokens MixHero(in HeroTokens a, in HeroTokens b, float t) => new()
-    {
-        Background = C(a.Background, b.Background, t),
-        GradientFrom = C(a.GradientFrom, b.GradientFrom, t),
-        GradientTo = C(a.GradientTo, b.GradientTo, t),
-        TitleText = C(a.TitleText, b.TitleText, t),
-        SubtitleText = C(a.SubtitleText, b.SubtitleText, t),
-        Scrim = C(a.Scrim, b.Scrim, t),
-        Shadow = C(a.Shadow, b.Shadow, t),
-        ActionBackground = C(a.ActionBackground, b.ActionBackground, t),
-        ActionHoverBackground = C(a.ActionHoverBackground, b.ActionHoverBackground, t),
-        ActionText = C(a.ActionText, b.ActionText, t),
-        ControlFill = C(a.ControlFill, b.ControlFill, t),
-        ControlFillHover = C(a.ControlFillHover, b.ControlFillHover, t),
-        ControlBorder = C(a.ControlBorder, b.ControlBorder, t),
-        RowActive = C(a.RowActive, b.RowActive, t),
-        RowHover = C(a.RowHover, b.RowHover, t),
-        RowActionBorder = C(a.RowActionBorder, b.RowActionBorder, t),
-        PillHoverAlpha = F(a.PillHoverAlpha, b.PillHoverAlpha, t),
     };
 
     private static ChipTokens MixChip(in ChipTokens a, in ChipTokens b, float t) => new()
@@ -299,56 +244,12 @@ public static class ThemeMixer
         CardShadowHover = C(a.CardShadowHover, b.CardShadowHover, t),
     };
 
-    private static MediaTokens MixMedia(in MediaTokens a, in MediaTokens b, float t) => new()
+    private static IThemeExtension? MixExtension(IThemeExtension? a, IThemeExtension? b, float t)
     {
-        WashPrimaryTarget = C(a.WashPrimaryTarget, b.WashPrimaryTarget, t),
-        WashSecondaryTarget = C(a.WashSecondaryTarget, b.WashSecondaryTarget, t),
-        WashGlowTarget = C(a.WashGlowTarget, b.WashGlowTarget, t),
-        WashGlowSideTarget = C(a.WashGlowSideTarget, b.WashGlowSideTarget, t),
-        WashPrimarySourceMix = F(a.WashPrimarySourceMix, b.WashPrimarySourceMix, t),
-        WashPrimaryTargetMix = F(a.WashPrimaryTargetMix, b.WashPrimaryTargetMix, t),
-        WashSecondarySourceMix = F(a.WashSecondarySourceMix, b.WashSecondarySourceMix, t),
-        WashSecondaryTargetMix = F(a.WashSecondaryTargetMix, b.WashSecondaryTargetMix, t),
-        WashGlowMix = F(a.WashGlowMix, b.WashGlowMix, t),
-        WashGlowAlpha = F(a.WashGlowAlpha, b.WashGlowAlpha, t),
-        WashGlowSideMix = F(a.WashGlowSideMix, b.WashGlowSideMix, t),
-        WashGlowSideAlpha = F(a.WashGlowSideAlpha, b.WashGlowSideAlpha, t),
-        SurfaceShadow = C(a.SurfaceShadow, b.SurfaceShadow, t),
-        SurfaceBorder = C(a.SurfaceBorder, b.SurfaceBorder, t),
-        CoverShadow = C(a.CoverShadow, b.CoverShadow, t),
-        CoverShadowHover = C(a.CoverShadowHover, b.CoverShadowHover, t),
-        CoverBorder = C(a.CoverBorder, b.CoverBorder, t),
-        HaloCoverBorder = C(a.HaloCoverBorder, b.HaloCoverBorder, t),
-        CoverHoverBorder = C(a.CoverHoverBorder, b.CoverHoverBorder, t),
-        PlaceholderTarget = C(a.PlaceholderTarget, b.PlaceholderTarget, t),
-        PlaceholderHighlightMix = F(a.PlaceholderHighlightMix, b.PlaceholderHighlightMix, t),
-        PlaceholderShadeMix = F(a.PlaceholderShadeMix, b.PlaceholderShadeMix, t),
-        DetailPrimaryTarget = C(a.DetailPrimaryTarget, b.DetailPrimaryTarget, t),
-        DetailSecondaryTarget = C(a.DetailSecondaryTarget, b.DetailSecondaryTarget, t),
-        DetailPrimaryMix = F(a.DetailPrimaryMix, b.DetailPrimaryMix, t),
-        DetailSecondaryMix = F(a.DetailSecondaryMix, b.DetailSecondaryMix, t),
-        DetailSecondaryTargetMix = F(a.DetailSecondaryTargetMix, b.DetailSecondaryTargetMix, t),
-        DetailGlowPrimaryTarget = C(a.DetailGlowPrimaryTarget, b.DetailGlowPrimaryTarget, t),
-        DetailGlowSecondaryTarget = C(a.DetailGlowSecondaryTarget, b.DetailGlowSecondaryTarget, t),
-        DetailGlowPrimaryMix = F(a.DetailGlowPrimaryMix, b.DetailGlowPrimaryMix, t),
-        DetailGlowPrimaryAlpha = F(a.DetailGlowPrimaryAlpha, b.DetailGlowPrimaryAlpha, t),
-        DetailGlowSecondaryMix = F(a.DetailGlowSecondaryMix, b.DetailGlowSecondaryMix, t),
-        DetailGlowSecondaryAlpha = F(a.DetailGlowSecondaryAlpha, b.DetailGlowSecondaryAlpha, t),
-        DetailInk = C(a.DetailInk, b.DetailInk, t),
-        DetailInkDim = C(a.DetailInkDim, b.DetailInkDim, t),
-        DetailInkFaint = C(a.DetailInkFaint, b.DetailInkFaint, t),
-        DetailHalo = C(a.DetailHalo, b.DetailHalo, t),
-        VinylHaloRadiusFactor = F(a.VinylHaloRadiusFactor, b.VinylHaloRadiusFactor, t),
-        VinylBaseTarget = C(a.VinylBaseTarget, b.VinylBaseTarget, t),
-        VinylBaseMix = F(a.VinylBaseMix, b.VinylBaseMix, t),
-        VinylBaseAlpha = F(a.VinylBaseAlpha, b.VinylBaseAlpha, t),
-        VinylEdgeBlend = F(a.VinylEdgeBlend, b.VinylEdgeBlend, t),
-        VinylGroove = C(a.VinylGroove, b.VinylGroove, t),
-        VinylSheenPrimary = F(a.VinylSheenPrimary, b.VinylSheenPrimary, t),
-        VinylSheenSecondary = F(a.VinylSheenSecondary, b.VinylSheenSecondary, t),
-        VinylControlMin = F(a.VinylControlMin, b.VinylControlMin, t),
-        VinylControlMax = F(a.VinylControlMax, b.VinylControlMax, t),
-        ControlInkDark = C(a.ControlInkDark, b.ControlInkDark, t),
-        ControlInkLight = C(a.ControlInkLight, b.ControlInkLight, t),
-    };
+        if (ReferenceEquals(a, b)) return a;
+        if (a is null) return b;
+        if (b is null) return a;
+        if (a.GetType() == b.GetType()) return a.Lerp(b, t);
+        return t < 0.5f ? a : b;
+    }
 }

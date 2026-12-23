@@ -89,14 +89,99 @@ public sealed class InputSnapshot
     public int TextInputCursor;
 
     private InputEvent[] _events = new InputEvent[32];
+    private bool[] _eventConsumed = new bool[32];
     private int _eventCount;
 
     public ReadOnlySpan<InputEvent> Events => _events.AsSpan(0, _eventCount);
 
     public void Push(in InputEvent e)
     {
-        if (_eventCount >= _events.Length) Array.Resize(ref _events, _events.Length * 2);
+        if (_eventCount >= _events.Length)
+        {
+            int size = _events.Length * 2;
+            Array.Resize(ref _events, size);
+            Array.Resize(ref _eventConsumed, size);
+        }
         _events[_eventCount++] = e;
+    }
+
+
+    /// <summary>消费一次键盘快捷键；只有按下帧且未被其他消费者取走时才命中。</summary>
+    public bool ConsumeShortcut(KeyCode key, KeyModifiers required)
+    {
+        for (int i = 0; i < _eventCount; i++)
+        {
+            if (_eventConsumed[i]) continue;
+            ref readonly var e = ref _events[i];
+            if (e.Kind != InputEventKind.KeyDown || e.Key != key || e.Repeat) continue;
+            if (!ModifiersMatch(e.Modifiers, required)) continue;
+            _eventConsumed[i] = true;
+            ClearKeyFlag(key);
+            return true;
+        }
+        if (HasKeyFlag(key) && ModifiersMatch(Modifiers, required))
+        {
+            ClearKeyFlag(key);
+            return true;
+        }
+        return false;
+    }
+
+    public bool ConsumeShortcut(KeyCode key) => ConsumeShortcut(key, KeyModifiers.None);
+
+    private static bool ModifiersMatch(KeyModifiers actual, KeyModifiers required)
+    {
+        const KeyModifiers ShiftAlt = KeyModifiers.Shift | KeyModifiers.Alt;
+        if ((actual & ShiftAlt) != (required & ShiftAlt)) return false;
+
+        bool needPrimary = (required & KeyModifiers.Primary) != 0;
+        bool needCtrl = (required & KeyModifiers.Ctrl) != 0;
+        bool needGui = (required & KeyModifiers.Gui) != 0;
+        if (needPrimary)
+        {
+            if ((actual & KeyModifiers.Primary) == 0) return false;
+            if (needCtrl && (actual & KeyModifiers.Ctrl) == 0) return false;
+            if (needGui && (actual & KeyModifiers.Gui) == 0) return false;
+            return true;
+        }
+        if ((actual & KeyModifiers.Ctrl) != (required & KeyModifiers.Ctrl)) return false;
+        if ((actual & KeyModifiers.Gui) != (required & KeyModifiers.Gui)) return false;
+        if ((actual & KeyModifiers.Primary) != 0 && !needCtrl && !needGui) return false;
+        return true;
+    }
+
+    private bool HasKeyFlag(KeyCode key) => key switch
+    {
+        KeyCode.Tab => TabPressed,
+        KeyCode.Enter => EnterPressed,
+        KeyCode.Escape => EscapePressed,
+        KeyCode.Backspace => BackspacePressed,
+        KeyCode.Delete => DeletePressed,
+        KeyCode.Left => LeftPressedKey,
+        KeyCode.Right => RightPressedKey,
+        KeyCode.Up => UpPressedKey,
+        KeyCode.Down => DownPressedKey,
+        KeyCode.Space => SpacePressed,
+        _ => false,
+    };
+
+    private void ClearKeyFlag(KeyCode key)
+    {
+        switch (key)
+        {
+            case KeyCode.Tab: TabPressed = false; break;
+            case KeyCode.Enter: EnterPressed = false; break;
+            case KeyCode.Escape: EscapePressed = false; break;
+            case KeyCode.Backspace: BackspacePressed = false; break;
+            case KeyCode.Delete: DeletePressed = false; break;
+            case KeyCode.Left: LeftPressedKey = false; break;
+            case KeyCode.Right: RightPressedKey = false; break;
+            case KeyCode.Home: HomePressed = false; break;
+            case KeyCode.End: EndPressed = false; break;
+            case KeyCode.Up: UpPressedKey = false; break;
+            case KeyCode.Down: DownPressedKey = false; break;
+            case KeyCode.Space: SpacePressed = false; break;
+        }
     }
 
     public ReadOnlySpan<char> GetText(int start, int length)
@@ -238,6 +323,7 @@ public sealed class InputSnapshot
         if (WheelTrace.Enabled && (WheelNotches != 0f || WheelPixelsX != 0f || WheelPixelsY != 0f || _wheelHold))
             WheelTrace.Log($"[frame] now={now:F4} notches={WheelNotches:F2} px=({WheelPixelsX:F2},{WheelPixelsY:F2}) hold={_wheelHold}");
         _eventCount = 0;
+        Array.Clear(_eventConsumed, 0, _eventConsumed.Length);
         TabPressed = false;
         EnterPressed = false;
         EscapePressed = false;
@@ -327,8 +413,17 @@ public sealed class InputSnapshot
         PreeditCursor = other.PreeditCursor;
 
         _eventCount = other._eventCount;
-        if (_eventCount > _events.Length) Array.Resize(ref _events, other._events.Length);
+        if (_eventCount > _events.Length)
+        {
+            Array.Resize(ref _events, other._events.Length);
+            _eventConsumed = new bool[other._eventConsumed.Length];
+        }
+        else if (_eventConsumed.Length < _events.Length)
+        {
+            _eventConsumed = new bool[_events.Length];
+        }
         Array.Copy(other._events, _events, _eventCount);
+        Array.Copy(other._eventConsumed, _eventConsumed, _eventCount);
     }
 
     public void RestoreText(ReadOnlySpan<char> text, ReadOnlySpan<char> preedit, int preeditCursor)

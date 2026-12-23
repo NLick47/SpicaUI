@@ -60,6 +60,37 @@ public readonly struct FontRecipeContext
 
     public readonly FontSession BuildDefault() => BuildDefault(TypeScale.Default);
 
+    // 轻量配方：只烘一行底表，其余字形按需烘焙；用于提示条、歌词、菜单等小窗口
+    public readonly FontSession BuildOnDemand(float baseSize = 14f, int codepointCapacity = 65536)
+    {
+        var baker = CreateBaker(baseSize, codepointCapacity);
+        baker.EnableOnDemand();
+
+        var bakery = CreateBakery(FontPath, Text, codepointCapacity);
+        var body = bakery.Bake(baseSize, bakeCharset: false);
+        var fonts = new FontSet(body ?? baker.Table);
+        fonts.SetFactory(size => bakery.BakePhysical(size, bakeCharset: false));
+
+        FontBakery? boldBakery = null;
+        if (BoldFontPath is not null)
+        {
+            boldBakery = CreateBakery(BoldFontPath, Text, codepointCapacity, isBold: true);
+            if (boldBakery.Bake(baseSize, bakeCharset: false) is not null)
+            {
+                fonts.SetBoldFactory(size =>
+                {
+                    var boldTable = boldBakery.BakePhysical(size, bakeCharset: false);
+                    if (boldTable is null) return null;
+                    var normal = bakery.BakePhysical(size, bakeCharset: false);
+                    if (normal is not null) boldTable.AddFallback(normal);
+                    return boldTable;
+                });
+            }
+        }
+        return new FontSession(baker, bakery, boldBakery, fonts);
+    }
+
+
     // 标准字体配方：正文底表 + 各档预烘表 + 系统回退链 + 粗体回退。
     // 字号全部传逻辑字号；fullCharsetBelow 以下的字号烘完整 Text，其余只烘 CoreText。
     public readonly FontSession BuildDefault(TypeScale typeScale, float fullCharsetBelow = 18f, int maxFallbacks = int.MaxValue)

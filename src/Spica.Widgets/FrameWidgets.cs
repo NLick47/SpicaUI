@@ -235,7 +235,7 @@ public static class FrameWidgets
             ctx.OverlayHost.Toasts.Advance(ctx.Now, lifetime);
 
             var toasts = ctx.OverlayHost.Toasts.Items;
-            float y = ctx.ViewportH - (m.ToastInset > 0f ? m.ToastInset : m.Padding);
+            float y = ctx.ViewportH - (ctx.ToastInset > 0f ? ctx.ToastInset : m.Padding);
             int drawn = 0;
 
             for (int i = 0; i < toasts.Length; i++)

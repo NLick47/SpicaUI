@@ -13,7 +13,7 @@
 #   Hosting      → Abstractions, Runtime, Render, Render.Sdl, Platform, Text
 #   Recording    → Hosting, Runtime
 #   Text         → Abstractions, Runtime, Render, Platform.Fonts
-# 任何上层都不得引用 Widgets；内核与契约层不得反向引用。
+# Hosting 作为完整 UI 宿主可驱动 Widgets；其余非 UI 上层不得引用 Widgets。
 # 平台判断和原生绑定只允许出现在 Platform / Native.Sdl，其余项目保持 OS 无关。
 #
 # 注意：macOS 自带 bash 3.2 不支持关联数组，这里用 case 逐个判断。
@@ -33,7 +33,7 @@ allowed_refs() {
     Spica.Render.Sdl) echo "Spica.Abstractions Spica.Native.Sdl" ;;
     Spica.Platform) echo "Spica.Abstractions Spica.Runtime Spica.Native.Sdl" ;;
     Spica.Platform.Fonts) echo "Spica.Native.Sdl" ;;
-    Spica.Hosting) echo "Spica.Abstractions Spica.Runtime Spica.Render Spica.Render.Sdl Spica.Platform Spica.Text" ;;
+    Spica.Hosting) echo "Spica.Abstractions Spica.Runtime Spica.Render Spica.Render.Sdl Spica.Platform Spica.Text Spica.Widgets" ;;
     Spica.Recording) echo "Spica.Hosting Spica.Runtime" ;;
     Spica.Text) echo "Spica.Abstractions Spica.Runtime Spica.Render Spica.Platform.Fonts" ;;
     *) echo "__unknown__" ;;

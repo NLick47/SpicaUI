@@ -51,6 +51,9 @@ internal abstract class PlatformBackend
     // 应用被系统重新激活（macOS 点击 Dock 图标）时回调；其他平台没有对应行为。
     public virtual void SetReopenHandler(Action? handler) { }
 
+    // 运行时设置应用图标（PNG 字节）；系统依赖打包资源的平台可以保持空实现。
+    public virtual void SetApplicationIcon(ReadOnlySpan<byte> png) { }
+
     // 整窗鼠标穿透。返回 false 时 Window 退回 SDL_SetWindowShape 的通用实现。
     public virtual bool SetClickThrough(nint sdlWindow, bool enabled) => false;
 

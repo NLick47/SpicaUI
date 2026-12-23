@@ -361,10 +361,10 @@ public sealed class ThemeStyles
         {
             Body = Look.Of(
                 Box(Color.Transparent, Color.Transparent, 0f, m.RadiusSmall),
-                hover: Box(tok.SongRow.HoverBackground, Color.Transparent, 0f, m.RadiusSmall),
-                selected: Box(tok.SongRow.SelectedBackground, Color.Transparent, 0f, m.RadiusSmall)),
-            Title = Look.Of(Text(tok.SongRow.PrimaryText), selected: Text(tok.SongRow.PrimaryText, bold: true)),
-            Secondary = Look.Of(Text(tok.SongRow.SecondaryText)),
+                hover: Box(p.SurfaceHover, Color.Transparent, 0f, m.RadiusSmall),
+                selected: Box(p.SurfaceActive, Color.Transparent, 0f, m.RadiusSmall)),
+            Title = Look.Of(Text(p.Text), selected: Text(p.Text, bold: true)),
+            Secondary = Look.Of(Text(p.TextDim)),
             Marker = Look.Of(Color.Transparent, selected: p.Accent),
         };
 

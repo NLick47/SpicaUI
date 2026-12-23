@@ -257,12 +257,12 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
             }
             else
             {
-                string text = _hasStatusState ? _statusState.Text ?? "" : "Spica-Kg";
-                Color color = _hasStatusState ? _statusState.TextColor : new Color(95, 212, 255);
+                string text = _hasStatusState ? _statusState.Text ?? "" : "";
+                Color color = _hasStatusState ? _statusState.TextColor : Color.White;
                 SetStatusTitle(text, color, StatusTextTargetWidth,
                     _hasStatusState ? _statusState.Spans : default);
                 nint logo = EnsureStatusLogo();
-                // 歌词长度变化时状态项宽度保持固定，文字补到固定宽度，避免整条菜单栏左右跳动
+                // 文本长度变化时状态项宽度保持固定，文字补到固定宽度，避免整条菜单栏左右跳动
                 MsgVoidUlong(_button, MacObjC.Sel("setAlignment:"), 0); // NSTextAlignmentLeft
                 MsgVoidUlong(_button, MacObjC.Sel("setImagePosition:"), 3); // NSImageRight
                 if (logo != 0) MacObjC.MsgVoid(_button, MacObjC.Sel("setImage:"), logo);
@@ -488,7 +488,7 @@ internal sealed unsafe class MacTrayIcon : ITrayStatusBar
         BlendAlpha(dst, width, height, x0, y0, px, px, mask);
     }
 
-    // QQ 音乐状态栏式线性图标：上一首/播放/下一首为空心三角，暂停为两条圆角竖条。
+    // 线性控制图标：上一首/播放/下一首为空心三角，暂停为两条圆角竖条。
     private static float StatusOutlineAlpha(IconId icon, float x, float y, float unit)
     {
         const float HalfStroke = 1.05f;

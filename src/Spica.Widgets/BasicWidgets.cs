@@ -466,6 +466,11 @@ public static class BasicWidgets
         var ctx = ui.Context;
         var st = Interaction.Update(ctx, wid, hit, focusable: focusable);
         if (st.Hovered || st.Held) Interaction.SetCursor(ctx, cursor);
+        if (st.Focused)
+        {
+            ctx.CaptureKey(KeyCode.Left);
+            ctx.CaptureKey(KeyCode.Right);
+        }
         if (st.Held && hit.W > 0f)
             value01 = Ease.Clamp01((ctx.Input.MouseX - hit.X) / hit.W);
         else if (st.Focused && step > 0f)

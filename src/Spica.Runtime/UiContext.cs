@@ -536,6 +536,9 @@ public sealed class UiContext
     public Theme Theme { get; set; } = Theme.Default;
     public float ViewportW { get; set; }
     public float ViewportH { get; set; }
+
+    // 提示条距离视口底边的距离；底部有常驻栏的窗口由宿主设置，小窗口保持 0
+    public float ToastInset { get; set; }
     public SizeClass SizeClass => Theme.Breakpoints.Classify(ViewportW);
     public float DpiScale { get; set; } = 1f;
 
@@ -602,7 +605,25 @@ public sealed class UiContext
 
     public bool HasFocus => FocusedId != 0;
 
+    public bool TextInputFocused => FocusedId != 0 && FocusedId == InputStateId;
+
     public bool KeyboardNavActive { get; set; }
+
+    // 当前焦点控件声明自己消费哪些导航键；快捷键在本帧按上一帧的声明避让
+    private bool[] _keyCapture = new bool[256];
+    private bool[] _prevKeyCapture = new bool[256];
+
+    public void CaptureKey(KeyCode key)
+    {
+        int i = (int)key;
+        if ((uint)i < (uint)_keyCapture.Length) _keyCapture[i] = true;
+    }
+
+    public bool WasKeyCaptured(KeyCode key)
+    {
+        int i = (int)key;
+        return (uint)i < (uint)_prevKeyCapture.Length && _prevKeyCapture[i];
+    }
 
     public MenuState Menu => OverlayHost.Menu;
 
@@ -636,6 +657,10 @@ public sealed class UiContext
         PrevNow = Now;
         Now = now;
         PrevFocusedId = FocusedId;
+        var capture = _prevKeyCapture;
+        _prevKeyCapture = _keyCapture;
+        _keyCapture = capture;
+        Array.Clear(_keyCapture, 0, _keyCapture.Length);
         FrameIndex++;
         OverlayHost.BeginFrame(this);
         if (Now - _lastAnimatorSweep >= 5.0)

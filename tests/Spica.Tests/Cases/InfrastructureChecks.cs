@@ -421,6 +421,109 @@ internal static partial class Program
             && !ColorTone.IsLight(new Color(40, 40, 40)));
     }
 
+
+    private static void ShortcutRoutingChecks()
+    {
+        var ctx = new UiContext();
+        ctx.BeginFrame(0, 400f, 300f);
+        ctx.Input.Push(InputEvent.KeyDown(KeyCode.K, KeyModifiers.Primary | KeyModifiers.Gui, false));
+        var ui = new Ui(ctx);
+        int fired = 0;
+        bool first = ui.Shortcut(KeyCode.K, KeyModifiers.Primary, () => fired++);
+        bool second = ui.Shortcut(KeyCode.K, KeyModifiers.Primary, () => fired++);
+        Check("shortcut consumes keydown once per frame", first && !second && fired == 1, $"{first}/{second}/{fired}");
+
+        ctx.BeginFrame(0.016, 400f, 300f);
+        ctx.Input.SpacePressed = true;
+        ui = new Ui(ctx);
+        int space = 0;
+        bool hitSpace = ui.Shortcut(KeyCode.Space, () => space++);
+        Check("shortcut consumes legacy key flag", hitSpace && space == 1 && !ctx.Input.SpacePressed,
+            $"{hitSpace}/{space}/{ctx.Input.SpacePressed}");
+
+        ctx.BeginFrame(0.032, 400f, 300f);
+        ctx.FocusedId = 42;
+        ctx.InputStateId = 42;
+        ctx.Input.SpacePressed = true;
+        ui = new Ui(ctx);
+        bool inText = ui.Shortcut(KeyCode.Space, () => space++);
+        Check("shortcut yields to focused text input", !inText && space == 1 && ctx.Input.SpacePressed,
+            $"{inText}/{space}/{ctx.Input.SpacePressed}");
+
+        ctx.BeginFrame(0.048, 400f, 300f);
+        ctx.Input.Push(InputEvent.KeyDown(KeyCode.K, KeyModifiers.Primary, false));
+        ui = new Ui(ctx);
+        int search = 0;
+        bool textShortcut = ui.Shortcut(KeyCode.K, KeyModifiers.Primary, () => search++, allowInTextInput: true);
+        Check("shortcut can explicitly allow text input", textShortcut && search == 1);
+
+        ctx.BeginFrame(0.064, 400f, 300f);
+        ctx.FocusedId = 0;
+        ctx.InputStateId = 0;
+        ui = new Ui(ctx);
+        ui.Context.CaptureKey(KeyCode.Left);
+        ctx.BeginFrame(0.08, 400f, 300f);
+        ctx.Input.LeftPressedKey = true;
+        ui = new Ui(ctx);
+        int nav = 0;
+        bool captured = ui.Shortcut(KeyCode.Left, () => nav++);
+        Check("shortcut yields to previous frame key capture", !captured && nav == 0 && ctx.Input.LeftPressedKey);
+
+        ctx.BeginFrame(0.096, 400f, 300f);
+        ctx.Input.LeftPressedKey = true;
+        ui = new Ui(ctx);
+        bool arrow = ui.Shortcut(KeyCode.Left, () => nav++);
+        Check("shortcut fires after key capture releases", arrow && nav == 1 && !ctx.Input.LeftPressedKey);
+
+        bool Probe(KeyModifiers actual, KeyModifiers required)
+        {
+            ctx.BeginFrame(0.1, 400f, 300f);
+            ctx.Input.Push(InputEvent.KeyDown(KeyCode.K, actual, false));
+            return ctx.Input.ConsumeShortcut(KeyCode.K, required);
+        }
+        Check("primary shortcut matches platform primary events",
+            Probe(KeyModifiers.Gui | KeyModifiers.Primary, KeyModifiers.Primary)
+            && Probe(KeyModifiers.Ctrl | KeyModifiers.Primary, KeyModifiers.Primary));
+        Check("primary shortcut ignores non-primary physical modifiers",
+            !Probe(KeyModifiers.Ctrl, KeyModifiers.Primary)
+            && !Probe(KeyModifiers.Gui, KeyModifiers.Primary));
+        Check("explicit ctrl and gui stay distinguishable",
+            Probe(KeyModifiers.Ctrl, KeyModifiers.Ctrl)
+            && Probe(KeyModifiers.Ctrl | KeyModifiers.Primary, KeyModifiers.Ctrl)
+            && !Probe(KeyModifiers.Gui | KeyModifiers.Primary, KeyModifiers.Ctrl)
+            && Probe(KeyModifiers.Gui | KeyModifiers.Primary, KeyModifiers.Gui)
+            && !Probe(KeyModifiers.Ctrl | KeyModifiers.Primary, KeyModifiers.Gui));
+        Check("unmodified shortcut rejects extra modifiers",
+            Probe(KeyModifiers.None, KeyModifiers.None)
+            && !Probe(KeyModifiers.Primary, KeyModifiers.None)
+            && !Probe(KeyModifiers.Gui, KeyModifiers.None)
+            && !Probe(KeyModifiers.Shift, KeyModifiers.None));
+        Check("shortcut requires all requested modifiers",
+            Probe(KeyModifiers.Primary | KeyModifiers.Shift, KeyModifiers.Primary | KeyModifiers.Shift)
+            && !Probe(KeyModifiers.Primary | KeyModifiers.Shift, KeyModifiers.Primary)
+            && !Probe(KeyModifiers.Primary, KeyModifiers.Primary | KeyModifiers.Shift));
+    }
+
+    private static void TrayIconFactoryChecks()
+    {
+        var rgba = new byte[]
+        {
+            255, 0, 0, 255, 0, 0, 255, 0,
+            255, 0, 0, 0, 255, 0, 0, 255,
+        };
+        var source = PngImage.FromRgba(2, 2, rgba);
+        var scaled = TrayIconImageFactory.CreateSquare(source, 1);
+        Check("tray icon scales with alpha weighting", scaled.Width == 1 && scaled.Height == 1
+            && scaled.Pixels.Span[0].A == 128,
+            scaled.Pixels.Span[0].ToString());
+        var template = TrayIconImageFactory.CreateSquare(source, 2, new Color(10, 20, 30));
+        var pixels = template.Pixels.Span;
+        Check("tray template color preserves alpha", pixels[0] == new Color(10, 20, 30, 255)
+            && pixels[1].A == 0 && pixels[2].A == 0
+            && pixels[3] == new Color(10, 20, 30, 255),
+            $"{pixels[0]}/{pixels[1]}/{pixels[2]}/{pixels[3]}");
+    }
+
     private static void ImagePaletteChecks()
     {
         var rgba = new byte[]

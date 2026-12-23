@@ -10,6 +10,7 @@
     <ProjectReference Include="../../src/Spica.Runtime/Spica.Runtime.csproj" />
     <ProjectReference Include="../../src/Spica.Widgets/Spica.Widgets.csproj" />
     <ProjectReference Include="../../src/Spica.Hosting/Spica.Hosting.csproj" />
+    <ProjectReference Include="../../src/Spica.Platform/Spica.Platform.csproj" />
     <ProjectReference Include="../../src/Spica.Render/Spica.Render.csproj" />
     <ProjectReference Include="../../src/Spica.Text/Spica.Text.csproj" />
     <ProjectReference Include="../../src/Spica.GlyphGen/Spica.GlyphGen.csproj" />

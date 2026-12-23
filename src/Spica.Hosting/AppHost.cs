@@ -10,6 +10,7 @@ using Spica.Render;
 using Spica.Render.Sdl;
 using Spica.Runtime;
 using Spica.Text;
+using Spica.Widgets;
 
 namespace Spica.Hosting;
 
@@ -108,13 +109,13 @@ public readonly struct HostFrame
 // 主机给应用的服务：一次性建立，之后只读。
 public sealed class HostServices
 {
-    private readonly Func<SatelliteOptions, ISatelliteApp, SatelliteWindow> _openSatellite;
+    private readonly Func<SecondaryWindowOptions, IWindowApp, SecondaryWindow> _openWindow;
     private readonly Action _requestFrame;
 
     internal HostServices(UiContext context, IUiWindow window, GeometryRenderer renderer,
         ImageAtlas images, ImageStore imageStore, ImageDecodeCache imageDecodeCache,
         PlatformServices? platform, bool headless,
-        Func<SatelliteOptions, ISatelliteApp, SatelliteWindow> openSatellite, Action requestFrame)
+        Func<SecondaryWindowOptions, IWindowApp, SecondaryWindow> openWindow, Action requestFrame)
     {
         Context = context;
         Window = window;
@@ -124,7 +125,7 @@ public sealed class HostServices
         ImageDecodeCache = imageDecodeCache;
         Platform = platform;
         Headless = headless;
-        _openSatellite = openSatellite;
+        _openWindow = openWindow;
         _requestFrame = requestFrame;
     }
 
@@ -145,7 +146,7 @@ public sealed class HostServices
     public bool Headless { get; }
 
     /// <summary>Opens a window in addition to the main one. Main thread only.</summary>
-    public SatelliteWindow OpenSatellite(SatelliteOptions options, ISatelliteApp app) => _openSatellite(options, app);
+    public SecondaryWindow OpenWindow(SecondaryWindowOptions options, IWindowApp app) => _openWindow(options, app);
 
     /// <summary>
     /// 请求宿主尽快出一帧（按需出帧模式）；可从任意线程调用。
@@ -274,15 +275,15 @@ public static class AppHost
             window.Wake();
         };
 
-        var satellites = new List<SatelliteWindow>();
+        var secondaryWindows = new List<SecondaryWindow>();
         var services = new HostServices(ctx, window, renderer, images, imageStore, imageDecodeCache,
             platform, headless,
-            (satelliteOptions, satelliteApp) =>
+            (windowOptions, windowApp) =>
             {
-                var satellite = new SatelliteWindow(satelliteOptions, satelliteApp, headless, scale, platform,
+                var extra = new SecondaryWindow(windowOptions, windowApp, headless, scale, platform,
                     FrameworkGlyphs, app.AnimationsEnabled, imageDecodeCache);
-                satellites.Add(satellite);
-                return satellite;
+                secondaryWindows.Add(extra);
+                return extra;
             }, requestFrame);
         app.Setup(services);
         ctx.AnimationsEnabled = app.AnimationsEnabled;
@@ -389,7 +390,7 @@ public static class AppHost
             {
                 if (!modernSchedule)
                 {
-                    bool fast = window.Visible || AnySatelliteVisible(satellites);
+                    bool fast = window.Visible || AnyWindowVisible(secondaryWindows);
                     double period = fast ? framePeriod : Math.Max(framePeriod, HiddenFramePeriod);
                     double wait = frameDue - window.Now;
                     if (wait > 0.0005) window.Delay((int)Math.Ceiling(wait * 1000.0));
@@ -416,7 +417,7 @@ public static class AppHost
                         nextFrameAt = Math.Min(nextFrameAt, schedNow);
                         nextTickAt = Math.Min(nextTickAt, schedNow);
                     }
-                    // 待处理事件：卫星窗口 pump 时可能把目标为主窗口的事件排进了主窗口队列，必须立刻出帧处理，不能睡过去
+                    // 待处理事件：附属窗口 pump 时可能把目标为主窗口的事件排进了主窗口队列，必须立刻出帧处理，不能睡过去
                     bool modernFrameDue = scheduler!.HasDirty || window.HasPendingEvents
                                           || schedNow >= nextFrameAt - 1e-9;
                     bool modernTickDue = modernFrameDue || schedNow >= nextTickAt - 1e-9;
@@ -465,7 +466,7 @@ public static class AppHost
             // 按需模式里的纯逻辑 tick：不开始 UI 帧、不消费输入、不绘制，只推进应用状态与定时逻辑。
             if (modernSchedule && !framePass)
             {
-                int satCountBefore = satellites.Count;
+                int windowCountBefore = secondaryWindows.Count;
                 double tickNow = window.Now;
                 float tickDt = (float)Math.Min(0.1, Math.Max(0.0, tickNow - prevNow));
                 prevNow = tickNow;
@@ -516,9 +517,9 @@ public static class AppHost
                     }
                 }
 
-                for (int i = satellites.Count - 1; i >= 0; i--)
-                    if (satellites[i].IsDisposed) satellites.RemoveAt(i);
-                if (satellites.Count != satCountBefore)
+                for (int i = secondaryWindows.Count - 1; i >= 0; i--)
+                    if (secondaryWindows[i].IsDisposed) secondaryWindows.RemoveAt(i);
+                if (secondaryWindows.Count != windowCountBefore)
                 {
                     scheduler!.MarkDirty(WakeReason.Visibility);
                     nextFrameAt = Math.Min(nextFrameAt, tickNow);
@@ -665,6 +666,7 @@ public static class AppHost
                     try
                     {
                         app.Draw(ref ui);
+                        ui.EndFrame();
                     }
                     catch (Exception ex)
                     {
@@ -759,12 +761,12 @@ public static class AppHost
             }
 
             // 附属窗口在主窗口之后画：事件队列已经被主窗口抽干，这里只是把输入绑到各自的窗口上
-            for (int i = satellites.Count - 1; i >= 0; i--)
-                if (satellites[i].IsDisposed) satellites.RemoveAt(i);
-            for (int i = 0; i < satellites.Count; i++)
+            for (int i = secondaryWindows.Count - 1; i >= 0; i--)
+                if (secondaryWindows[i].IsDisposed) secondaryWindows.RemoveAt(i);
+            for (int i = 0; i < secondaryWindows.Count; i++)
             {
-                try { satellites[i].Frame(hostFrame, ctx.Theme); }
-                catch (Exception ex) { ReportFrameError("Satellite", ex); }
+                try { secondaryWindows[i].Frame(hostFrame, ctx.Theme); }
+                catch (Exception ex) { ReportFrameError("SecondaryWindow", ex); }
             }
 
             // 光标在所有窗口画完后统一落定：本帧没有控件登记才回到箭头，
@@ -797,9 +799,9 @@ public static class AppHost
                 schedTicks++;
                 schedFrames++;
                 if (drawMain) schedPresents++;
-                // 主题过渡与可见卫星按连续帧驱动；其余情况以本帧排出的 NextWake 为准
+                // 主题过渡与可见附属窗口按连续帧驱动；其余情况以本帧排出的 NextWake 为准
                 bool continuous = themeController.Transitioning || transition is { Active: true }
-                    || AnySatelliteVisible(satellites);
+                    || AnyWindowVisible(secondaryWindows);
                 nextFrameAt = FrameScheduler.NextFrameDeadline(now, ctx.NextWakeAt,
                     ModernFramePeriod(), continuous);
                 double tickPeriod = app.TickInterval(window.Visible);
@@ -869,7 +871,7 @@ public static class AppHost
         ctx.Layout.DumpSummary();
         ctx.Probe.Dump();
 
-        for (int i = 0; i < satellites.Count; i++) satellites[i].Dispose();
+        for (int i = 0; i < secondaryWindows.Count; i++) secondaryWindows[i].Dispose();
         font?.Dispose();
         imageStore.Dispose();
         transition?.Dispose();
@@ -908,10 +910,10 @@ public static class AppHost
     // 主窗口隐藏到托盘且没有附属窗口时降低刷新频率，逻辑照常更新但不绘制主窗口。
     private const double HiddenFramePeriod = 1.0 / 30.0;
 
-    private static bool AnySatelliteVisible(List<SatelliteWindow> satellites)
+    private static bool AnyWindowVisible(List<SecondaryWindow> secondaryWindows)
     {
-        for (int i = 0; i < satellites.Count; i++)
-            if (!satellites[i].IsDisposed && satellites[i].Visible) return true;
+        for (int i = 0; i < secondaryWindows.Count; i++)
+            if (!secondaryWindows[i].IsDisposed && secondaryWindows[i].Visible) return true;
         return false;
     }
 

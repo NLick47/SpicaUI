@@ -241,3 +241,60 @@ using (ui.Variant(Accent))
 - `SetButton`：只定义按钮；同一个名字还能用 `SetField` 定义输入框、`SetCard` 定义卡片，这样一整套控件看起来是一致的
 
 控件绘制时按当前变体查自己的样式表，找不到就用默认样式
+
+## 多窗口：`SecondaryWindow`
+
+主窗口之外还可以开独立窗口，比如悬浮播放条、桌面歌词、自绘菜单。用 `HostServices.OpenWindow` 创建，传入窗口选项和实现 `IWindowApp` 的内容：
+
+```csharp
+var window = services.OpenWindow(new SecondaryWindowOptions
+{
+    Title = "迷你播放器",
+    Width = 360,
+    Height = 160,
+    Transparent = true,
+    AlwaysOnTop = true,
+}, new MiniPlayerApp());
+```
+
+`IWindowApp` 需要实现 `Update` 和 `Draw`，`BuildFonts` 默认使用按需字体配方（只烘基础字形，其余运行时按需生成），需要完整字体表时再自行覆盖。`Attach(SecondaryWindow)` 和 `Detach()` 分别在窗口创建和销毁时调用，可以在其中设置命中区域、初始位置或清理句柄。
+
+每个窗口拥有自己的 `UiContext`、渲染器和图集。窗口的 `Update` 里可以调用 `window.SetSize` / `SetPosition`，宿主会在绘制前把视口同步到新的逻辑尺寸。窗口内容不需要自己调用 `ui.EndFrame()`，宿主会在每帧 `Draw` 后统一收尾，`TooltipFor`、`Toast`、`Post` 延迟命令等帧末能力在两个窗口里行为一致。
+
+## 主题扩展：`IThemeExtension`
+
+`Palette` 和 `ThemeTokens` 只包含通用控件语义。应用如果有自己的领域 Token，实现 `IThemeExtension` 并在构建主题时用 `WithExtension` 挂上：
+
+```csharp
+public sealed record PlayerTokens(Color Accent, Color Progress) : IThemeExtension
+{
+    public IThemeExtension Lerp(IThemeExtension other, float t)
+    {
+        var to = (PlayerTokens)other;
+        return new PlayerTokens(Color.Lerp(Accent, to.Accent, t), Color.Lerp(Progress, to.Progress, t));
+    }
+}
+
+var theme = Theme.Dark.WithExtension(new PlayerTokens(accent, track));
+```
+
+`ThemeMixer.Lerp` 会调用扩展的 `Lerp`，主题过渡时自定义 Token 和通用 Token 一起插值；`With`、`WithScale`、主题目录重建都会保留扩展实例。
+
+## 快捷键
+
+需要全局或页面级键盘操作的，用 `ui.Shortcut` 注册，不直接扫 `Input.Events`：
+
+```csharp
+if (ui.Shortcut(KeyCode.K, KeyModifiers.Primary, allowInTextInput: true))
+    FocusSearch();
+
+if (ui.Shortcut(KeyCode.Left)) Step(-1);
+if (ui.Shortcut(KeyCode.Right)) Step(1);
+if (ui.Shortcut(KeyCode.Space)) TogglePlay();
+```
+
+- 同一帧同一次按键只会被消费一次
+- `Primary` 跟随平台主修饰键（macOS 的 Command / Windows 的 Ctrl）；显式写 `Ctrl` / `Gui` 时按物理修饰键匹配
+- 焦点在文本输入框时默认跳过，除非 `allowInTextInput: true`
+- 焦点控件可以用 `Context.CaptureKey(KeyCode.Left)` 声明自己消费某个键，框架会在下一帧自动让快捷键避让（框架内的滑块、分段选择器已经这样做）
+- 带 `Action` 的重载只是语法糖；每帧注册快捷键时用返回 `bool` 的版本可以避免委托分配

@@ -130,6 +130,8 @@ public static class ChoiceStripWidgets
                 if (st.Focused)
                 {
                     focused = index;
+                    ctx.CaptureKey(KeyCode.Left);
+                    ctx.CaptureKey(KeyCode.Right);
                     float radius = options.FocusRadius > 0f ? options.FocusRadius : itemW * 0.22f;
                     Interaction.DrawFocusRing(ctx, ref ui, rect, radius);
                 }

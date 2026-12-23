@@ -160,7 +160,6 @@ internal sealed partial class GalleryView
             ui.Notice("已删除");
         }
 
-        ui.EndFrame();
     }
 
     private void ApplyTheme() => _catalog.Invalidate();

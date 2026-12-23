@@ -8,10 +8,7 @@ public readonly record struct ThemeTokens
     public Color HeaderBackground { get; init; }
     public CardTokens Card { get; init; }
     public TableTokens Table { get; init; }
-    public PlayerTokens Player { get; init; }
     public NavTokens Nav { get; init; }
-    public SongRowTokens SongRow { get; init; }
-    public HeroTokens Hero { get; init; }
     public ChipTokens Chip { get; init; }
     public AmbientTokens Ambient { get; init; }
     public SurfaceTokens Surface { get; init; }
@@ -22,7 +19,6 @@ public readonly record struct ThemeTokens
     public PopupTokens Popup { get; init; }
     public SegmentedTokens Segmented { get; init; }
     public EffectTokens Effect { get; init; }
-    public MediaTokens Media { get; init; }
     public Color Divider { get; init; }
 
     public TextStyle Caption { get; init; }
@@ -51,17 +47,6 @@ public readonly record struct ThemeTokens
         Color toastFill = light
             ? new Color(24, 28, 38, 244)
             : new Color(p.SurfaceActive.R, p.SurfaceActive.G, p.SurfaceActive.B, 246);
-        Color actionBackground = light ? p.Text : Color.White;
-        Color actionText = light ? Color.White : p.AccentText;
-        Color actionHover = light
-            ? Color.Lerp(p.Text, Color.White, 0.12f)
-            : Color.Lerp(Color.White, p.Text, 0.08f);
-        Color controlFill = light ? Color.White.WithAlpha(0.58f) : Color.White.WithAlpha(0.11f);
-        Color controlFillHover = light ? Color.White.WithAlpha(0.85f) : Color.White.WithAlpha(0.19f);
-        Color controlBorder = light ? p.Text.WithAlpha(0.10f) : Color.White.WithAlpha(0.16f);
-        Color rowActive = light ? Color.White.WithAlpha(0.72f) : Color.White.WithAlpha(0.17f);
-        Color rowHover = light ? Color.White.WithAlpha(0.48f) : Color.White.WithAlpha(0.10f);
-        Color rowActionBorder = light ? p.Text.WithAlpha(0.11f) : Color.White.WithAlpha(0.14f);
 
         return new ThemeTokens
         {
@@ -86,26 +71,6 @@ public readonly record struct ThemeTokens
                 SelectedRow = Color.Lerp(p.SurfaceRaised, accent, 0.22f),
                 HoverRow = p.SurfaceHover,
             },
-            Player = new PlayerTokens
-            {
-                Background = p.SurfaceRaised,
-                Border = p.Border,
-                PrimaryText = p.Text,
-                SecondaryText = p.TextDim,
-                Accent = accent,
-                Track = track,
-                TrackFill = accent,
-                PrimaryButtonBackground = new Color(34, 38, 48, 255),
-                OnPrimaryButton = Color.White,
-                GlassTop = new Color(255, 255, 255, 230),
-                GlassBottom = new Color(248, 250, 254, 215),
-                GlassRim = new Color(255, 255, 255, 235),
-                ProgressTrack = Color.Lerp(p.Border, p.SurfaceSunken, 0.55f),
-                ProgressFill = accent,
-                Thumb = Color.White,
-                QualityBackground = Color.Lerp(p.SurfaceRaised, accent, 0.12f),
-                QualityText = accent,
-            },
             Nav = new NavTokens
             {
                 NormalText = p.TextDim,
@@ -117,35 +82,6 @@ public readonly record struct ThemeTokens
                 SectionText = p.TextDisabled,
                 ItemText = p.TextDim,
                 ActiveIndicator = accent,
-            },
-            SongRow = new SongRowTokens
-            {
-                Background = p.SurfaceRaised,
-                SelectedBackground = Color.Lerp(p.SurfaceRaised, accent, 0.18f),
-                HoverBackground = p.SurfaceHover,
-                PrimaryText = p.Text,
-                SecondaryText = p.TextDim,
-                Divider = p.Border,
-            },
-            Hero = new HeroTokens
-            {
-                Background = p.SurfaceRaised,
-                GradientFrom = accent,
-                GradientTo = Color.Lerp(accent, Color.White, 0.35f),
-                TitleText = p.Text,
-                SubtitleText = p.TextDim,
-                Scrim = Color.Lerp(p.Background, Color.Black, 0.55f),
-                Shadow = p.Shadow,
-                ActionBackground = actionBackground,
-                ActionHoverBackground = actionHover,
-                ActionText = actionText,
-                ControlFill = controlFill,
-                ControlFillHover = controlFillHover,
-                ControlBorder = controlBorder,
-                RowActive = rowActive,
-                RowHover = rowHover,
-                RowActionBorder = rowActionBorder,
-                PillHoverAlpha = light ? 0.07f : 0.14f,
             },
             Chip = new ChipTokens
             {
@@ -257,124 +193,11 @@ public readonly record struct ThemeTokens
                 CardShadow = light ? p.Shadow.MultiplyAlpha(0.55f) : Color.Transparent,
                 CardShadowHover = light ? p.Shadow.MultiplyAlpha(0.90f) : p.Shadow.MultiplyAlpha(0.45f),
             },
-            Media = DefaultMedia(light, p),
             Caption = new TextStyle { Color = p.TextDim, Scale = 0.72f, AlignY = 0.5f },
             Body = new TextStyle { Color = p.Text, Scale = 1f, AlignY = 0.5f },
             BodyStrong = new TextStyle { Color = p.Text, Scale = 1f, AlignY = 0.5f, Bold = true },
             Title = new TextStyle { Color = p.Text, Scale = 1.45f, AlignY = 0.5f, Bold = true },
             Display = new TextStyle { Color = p.Text, Scale = 2f, AlignY = 0.5f, Bold = true },
-        };
-    }
-
-    private static MediaTokens DefaultMedia(bool light, in Palette p)
-    {
-        if (light)
-        {
-            Color ink = new(21, 24, 33);
-            return new MediaTokens
-            {
-                WashPrimaryTarget = Color.White,
-                WashSecondaryTarget = Color.White,
-                WashGlowTarget = Color.White,
-                WashGlowSideTarget = Color.White,
-                WashPrimarySourceMix = 0f,
-                WashPrimaryTargetMix = 0.80f,
-                WashSecondarySourceMix = 0f,
-                WashSecondaryTargetMix = 0.62f,
-                WashGlowMix = 0.18f,
-                WashGlowAlpha = 0.52f,
-                WashGlowSideMix = 0.45f,
-                WashGlowSideAlpha = 0.38f,
-                SurfaceShadow = new Color(23, 35, 66, 34),
-                SurfaceBorder = new Color(20, 28, 47, 22),
-                CoverShadow = new Color(20, 31, 60, 52),
-                CoverShadowHover = new Color(20, 31, 60, 46),
-                CoverBorder = new Color(21, 24, 33, 22),
-                HaloCoverBorder = Color.White.WithAlpha(0.35f),
-                CoverHoverBorder = new Color(21, 24, 33, 54),
-                PlaceholderTarget = ink,
-                PlaceholderHighlightMix = 0.14f,
-                PlaceholderShadeMix = 0.06f,
-                DetailPrimaryTarget = Color.White,
-                DetailSecondaryTarget = Color.White,
-                DetailPrimaryMix = 0.84f,
-                DetailSecondaryMix = 0.25f,
-                DetailSecondaryTargetMix = 0.70f,
-                DetailGlowPrimaryTarget = Color.White,
-                DetailGlowSecondaryTarget = Color.White,
-                DetailGlowPrimaryMix = 0.55f,
-                DetailGlowPrimaryAlpha = 0.32f,
-                DetailGlowSecondaryMix = 0.35f,
-                DetailGlowSecondaryAlpha = 0.28f,
-                DetailInk = ink,
-                DetailInkDim = ink.WithAlpha(0.66f),
-                DetailInkFaint = ink.WithAlpha(0.39f),
-                DetailHalo = Color.Black.WithAlpha(0.90f),
-                VinylHaloRadiusFactor = 1.8f,
-                VinylBaseTarget = Color.White,
-                VinylBaseMix = 0.10f,
-                VinylBaseAlpha = 0.88f,
-                VinylEdgeBlend = 0.88f,
-                VinylGroove = Color.Black,
-                VinylSheenPrimary = 0.55f,
-                VinylSheenSecondary = 0.40f,
-                VinylControlMin = 128f,
-                VinylControlMax = 180f,
-                ControlInkDark = new Color(28, 28, 32),
-                ControlInkLight = Color.White,
-            };
-        }
-        return new MediaTokens
-        {
-            WashPrimaryTarget = new Color(40, 40, 46),
-            WashSecondaryTarget = new Color(22, 22, 28),
-            WashGlowTarget = Color.Black,
-            WashGlowSideTarget = Color.Black,
-            WashPrimarySourceMix = 1f,
-            WashPrimaryTargetMix = 0.30f,
-            WashSecondarySourceMix = 1f,
-            WashSecondaryTargetMix = 0.66f,
-            WashGlowMix = 0.25f,
-            WashGlowAlpha = 0.36f,
-            WashGlowSideMix = 0.50f,
-            WashGlowSideAlpha = 0.30f,
-            SurfaceShadow = Color.Black.WithAlpha(0.31f),
-            SurfaceBorder = Color.White.WithAlpha(0.11f),
-            CoverShadow = Color.Black.WithAlpha(0.43f),
-            CoverShadowHover = Color.Black.WithAlpha(0.34f),
-            CoverBorder = Color.White.WithAlpha(0.16f),
-            HaloCoverBorder = Color.White.WithAlpha(0.10f),
-            CoverHoverBorder = Color.White.WithAlpha(0.45f),
-            PlaceholderTarget = Color.Black,
-            PlaceholderHighlightMix = 0.14f,
-            PlaceholderShadeMix = 0.12f,
-            DetailPrimaryTarget = Color.Black,
-            DetailSecondaryTarget = Color.Black,
-            DetailPrimaryMix = 0.56f,
-            DetailSecondaryMix = 0.65f,
-            DetailSecondaryTargetMix = 0.82f,
-            DetailGlowPrimaryTarget = Color.Black,
-            DetailGlowSecondaryTarget = Color.Black,
-            DetailGlowPrimaryMix = 0.40f,
-            DetailGlowPrimaryAlpha = 0.28f,
-            DetailGlowSecondaryMix = 0.20f,
-            DetailGlowSecondaryAlpha = 0.24f,
-            DetailInk = Color.White,
-            DetailInkDim = Color.White.WithAlpha(0.66f),
-            DetailInkFaint = Color.White.WithAlpha(0.36f),
-            DetailHalo = Color.Black,
-            VinylHaloRadiusFactor = 1.5f,
-            VinylBaseTarget = Color.Black,
-            VinylBaseMix = 0.30f,
-            VinylBaseAlpha = 0.82f,
-            VinylEdgeBlend = 0.82f,
-            VinylGroove = Color.White,
-            VinylSheenPrimary = 0.30f,
-            VinylSheenSecondary = 0.20f,
-            VinylControlMin = 190f,
-            VinylControlMax = 235f,
-            ControlInkDark = new Color(28, 28, 32),
-            ControlInkLight = Color.White,
         };
     }
 
@@ -411,27 +234,6 @@ public readonly record struct TableTokens
     public Color HoverRow { get; init; }
 }
 
-public readonly record struct PlayerTokens
-{
-    public Color Background { get; init; }
-    public Color Border { get; init; }
-    public Color PrimaryText { get; init; }
-    public Color SecondaryText { get; init; }
-    public Color Accent { get; init; }
-    public Color Track { get; init; }
-    public Color TrackFill { get; init; }
-    public Color PrimaryButtonBackground { get; init; }
-    public Color OnPrimaryButton { get; init; }
-    public Color GlassTop { get; init; }
-    public Color GlassBottom { get; init; }
-    public Color GlassRim { get; init; }
-    public Color ProgressTrack { get; init; }
-    public Color ProgressFill { get; init; }
-    public Color Thumb { get; init; }
-    public Color QualityBackground { get; init; }
-    public Color QualityText { get; init; }
-}
-
 public readonly record struct NavTokens
 {
     public Color NormalText { get; init; }
@@ -445,36 +247,6 @@ public readonly record struct NavTokens
     public Color ActiveIndicator { get; init; }
 }
 
-public readonly record struct SongRowTokens
-{
-    public Color Background { get; init; }
-    public Color SelectedBackground { get; init; }
-    public Color HoverBackground { get; init; }
-    public Color PrimaryText { get; init; }
-    public Color SecondaryText { get; init; }
-    public Color Divider { get; init; }
-}
-
-public readonly record struct HeroTokens
-{
-    public Color Background { get; init; }
-    public Color GradientFrom { get; init; }
-    public Color GradientTo { get; init; }
-    public Color TitleText { get; init; }
-    public Color SubtitleText { get; init; }
-    public Color Scrim { get; init; }
-    public Color Shadow { get; init; }
-    public Color ActionBackground { get; init; }
-    public Color ActionHoverBackground { get; init; }
-    public Color ActionText { get; init; }
-    public Color ControlFill { get; init; }
-    public Color ControlFillHover { get; init; }
-    public Color ControlBorder { get; init; }
-    public Color RowActive { get; init; }
-    public Color RowHover { get; init; }
-    public Color RowActionBorder { get; init; }
-    public float PillHoverAlpha { get; init; }
-}
 
 public readonly record struct ChipTokens
 {
@@ -594,60 +366,4 @@ public readonly record struct EffectTokens
     public Color ChromeIcon { get; init; }
     public Color CardShadow { get; init; }
     public Color CardShadowHover { get; init; }
-}
-
-public readonly record struct MediaTokens
-{
-    public Color WashPrimaryTarget { get; init; }
-    public Color WashSecondaryTarget { get; init; }
-    public Color WashGlowTarget { get; init; }
-    public Color WashGlowSideTarget { get; init; }
-    public float WashPrimarySourceMix { get; init; }
-    public float WashPrimaryTargetMix { get; init; }
-    public float WashSecondarySourceMix { get; init; }
-    public float WashSecondaryTargetMix { get; init; }
-    public float WashGlowMix { get; init; }
-    public float WashGlowAlpha { get; init; }
-    public float WashGlowSideMix { get; init; }
-    public float WashGlowSideAlpha { get; init; }
-
-    public Color SurfaceShadow { get; init; }
-    public Color SurfaceBorder { get; init; }
-    public Color CoverShadow { get; init; }
-    public Color CoverShadowHover { get; init; }
-    public Color CoverBorder { get; init; }
-    public Color HaloCoverBorder { get; init; }
-    public Color CoverHoverBorder { get; init; }
-    public Color PlaceholderTarget { get; init; }
-    public float PlaceholderHighlightMix { get; init; }
-    public float PlaceholderShadeMix { get; init; }
-
-    public Color DetailPrimaryTarget { get; init; }
-    public Color DetailSecondaryTarget { get; init; }
-    public float DetailPrimaryMix { get; init; }
-    public float DetailSecondaryMix { get; init; }
-    public float DetailSecondaryTargetMix { get; init; }
-    public Color DetailGlowPrimaryTarget { get; init; }
-    public Color DetailGlowSecondaryTarget { get; init; }
-    public float DetailGlowPrimaryMix { get; init; }
-    public float DetailGlowPrimaryAlpha { get; init; }
-    public float DetailGlowSecondaryMix { get; init; }
-    public float DetailGlowSecondaryAlpha { get; init; }
-    public Color DetailInk { get; init; }
-    public Color DetailInkDim { get; init; }
-    public Color DetailInkFaint { get; init; }
-    public Color DetailHalo { get; init; }
-    public float VinylHaloRadiusFactor { get; init; }
-
-    public Color VinylBaseTarget { get; init; }
-    public float VinylBaseMix { get; init; }
-    public float VinylBaseAlpha { get; init; }
-    public float VinylEdgeBlend { get; init; }
-    public Color VinylGroove { get; init; }
-    public float VinylSheenPrimary { get; init; }
-    public float VinylSheenSecondary { get; init; }
-    public float VinylControlMin { get; init; }
-    public float VinylControlMax { get; init; }
-    public Color ControlInkDark { get; init; }
-    public Color ControlInkLight { get; init; }
 }

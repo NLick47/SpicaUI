@@ -2,6 +2,13 @@ using System;
 
 namespace Spica.Abstractions;
 
+// 主题扩展：框架只定义通用 token，应用通过实现此接口携带自己的语义 token 并参与主题过渡。
+// 同一个主题目录里的主题应使用同一扩展类型；过渡期间缺失或异构时保留非空一侧的扩展。
+public interface IThemeExtension
+{
+    IThemeExtension Lerp(IThemeExtension other, float t);
+}
+
 public readonly record struct Palette
 {
     public Color Background { get; init; }
@@ -112,9 +119,6 @@ public readonly record struct Metrics
     public float ShadowOffsetY { get; init; }
     public float DragThreshold { get; init; }
 
-    // 底部有常驻栏时设成栏高，否则提示条会压在栏上
-    public float ToastInset { get; init; }
-
     public float CheckboxSize { get; init; }
 
     public float SwitchHeightRatio { get; init; }
@@ -151,7 +155,6 @@ public readonly record struct Metrics
             ScrollBarWidth = ScrollBarWidth * scale,
             ShadowSize = ShadowSize * scale,
             ShadowOffsetY = ShadowOffsetY * scale,
-            ToastInset = ToastInset * scale,
             CheckboxSize = CheckboxSize * scale,
             SliderTrackHeight = SliderTrackHeight * scale,
             SliderKnobRadius = SliderKnobRadius * scale,

@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using Spica.Runtime;
 
 namespace Spica.Platform;
@@ -20,6 +21,31 @@ internal sealed class MacPlatformBackend : PlatformBackend
     public override ITrayIcon? CreateTray(TrayIconOptions options) => MacTrayIcon.TryCreate(options);
 
     public override void SetReopenHandler(Action? handler) => MacApplication.SetReopenHandler(handler);
+
+    public override unsafe void SetApplicationIcon(ReadOnlySpan<byte> png)
+    {
+        if (png.IsEmpty) return;
+        nint nsData = 0, image = 0, app = 0;
+        nint pool = MacObjC.PushPool();
+        try
+        {
+            fixed (byte* data = png)
+                nsData = MacObjC.MsgDataBytes(MacObjC.objc_getClass("NSData"),
+                    MacObjC.Sel("dataWithBytes:length:"), data, (nuint)png.Length);
+            if (nsData == 0) return;
+            nint imageCls = MacObjC.objc_getClass("NSImage");
+            image = MacObjC.MsgNintArg(MacObjC.Msg(imageCls, MacObjC.Sel("alloc")),
+                MacObjC.Sel("initWithData:"), nsData);
+            if (image == 0) return;
+            app = MacObjC.SharedApplication();
+            if (app != 0) MacObjC.MsgVoid(app, MacObjC.Sel("setApplicationIconImage:"), image);
+        }
+        finally
+        {
+            if (image != 0) MacObjC.Release(image);
+            MacObjC.PopPool(pool);
+        }
+    }
 
     public override void Activate(nint sdlWindow)
     {

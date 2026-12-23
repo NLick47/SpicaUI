@@ -63,6 +63,13 @@ public sealed unsafe class PlatformServices : IPlatformServices, IDisposable
     public void SetReopenHandler(Action? handler)
         => PlatformBackends.Current.SetReopenHandler(handler);
 
+    /// <summary>设置运行时应用图标（PNG 字节）。</summary>
+    public void SetApplicationIcon(ReadOnlySpan<byte> png)
+    {
+        if (png.IsEmpty) return;
+        PlatformBackends.Current.SetApplicationIcon(png);
+    }
+
     /// <summary>包含指定屏幕点的显示器可用区域（去掉任务栏/程序坞），与窗口坐标同一坐标系。</summary>
     public Rect GetDisplayUsableBounds(int screenX, int screenY)
     {

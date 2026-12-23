@@ -63,12 +63,14 @@ public sealed class PngImage
     public (Color Top, Color Bottom) DominantColors(int sampleGrid = 24, int iterations = 6)
         => ImagePalette.DominantColors(Rgba, Width, Height, sampleGrid, iterations);
 
-    public static PngImage Load(string path)
+    public static PngImage Load(string path) => Load(File.ReadAllBytes(path), path);
+
+    public static PngImage Load(byte[] data, string? name = null)
     {
-        byte[] data = File.ReadAllBytes(path);
+        string label = name ?? "memory";
         if (data.Length < 8 || data[0] != 0x89 || data[1] != (byte)'P' || data[2] != (byte)'N' ||
             data[3] != (byte)'G' || data[4] != 0x0D || data[5] != 0x0A || data[6] != 0x1A || data[7] != 0x0A)
-            throw new InvalidDataException("Not a PNG file: " + path);
+            throw new InvalidDataException("Not a PNG file: " + label);
 
         ImageResult decoded;
         try
@@ -77,13 +79,13 @@ public sealed class PngImage
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            throw new InvalidDataException("Invalid PNG file: " + path, ex);
+            throw new InvalidDataException("Invalid PNG file: " + label, ex);
         }
         if (decoded.Width <= 0 || decoded.Height <= 0 || decoded.Data is null)
-            throw new InvalidDataException("Invalid PNG file: " + path);
+            throw new InvalidDataException("Invalid PNG file: " + label);
         int length = decoded.Width * decoded.Height * 4;
         if (decoded.Data.Length < length)
-            throw new InvalidDataException("Invalid PNG file: " + path);
+            throw new InvalidDataException("Invalid PNG file: " + label);
 
         // PNG 是 RGBA，Atlas.Blit 期望小端 ABGR，加载时转换一次
         var rgba = new byte[length];
@@ -95,6 +97,13 @@ public sealed class PngImage
             rgba[i + 3] = decoded.Data[i];
         }
         return new PngImage(decoded.Width, decoded.Height, rgba);
+    }
+
+    public static PngImage Load(Stream stream)
+    {
+        using var memory = new MemoryStream();
+        stream.CopyTo(memory);
+        return Load(memory.ToArray());
     }
 
     public void RoundCorners(float radius)

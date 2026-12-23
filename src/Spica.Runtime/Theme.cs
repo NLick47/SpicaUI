@@ -26,12 +26,16 @@ public sealed class Theme
         Metrics = Metrics,
         Motion = Motion,
         Tokens = Tokens,
+        Extension = Extension,
         TypeScale = TypeScale,
         Breakpoints = breakpoints,
         StyleFactory = StyleFactory,
     };
 
     public ThemeTokens Tokens { get; init; }
+
+    /// <summary>应用自定义语义 Token，随主题一起切换和插值；同一目录内应保持扩展类型一致。</summary>
+    public IThemeExtension? Extension { get; init; }
 
     private ThemeTokens? _resolvedTokens;
 
@@ -111,8 +115,9 @@ public sealed class Theme
     };
 
     public Theme With(Palette? p = null, Metrics? m = null, Motion? mo = null, string? name = null,
-        ThemeTokens? tokens = null, TypeScale? typeScale = null, Breakpoints? breakpoints = null,
-        Func<Theme, ThemeStyles>? styles = null, string? id = null, ThemeAppearance? appearance = null) => new()
+        ThemeTokens? tokens = null, IThemeExtension? extension = null, TypeScale? typeScale = null,
+        Breakpoints? breakpoints = null, Func<Theme, ThemeStyles>? styles = null, string? id = null,
+        ThemeAppearance? appearance = null) => new()
     {
         Id = id ?? Id,
         Name = name ?? Name,
@@ -122,10 +127,13 @@ public sealed class Theme
         Motion = mo ?? Motion,
         // 自定义 token 必须带过去，否则 With 后外观会退回默认
         Tokens = tokens ?? Tokens,
+        Extension = extension ?? Extension,
         TypeScale = typeScale ?? TypeScale,
         Breakpoints = breakpoints ?? Breakpoints,
         StyleFactory = styles ?? StyleFactory,
     };
+
+    public Theme WithExtension(IThemeExtension extension) => With(extension: extension);
 
     public Theme WithIdentity(string id, string name, ThemeAppearance appearance)
         => With(id: id, name: name, appearance: appearance);
@@ -141,6 +149,7 @@ public sealed class Theme
         Metrics = Metrics.Scaled(scale),
         Motion = Motion,
         Tokens = Tokens,
+        Extension = Extension,
         TypeScale = TypeScale.Scaled(scale),
         StyleFactory = StyleFactory,
     };
